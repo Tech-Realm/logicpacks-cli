@@ -468,6 +468,8 @@ def build_parser():
     x = sub.add_parser("doctor", help="check install, vault, keyd, registry, cloudflared")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("doctor", "cmd_doctor"))
+    from . import stats as _stats   # logicpacks stats: local agent token totals; opt-in push to logicpacks.io/leaderboard
+    _stats.add_parsers(sub)
     from . import deploy as _deploy   # logicpacks deploy: frontends to your Cloudflare, backends to LogicPacks Deploy
     _deploy.add_parsers(sub)
     _add_recipient_parsers(sub)

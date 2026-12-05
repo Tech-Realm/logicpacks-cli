@@ -121,6 +121,15 @@ Files written by lp 1.0.21 and older (LPV1 vaults, LPE1 packs: a stdlib HMAC-SHA
 are still read, never written; a vault is re-encrypted as LPV2 on its first unlock and the old file is kept as `.v1.bak`.
 lp itself has not had an independent audit. Reviews are welcome.
 
+## Usage stats (`logicpacks stats`)
+
+`logicpacks stats` reads token counts from your agents' local logs (Claude Code, Codex) and sends nothing. `stats push` is
+opt-in and shows the exact payload first: per project/day/tool token-count additions, a turn count, and each turn id as a
+salted HMAC-SHA256 hash (so a turn isn't counted twice), plus the name, public repo URL and SDG number of projects you
+declared. Prompts, code, file paths, replies, model names and raw message ids are never sent. `stats delete` removes
+everything you pushed. The salt is public, so a turn hash proves nothing about content but is linkable across your own
+pushes.
+
 ## Hosted parts
 
 The registry (`api.logicpacks.io`) and the remote MCP server are hosted by LogicPacks and aren't in this repository. The

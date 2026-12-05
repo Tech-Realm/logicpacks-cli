@@ -9,6 +9,12 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 Merged on main for the next batched release (registry and remote MCP side already deployed on 2026-12-05):
 
+- `logicpacks stats` and the `push_stats` MCP tool (branch hand/leaderboard): token totals from LOCAL Claude Code and Codex
+  logs (`.jsonl` and `.jsonl.zst`), with cache reads kept separate. `logicpacks stats push` previews exactly what would be sent
+  and asks first (agents get the preview and must call again with confirm=true). It sends only per project/day/tool token counts,
+  turn counts and salted hashes of message ids (to never count a turn twice); never prompts, code, paths, replies or raw ids.
+  `stats project add` (name, public repo, UN SDG), `stats github` (public gist signed by your key through your own `gh`; no
+  GitHub token is sent or stored), `stats board`, `stats delete`. Public board: logicpacks.io/leaderboard.
 - `logicpacks deploy`: finds the frontend (Vite, static, Next static export) and the backend (FastAPI, Flask, Express).
   Frontends go to YOUR Cloudflare Pages (wrangler, your token from the local vault; never sent to us); backends go to
   LogicPacks Deploy (Pakistan first, early access, home-hosted, no uptime promise; elsewhere `logicpacks deploy waitlist`).

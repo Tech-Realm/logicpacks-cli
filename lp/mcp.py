@@ -115,6 +115,8 @@ from .deploy import MCP_TOOLS as DEPLOY_TOOLS  # noqa: E402
 TOOLS += [t for t in DEPLOY_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 from .keyhostcmds import KEYHOST_TOOLS  # noqa: E402  (key hosting + spend caps)
 TOOLS += [t for t in KEYHOST_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
+from .stats import MCP_TOOLS as STATS_TOOLS  # noqa: E402  (push_stats: opt-in leaderboard push, preview first)
+TOOLS += [t for t in STATS_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 CLIENT = {"name": ""}
 
 
@@ -392,6 +394,14 @@ def _deploy_handlers():
 
 
 HANDLERS.update(_deploy_handlers())
+
+
+def _stats_handlers():
+    from . import stats
+    return stats.mcp_handlers()
+
+
+HANDLERS.update(_stats_handlers())
 
 
 def _opt(a, *keys):
