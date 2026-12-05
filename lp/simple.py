@@ -209,7 +209,8 @@ def fetch_space(sid, only_pack=None):
     from . import client
     reg = client.Registry()
     auth = client.have_identity()
-    info = reg.get("/v1/spaces/" + sid, auth=auth)
+    # ?pack= lets the registry count this install of a public pack (GET /v1/usage; once per account/address per day)
+    info = reg.get("/v1/spaces/" + sid, params={"pack": only_pack} if only_pack else None, auth=auth)
     dest = util.path("spaces", sid)
     os.makedirs(dest, exist_ok=True)
     st = _state(dest)

@@ -48,3 +48,15 @@ from the registry and sends the request through your tunnel; your keyd checks th
 and rate, injects the value and forwards. The value never leaves your machine except to the allowed API host.
 `lp revoke OPENAI_API_KEY --from ben` (or `lp unshare OPENAI_API_KEY @ben`) stops it at once; `lp grants` lists grants;
 `lp host down` closes the tunnel. Needs `cloudflared` (mac: `brew install cloudflared`; Windows: `winget install Cloudflare.cloudflared`).
+
+## Per-dev rules, temporary keys, call log
+
+```sh
+lp key give @ben STRIPE_SECRET_KEY --for 1d --profile read-only          # invite + expiry + rules in one step
+lp overlay rule add STRIPE_SECRET_KEY --deny refunds --for @ben          # or: lp overlay explain "block refunds for ben" --apply
+lp calls --who @ben --today                                              # what his agent called, allowed or refused
+```
+
+Rules are checked on your machine before the key is injected (also for your own agents: `--for self`). A refused call gets
+403 with `X-LogicPacks-Rule: <name>`. Shared keys stream (SSE). See [overlay.md](overlay.md).
+

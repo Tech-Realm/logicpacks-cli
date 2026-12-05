@@ -83,6 +83,20 @@ def cmd_space_publish(a):
     return packs.space_publish(a)
 
 
+def _push_dispatch(a):
+    if getattr(a, "private_part", False):
+        from . import privpart, repo
+        res = privpart.push(repo.need_root(a.path))
+        if a.json:
+            _print_json(res)
+        else:
+            print("private part pushed (encrypted): %d file(s) for %s%s" % (len(res["files"]), ", ".join("@" + r for r in res["recipients"]),
+                  "; commit .logicpacks/pack.yaml (registry ref + private_part: true)" if res["manifest_updated"] else ""))
+        return 0
+    from . import simple
+    return simple.cmd_push(a)
+
+
 # ---------------------------------------------------------------- keys
 def _lazy(mod, fn):
     def run(a):
@@ -232,7 +246,7 @@ def build_parser():
     x.add_argument("--title")
     x.add_argument("--category", required=True)
     x.add_argument("--owner")
-    x.add_argument("--visibility", default="private", choices=["private", "team", "public-approved"])
+    x.add_argument("--visibility", default="private", choices=["private", "unlisted", "team", "public-approved"])
     x.set_defaults(fn=cmd_space_init)
     x = scs.add_parser("clone", help="clone a space repo into ~/.logicpacks/spaces")
     x.add_argument("space", help="space id or git URL")
@@ -312,10 +326,15 @@ def build_parser():
     x.add_argument("--rate", type=int)
     x.set_defaults(fn=_lazy("keycmds", "key_policy"))
 
-    x = sub.add_parser("keys", help="agent overlay: which keys each space/pack can use (masked)")
+    from . import overlaycmds as _ovc
+    _ovc.add_key_give(ks)
+    x = sub.add_parser("keys", help="agent overlay: which keys each space/pack can use (masked); `keys rules`: the rule names "
+                                    "that apply to you on keys shared with you")
+    x.add_argument("action", nargs="?", choices=["rules"])
     x.add_argument("--json", action="store_true")
     x.add_argument("--pack")
-    x.set_defaults(fn=_lazy("keycmds", "keys_overlay"))
+    x.set_defaults(fn=lambda a: _ovc.cmd_keys_rules(a) if a.action == "rules" else _lazy("keycmds", "keys_overlay")(a))
+    _ovc.add_parsers(sub)
 
     x = sub.add_parser("run", help="run a command with sealed key placeholders + the keyd proxy")
     x.add_argument("--pack")
@@ -339,24 +358,20 @@ def build_parser():
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("handover", "cmd_handover"))
 
-    x = sub.add_parser("repo", help="private repos: share your repo's pack with devs, end-to-end encrypted (run in your clone)")
-    x.add_argument("action", choices=["share"])
-    x.add_argument("repo", nargs="?", help="github.com/<owner>/<repo> (default: this clone's origin)")
-    x.add_argument("paths", nargs="*", help="extra local-only files or folders for the devs (encrypted)")
-    x.add_argument("--dir", default=".", help="your clone (default: current folder)")
-    x.add_argument("--to", action="append", help="@handle to grant (repeatable)")
-    x.add_argument("--code", action="store_true", help="make a single-use pack code")
-    x.add_argument("--env", action="append", help=".env file: secret values go to your local vault, config is encrypted")
-    x.add_argument("--key", action="append", help="a key NAME in your local vault that devs will use (value stays here)")
-    x.add_argument("--details", help="notes for the devs (encrypted)")
+    x = sub.add_parser("mock", help="local STATEFUL mocks with demo data: serve (repo mock server, state in .lp-mock/state.json) | "
+                                    "up | down | reset | seed | state | logs | tick | wire | unwire (per-project Stripe, OpenAI, email, "
+                                    "generic REST)")
+    x.add_argument("mock_cmd", nargs="?", default="serve",
+                   choices=["serve", "up", "down", "reset", "seed", "state", "logs", "tick", "wire", "unwire"])
+    x.add_argument("--port", type=int, default=None, help="serve: default 4010; up: a free port")
+    x.add_argument("--state", default=".lp-mock/state.json", help="serve: state file of the repo mock server")
+    x.add_argument("--path", default=None, help="project folder (default: here); `serve --path` runs the per-project mock")
+    x.add_argument("--full", action="store_true", help="state: every object")
+    x.add_argument("--mocks-only", action="store_true", help="reset/seed: leave the app's own DB alone")
+    x.add_argument("--force", action="store_true")
+    x.add_argument("-n", type=int, default=50)
     x.add_argument("--json", action="store_true")
-    x.set_defaults(fn=_lazy("reposhare", "cmd_repo"))
-
-    x = sub.add_parser("mock", help="run the local stateful mock API server (demo data, state in .lp-mock/state.json)")
-    x.add_argument("action", nargs="?", default="serve", choices=["serve"])
-    x.add_argument("--port", type=int, default=4010)
-    x.add_argument("--state", default=".lp-mock/state.json")
-    x.set_defaults(fn=_lazy("mockserver", "cmd_mock"))
+    x.set_defaults(fn=_lazy("mock.cli", "cmd_mock_any"))
 
     x = sub.add_parser("keyd", help="the local key daemon: on demand by default (started when a run needs keys, stops when idle); "
                                     "`keyd install --at-login` to keep it running from login")
@@ -379,10 +394,8 @@ def build_parser():
     x = sub.add_parser("invites", help="pending invites for you (and ones you sent)")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("simple", "cmd_invites"))
-    x = sub.add_parser("invite", help="accept | reject an invite you got, or cancel one you sent")
-    x.add_argument("action", choices=["accept", "reject", "cancel"])
-    x.add_argument("id")
-    x.set_defaults(fn=_lazy("simple", "cmd_invite"))
+    from . import invite as _invite
+    _invite.add_parsers(sub)   # invite <github-user> (one step) + invite accept|reject|cancel <id>, offboard, access verify
     x = sub.add_parser("push", help="make this folder a pack (if needed), check it, and push it to your space")
     x.add_argument("path", nargs="?", default=".")
     x.add_argument("--space", help="space id (default: your private @handle/packs)")
@@ -391,7 +404,8 @@ def build_parser():
     x.add_argument("--authored-by", help="who wrote it: agent:<name> (an AI agent; the owner may then review it) or human:@handle. "
                                         "Default: $LP_AUTHORED_BY, else you")
     x.add_argument("--json", action="store_true")
-    x.set_defaults(fn=_lazy("simple", "cmd_push"))
+    x.add_argument("--private-part", action="store_true", help="repo packs: encrypt .logicpacks/private/ for the people you granted")
+    x.set_defaults(fn=_push_dispatch)
     x = sub.add_parser("add", help="add a converted-repo pack: logicpacks add <gh-owner-repo | LP-XXXX-XXXX-XXXX code | URL>")
     x.add_argument("pack")
     x.add_argument("--dir", help="where to put it (default ~/.logicpacks/added/<pack>; with --clone ./<repo>)")
@@ -414,10 +428,17 @@ def build_parser():
     _skills.add_parsers(sub)
     from . import uninstall as _uninstall
     _uninstall.add_parser(sub)
-    x = sub.add_parser("device", help="approve another machine signing in as you: lp device approve <code>")
-    x.add_argument("action", choices=["approve"])
-    x.add_argument("code")
-    x.set_defaults(fn=_lazy("keycmds", "device_approve"))
+    from . import identity as _identity   # handles, space roles, links, join (no account), offboard, usage
+    _identity.add_parsers(sub, scs, psub)
+    x = sub.add_parser("device", help="approve another machine signing in as you: lp device approve <code>; "
+                                      "lp device forget [~id] deletes this machine's no-account device principal")
+    x.add_argument("action", choices=["approve", "forget"])
+    x.add_argument("code", nargs="?")
+    x.set_defaults(fn=_lazy("identity", "cmd_device"))
+    from . import repo as _repo, guard as _guard, contrib as _contrib   # repo packs (.logicpacks/ in a code repo)
+    _repo.add_parsers(sub)
+    _guard.add_parser(sub)
+    _contrib.add_parser(sub)
     x = sub.add_parser("admin", help="registry admin: approve public spaces")
     x.add_argument("action", choices=["approve", "unlist"])
     x.add_argument("space")
@@ -433,8 +454,9 @@ def build_parser():
     x.add_argument("--handle")
     x.add_argument("--registry")
     x.set_defaults(fn=_lazy("keycmds", "login"))
-    x = sub.add_parser("whoami")
-    x.set_defaults(fn=_lazy("keycmds", "whoami"))
+    x = sub.add_parser("whoami", help="the principal this machine acts as: @handle, or ~device (no account)")
+    x.add_argument("--json", action="store_true")
+    x.set_defaults(fn=_lazy("identity", "cmd_whoami"))
     x = sub.add_parser("host", help="expose your keyd relay to teammates through a Cloudflare tunnel")
     x.add_argument("action", choices=["up", "down", "status"])
     x.add_argument("--url", help="use an existing public URL instead of starting a tunnel")
@@ -445,7 +467,18 @@ def build_parser():
     x = sub.add_parser("doctor", help="check install, vault, keyd, registry, cloudflared")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("doctor", "cmd_doctor"))
+    _add_recipient_parsers(sub)
+    _invite.hook_offboard(sub)   # one `offboard`: invited contributors (GitHub) and, when present, LogicPacks @handles
     return p
+
+
+def _add_recipient_parsers(sub):
+    """Super Skills, local stateful mocks, `open`/`up`/`down` and `share-repo` (no account on this path). Registered last and
+    only when the name is free, so another module that already owns a command name keeps it."""
+    from . import superskills, open as _open, sharerepo
+    from .mock import cli as _mock_cli
+    for mod in (superskills, _mock_cli, _open, sharerepo):
+        mod.add_parsers(sub)
 
 
 def lp_first_on_path():

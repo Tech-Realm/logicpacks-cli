@@ -7,7 +7,30 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 ## Unreleased
 
-Planned for the next batched release:
+Merged on main for the next batched release (registry and remote MCP side already deployed on 2026-12-05):
+
+- Key overlays: per-person allow/deny rules per API operation on a shared key (`lp overlay`), built from the official Stripe and
+  OpenAI OpenAPI specs; quotas (calls per day, money out per day), temporary keys (`lp key give @dev KEY --for 1d --profile
+  orders-only`), a local call log with names only (`lp calls`), a local rules page (`lp ui`), and MCP tools so the owner's agent
+  can set rules from plain words. Shared-key calls now stream through the relay (relay v2).
+- No-account identity: device principals, `lp join <link>`, share links (`lp link create`), roles (owner, editor, viewer),
+  unlisted spaces, handle rename with a 90-day redirect, `lp offboard @person`, `lp usage`, and not-found answers that never
+  reveal whether a private thing exists.
+- Super Skills (`lp skills`): project skills as SKILL.md plus a hash-pinned refs.yaml, loadable by any agent that reads
+  AGENTS.md or Agent Skills. `lp open <owner>/<repo>` runs a repo locally with no account, using your keys or local stateful
+  mocks (`lp mock up|state|reset`); `lp share-repo` shares your own repo the same way.
+- Repo packs: `logicpacks init --repo` writes `.logicpacks/` (manifest, rules, demo data, skills) and an AGENTS.md block;
+  `logicpacks up` / `down`; `logicpacks repo check` enforces the rules from the base commit; `logicpacks guard install`;
+  `logicpacks contributor grant` for temporary, profile-limited access; an encrypted private part; a GitHub Action.
+- Invite a contributor in one step (`logicpacks invite <github-user> [--repo o/r]`, MCP `invite_contributor`, web
+  logicpacks.io/<owner>/<repo>/invite): the GitHub collaborator invite with your own `gh` login (read, triage or write;
+  `--protect` adds a reviewed-PR rule on the default branch), the repo's pack with local mocks (no account for them),
+  optional per-person keys with rules, expiry and caps (`--key NAME --rules "read-only orders" --until friday --cap 5/day`),
+  and an access link their agent checks and confirms (`logicpacks access verify <link> --confirm`). Every change makes a new
+  link with a diff; the old one reads "superseded". `logicpacks offboard <github-user>` removes the collaborator, their keys
+  and grants, and expires their links. `logicpacks invite status` shows what their agent confirmed.
+
+Planned:
 
 - Cryptography: vetted implementations in place of the hand-written ones where available.
 - Windows support.

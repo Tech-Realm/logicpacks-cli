@@ -84,14 +84,31 @@ def read_request(f):
 
 
 def write_response(w, status, reason, headers, body):
+    """body: bytes (sent with Content-Length) or an iterator of bytes (sent chunked, flushed per chunk: SSE streams)."""
     out = ["HTTP/1.1 %d %s" % (status, reason)]
     for k, v in headers:
         if k.lower() in HOP or k.lower() == "content-length":
             continue
         out.append("%s: %s" % (k, v))
-    out.append("Content-Length: %d" % len(body))
-    w.write(("\r\n".join(out) + "\r\n\r\n").encode("latin-1") + body)
+    if isinstance(body, (bytes, bytearray)):
+        out.append("Content-Length: %d" % len(body))
+        w.write(("\r\n".join(out) + "\r\n\r\n").encode("latin-1") + body)
+        w.flush()
+        return
+    out.append("Transfer-Encoding: chunked")
+    w.write(("\r\n".join(out) + "\r\n\r\n").encode("latin-1"))
     w.flush()
+    try:
+        for chunk in body:
+            if chunk:
+                w.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
+                w.flush()
+        w.write(b"0\r\n\r\n")
+        w.flush()
+    finally:
+        close = getattr(body, "close", None)
+        if close:
+            close()
 
 
 def simple(w, status, reason, msg, extra=()):
@@ -132,6 +149,28 @@ class _FallbackHTTPS(http.client.HTTPSConnection):
 
 def upstream(method, scheme, host, port, path, headers, body, timeout=60):
     """Send one request upstream; return (status, reason, headers, body). Upstream TLS is verified normally."""
+    conn, r = upstream_open(method, scheme, host, port, path, headers, body, timeout)
+    try:
+        data = r.read()
+        return r.status, r.reason, list(r.getheaders()), data
+    finally:
+        conn.close()
+
+
+def iter_body(conn, r, size=65536):
+    """Yield the response body as it arrives (read1: whatever is there, so SSE events are not held back); closes conn."""
+    try:
+        while True:
+            b = r.read1(size)
+            if not b:
+                return
+            yield b
+    finally:
+        conn.close()
+
+
+def upstream_open(method, scheme, host, port, path, headers, body, timeout=60):
+    """Send one request upstream; return (conn, response) with the body still unread. Caller closes conn."""
     if scheme == "https":
         ctx = ssl.create_default_context(cafile=os.environ.get("LP_UPSTREAM_CAFILE") or None)
         conn = _FallbackHTTPS(host, port, timeout=timeout, context=ctx)
@@ -152,11 +191,10 @@ def upstream(method, scheme, host, port, path, headers, body, timeout=60):
         if body or method in ("POST", "PUT", "PATCH"):
             conn.putheader("Content-Length", str(len(body)))
         conn.endheaders(body or None)
-        r = conn.getresponse()
-        data = r.read()
-        return r.status, r.reason, list(r.getheaders()), data
-    finally:
+        return conn, conn.getresponse()
+    except Exception:
         conn.close()
+        raise
 
 
 def pipe(a, b):

@@ -92,13 +92,23 @@ TOOLS = [
                     "and returns the manifest and the run line. Key values are never returned.",
      "inputSchema": _s({"pack": STR}, ["pack"])},
     {"name": "list_keys", "annotations": dict(RO, title="List keys"),
-     "description": "Key NAMES the user has (own vault or shared grants), masked hints and which packs can use them. Never values. "
+     "description": "Key NAMES the user has (own vault or shared grants), masked hints, which packs can use them and, for keys shared "
+                    "with the user, the NAMES of the owner's rules that apply to them (`rules`). Never values. "
                     "Read-only.", "inputSchema": _s({})},
 ]
 from .ledger import LEDGER_TOOLS  # noqa: E402
 from .prefs import LEARN_TOOL, ME_TOOL  # noqa: E402
 from .skills import SKILL_TOOLS  # noqa: E402
-TOOLS += LEDGER_TOOLS + [ME_TOOL, LEARN_TOOL] + SKILL_TOOLS
+from .overlaycmds import OVERLAY_TOOLS  # noqa: E402
+TOOLS += LEDGER_TOOLS + [ME_TOOL, LEARN_TOOL] + SKILL_TOOLS + OVERLAY_TOOLS
+from .identity import MCP_TOOLS as IDENTITY_TOOLS  # noqa: E402
+TOOLS += IDENTITY_TOOLS
+from .mcp_recipient import RECIPIENT_TOOLS  # noqa: E402
+TOOLS += [t for t in RECIPIENT_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
+from .repo import REPO_TOOLS, REPO_HANDLERS  # noqa: E402  (repo packs: repo_pack, repo_check, repo_up)
+TOOLS += REPO_TOOLS
+from .invite import MCP_TOOLS as INVITE_TOOLS  # noqa: E402
+TOOLS += [t for t in INVITE_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 CLIENT = {"name": ""}
 
 
@@ -335,6 +345,28 @@ HANDLERS = {
     "list_skills": lambda a: _json(["skill", "ls"]),
     "propose_skill": lambda a: _json(["skill", "propose", a["name"], "--description", a["description"], "--body", a["instructions"]]),
 }
+from . import mcp_recipient as _rcp  # noqa: E402
+for _k, _v in _rcp.handlers(lambda args, **kw: _json(args, **kw)).items():
+    HANDLERS.setdefault(_k, _v)
+
+
+def _identity_handlers():
+    from .identity import mcp_handlers
+    return mcp_handlers()
+
+
+HANDLERS.update(_identity_handlers())
+from .overlaycmds import mcp_handlers as _overlay_handlers  # noqa: E402
+HANDLERS.update(_overlay_handlers(lambda args, **kw: _json(args, **kw)))
+HANDLERS.update(REPO_HANDLERS)
+
+
+def _invite_handlers():
+    from . import invite
+    return invite.mcp_handlers(sys.modules[__name__])
+
+
+HANDLERS.update(_invite_handlers())
 
 
 def _opt(a, *keys):
@@ -347,12 +379,15 @@ def _opt(a, *keys):
 INSTRUCTIONS = ("LogicPacks Pack Mode. Packs are tested recipes (spec + code + outcome checks) for finishing a job. "
                 "For a task: search_packs -> get_pack -> run_pack (or follow its spec) -> check_pack. "
                 "Never ask for or print API key values: packs get sealed placeholders that the local key service swaps in. "
-                "Ask the user before push_pack, share, accept_invite and review_pack. "
+                "Ask the user before push_pack, share, accept_invite, review_pack and share_my_repo. To run someone's repo here: "
+                "open_repo (no account; keys or local stateful mocks), then list_super_skills / get_super_skill before changing code. "
                 "Ledgers are the user's notebooks (shared with people and their agents): note_search before answering from "
                 "memory, note_add / note_dump to save things ('add this to my ledger'), comment_add for issues and fixes, inbox for "
                 "what is new. Never put secret values in notes. The user's preferences (how they work, level, style, budget, "
                 "approvals) come first: follow them; get_preferences re-reads them, learn_preference saves something new you "
-                "learned about how they work.")
+                "learned about how they work. Keys the user shares with other devs: overlay_rules shows what each dev may "
+                "call, overlay_rule_add changes it from the user's words ('block refunds for ben', 'read-only orders for the "
+                "new dev'), call_log answers 'what did <dev>'s agent call today', give_key shares a key for a while.")
 
 
 def _prefs_block():

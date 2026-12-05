@@ -8,6 +8,10 @@ Two listeners, both on 127.0.0.1:
                           Also a control API under /_lp/ (needs the control secret in keyd.json).
   relay  (default 7481)  POST /v1/relay for teammates, exposed only through `lp host up` (Cloudflare tunnel).
                           Verifies the registry-signed ticket, the local grant list and the key policy, then injects.
+                          POST /v1/relay?stream=1 (relay v2) streams the upstream body (SSE) instead of base64 JSON.
+Overlay rules (lp/overlay/): a key with a policy file gets every call checked BEFORE the key is injected, on the relay
+(who=@grantee) and on the proxy (who=self, so owners can guard their own agents too). Every call is written to the
+call log (~/.logicpacks/calls/, metadata only).
 """
 import base64
 import fnmatch
@@ -26,6 +30,7 @@ import time
 import urllib.parse
 
 from . import __version__, httpio, util
+from .overlay import OVERLAY_VERSION
 from .httpio import BadRequest
 from .util import LpError
 
@@ -75,6 +80,51 @@ def scrub_headers(headers, values):
     return out
 
 
+class StreamScrubber:
+    """scrub() for a body that arrives in chunks: a value split across two chunks is still caught. Only the tail that could
+    be the start of a value (or one of its encodings) is held back until the next chunk, so SSE events are not delayed."""
+
+    def __init__(self, values):
+        self.values = values
+        self.forms = []
+        for val, ph in values:
+            vb = val.encode() if isinstance(val, str) else val
+            if vb:
+                self.forms += [f for f in (vb, urllib.parse.quote(vb, safe="").encode(), base64.b64encode(vb)) if len(f) >= 4]
+        self.carry = b""
+
+    def _hold(self, buf):
+        best = 0
+        for f in self.forms:
+            for k in range(min(len(f) - 1, len(buf)), best, -1):
+                if buf.endswith(f[:k]):
+                    best = k
+                    break
+        return best
+
+    def feed(self, chunk):
+        buf = scrub(self.carry + chunk, self.values)
+        k = self._hold(buf)
+        self.carry = buf[len(buf) - k:] if k else b""
+        return buf[:len(buf) - k] if k else buf
+
+    def flush(self):
+        out, self.carry = scrub(self.carry, self.values), b""
+        return out
+
+
+def _now():
+    """Clock for grant/ticket/rule expiry. LP_CLOCK_SKEW (seconds) exists for expiry tests and is honoured only in a
+    non-default LP_HOME (a throwaway test home), never for the real ~/.logicpacks."""
+    skew = os.environ.get("LP_CLOCK_SKEW")
+    if not skew or is_default_home():
+        return time.time()
+    try:
+        return time.time() + float(skew)
+    except ValueError:
+        return time.time()
+
+
 class State:
     """Everything keyd knows; reloaded from disk on change (lp key add/kill, lp share/revoke write the files)."""
 
@@ -91,6 +141,11 @@ class State:
         self.remote = {}
         self.revoked_cache = (0, set())
         self.tickets = {}
+        self.policies = {}
+        self._pol_mt = None
+        self.qlock = threading.Lock()
+        from .overlay import policy as _pol
+        self.usage = _pol.Usage()
         self.reload(force=True)
 
     def _mtimes(self):
@@ -112,6 +167,42 @@ class State:
             self.grants = util.load_json(util.path("grants.json"), {}) or {}
             self.remote = util.load_json(util.path("remote.json"), {}) or {}
             self._mt = mt
+
+    # ------------------------------------------------------------ overlay policies
+    def _pol_mtimes(self):
+        from .overlay import policy as pol
+        d = pol.pdir()
+        try:
+            return tuple(sorted((f, os.path.getmtime(os.path.join(d, f))) for f in os.listdir(d)
+                                if f.endswith(".json") and not f.startswith("usage-")))
+        except OSError:
+            return ()
+
+    def policy(self, name):
+        """(policy dict, None) | (None, None) when the key has no policy | (None, "bad") when its signature fails."""
+        from .overlay import policy as pol
+        mt = self._pol_mtimes()
+        if mt != self._pol_mt:
+            loaded = {}
+            pub = None
+            try:
+                from . import client
+                _, _, pub = client.identity()
+            except Exception:
+                pub = None
+            for key, p in pol.all_policies().items():
+                loaded[key] = p if (pub is not None and pol.verify(p, pub)) else "bad"
+                if loaded[key] == "bad":
+                    util.log("overlay policy for %s does not verify: every call with it is refused" % key)
+            with self.lock:
+                self.policies = loaded
+                self._pol_mt = mt
+        p = self.policies.get(name)
+        if p is None:
+            return None, None
+        if p == "bad":
+            return None, "bad"
+        return p, None
 
     def by_placeholder(self, ph):
         for name, m in self.meta.items():
@@ -186,6 +277,115 @@ def handle_mock(base, method, path, headers, body):
         return 502, "Bad Gateway", [("Content-Type", "text/plain")], ("lp keyd: local mock not reachable (start it: ./lp-mock.sh): %s\n" % e).encode()
 
 
+def overlay_gate(st, name, who, method, host, target, headers, body):
+    """Check one call against the key's overlay policy. Returns None (no policy) or a decision dict; an allowed decision
+    has its quota already reserved (see overlay_release)."""
+    from .overlay import catalog, engine, policy as pol
+    p, bad = st.policy(name)
+    if bad:
+        return {"decision": "deny", "status": 403, "rule": "policy-signature", "op": None, "path_tpl": None, "params": [],
+                "groups": [], "tags": [], "canonical": None, "money": 0,
+                "message": "the overlay policy for this key does not verify on the owner's machine; nothing is sent"}
+    if p is None:
+        return None
+    cat = catalog.load(p.get("provider"))
+    now = _now()
+    day = pol.utc_day(now)
+    with st.qlock:
+        usage = st.usage.get(name, who, day)
+        d = engine.evaluate(p, cat, who, engine.Req(method, target, headers, body, host), now, usage)
+        if d["decision"] == "allow":
+            st.usage.add(name, who, day, calls=1, money=d.get("money") or 0)
+            d["_day"] = day
+    return d
+
+
+def overlay_release(st, name, who, d, status):
+    """The provider refused a money-out call: give its amount back to the day's quota."""
+    if d and d.get("_day") and d.get("money") and not (200 <= status < 300):
+        st.usage.add(name, who, d["_day"], money=-d["money"])
+
+
+def classify_call(st, name, method, host, target, headers, body):
+    """path template, op, group, param names for the call log when a key has no policy (best effort, never raises)."""
+    try:
+        from .overlay import catalog, engine, policy as pol
+        m = st.meta.get(name) or {}
+        pid = (m.get("provider") or "").lower()
+        cat = catalog.load(pid) if pid else None
+        if cat is None:
+            cat = catalog.load(catalog.for_host(host))
+        n = engine.Norm(engine.Req(method, target, headers, body, host))
+        op, tags, groups = engine.classify(cat, n)
+        return {"op": op and op.get("op"), "path_tpl": engine.describe(n, op), "params": sorted(n.params), "groups": groups}
+    except Exception:
+        return {"op": None, "path_tpl": None, "params": [], "groups": []}
+
+
+def log_call(st, name, who, method, host, d, status, req_bytes, resp_bytes, t0, grant=None, via=None, info=None):
+    try:
+        from .overlay import calllog
+        d = d or {}
+        info = info or {}
+        groups = d.get("groups") if d else info.get("groups")
+        calllog.record(key=name, grant=grant, who=who, via=via, method=method, host=(host or "").lower(),
+                       op=d.get("op") if d else info.get("op"), group=(groups or [None])[0],
+                       path_tpl=d.get("path_tpl") if d else info.get("path_tpl"),
+                       params=d.get("params") if d else info.get("params"), status=status, req_bytes=req_bytes,
+                       resp_bytes=resp_bytes, ms=int((time.time() - t0) * 1000),
+                       decision=d["decision"] if d else ("error" if status == 502 else "allow"),
+                       rule=d.get("rule") if d else None)
+    except Exception as e:
+        util.log("call log write failed: %s" % type(e).__name__)
+
+
+MOCK_KEY = re.compile(r"(?:sk|rk)_test_lpmock_[A-Za-z0-9]+|sk-lpmock-[A-Za-z0-9]+|re_lpmock_[A-Za-z0-9]+|SG\.lpmock\.[A-Za-z0-9]+|lpmock_[a-z]+_[A-Za-z0-9]+")
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+def _mock_denied(rule, msg):
+    body = json.dumps({"error": {"type": "logicpacks_mock_guard", "code": rule, "message": "LogicPacks keyd: " + msg}}).encode()
+    return 403, "Forbidden", [("Content-Type", "application/json"), ("X-LogicPacks-Rule", rule)], body
+
+
+def mock_route(session, host):
+    """Port of the local mock this session routes `host` to (lp up / lp open with mocks), else None."""
+    m = (session or {}).get("mock") or {}
+    return m.get((host or "").lower().split(":")[0])
+
+
+def mock_ports(st):
+    out = set()
+    for s in list(st.sessions.values()):
+        out.update(int(p) for p in ((s.get("mock") or {}).values()))
+    return out
+
+
+def has_mock_key(path, headers, body):
+    if MOCK_KEY.search(path or ""):
+        return True
+    if any(MOCK_KEY.search(v or "") for _, v in headers):
+        return True
+    return bool(body) and bool(MOCK_KEY.search(body.decode("latin-1", "replace")))
+
+
+def forward_to_mock(st, session, port, method, host, path, headers, body):
+    """A mocked host: the request goes to the project's local mock (X-LogicPacks-Mock-Host says which API). Real keys are
+    never sent there: a request carrying a vault placeholder is refused."""
+    phs = [p for p in find_placeholders(path, headers, body) if st.by_placeholder(p)]
+    if phs:
+        util.log("mock-guard real-key-to-mock host=%s" % host)
+        return _mock_denied("real-key-to-mock", "%s is mocked in this session, so a real key is not sent; use the mock key "
+                                                "(.logicpacks/.env.lp)" % host)
+    h2 = [(k, v) for k, v in httpio.hdel(headers, "X-LogicPacks-Mock-Host")] + [("X-LogicPacks-Mock-Host", host)]
+    try:
+        s, r, h, b = httpio.upstream(method, "http", "127.0.0.1", int(port), path, h2, body)
+    except Exception as e:
+        return 502, "Bad Gateway", [("Content-Type", "text/plain")], ("lp keyd: local mock unreachable on port %s: %s\n" % (port, e)).encode()
+    util.log("mock-route host=%s port=%s status=%s" % (host, port, s))
+    return s, r, h, b
+
+
 def handle_request(st, session, method, scheme, host, port, path, headers, body):
     """Process one proxied request. Returns (status, reason, headers, body)."""
     st.reload()
@@ -194,6 +394,16 @@ def handle_request(st, session, method, scheme, host, port, path, headers, body)
         util.log("mock host=%s -> %s" % (host, mt))
         return handle_mock(mt, method, path, headers, body)
     full = "%s://%s:%d%s" % (scheme, host, port, path)
+    mport = mock_route(session, host)
+    if mport:
+        return forward_to_mock(st, session, mport, method, host, path, headers, body)
+    if host.lower() not in LOOPBACK and has_mock_key(path, headers, body):
+        util.log("mock-guard mock-key-to-real-host host=%s" % host)
+        return _mock_denied("mock-key-real-host", "a LogicPacks mock key is never sent to the real %s; run the app with "
+                                                  "`logicpacks up` (mocks) or enter a real key" % host)
+    if host.lower() in LOOPBACK and port in mock_ports(st) and find_placeholders(path, headers, body):
+        util.log("mock-guard real-key-to-mock port=%s" % port)
+        return _mock_denied("real-key-to-mock", "real keys are never sent to the local mock")
     phs = find_placeholders(path, headers, body)
     local_swaps, remote = [], {}
     for ph in phs:
@@ -225,6 +435,23 @@ def handle_request(st, session, method, scheme, host, port, path, headers, body)
         if len(items) > 1:
             return 400, "Bad Request", [], b"lp keyd: one shared key per request\n"
         return relay_out(st, session, items[0][1], method, full, headers, body)
+    gates = []
+    t0 = time.time()
+    if local_swaps:
+        from .overlay import engine
+        for ph, _ in local_swaps:
+            kname = st.by_placeholder(ph)[1]
+            d = overlay_gate(st, kname, "self", method, host, path, headers, body)
+            gates.append((kname, d))
+            if d and d["decision"] != "allow":
+                for k2, d2 in gates[:-1]:
+                    if d2 and d2.get("_day"):
+                        st.usage.add(k2, "self", d2["_day"], calls=-1, money=-(d2.get("money") or 0))
+                log_call(st, kname, "self", method, host, d, d["status"], len(body or b""), 0, t0)
+                util.log("overlay %s key=%s host=%s rule=%s" % (d["decision"], kname, host, d["rule"]))
+                return engine.denial_response(d)
+            if d and d.get("canonical"):
+                path = d["canonical"]
     if local_swaps:
         path2, headers2, body2 = apply_swaps(path, headers, body, local_swaps)
         headers2 = httpio.hdel(headers2, "Accept-Encoding") + [("Accept-Encoding", "identity")]
@@ -235,17 +462,26 @@ def handle_request(st, session, method, scheme, host, port, path, headers, body)
     try:
         s, r, h, b = httpio.upstream(method, scheme, host, port, path2, headers2, body2)
     except Exception as e:
+        for kname, d in gates:
+            log_call(st, kname, "self", method, host, d, 502, len(body or b""), 0, t0,
+                     info=None if d else classify_call(st, kname, method, host, path, headers, body))
         return 502, "Bad Gateway", [("Content-Type", "text/plain")], ("lp keyd: upstream error: %s\n" % e).encode()
+    for kname, d in gates:
+        overlay_release(st, kname, "self", d, s)
+        log_call(st, kname, "self", method, host, d, s, len(body or b""), len(b or b""), t0,
+                 info=None if d else classify_call(st, kname, method, host, path, headers, body))
     vals = scrub_set(st.own_values(), [(v, p) for p, v in local_swaps])
     return s, r, scrub_headers(h, vals), scrub(b, vals)
 
 
 def relay_out(st, session, m, method, url, headers, body):
-    """Teammate side: get a ticket from the registry and send the request through the owner's tunnel."""
+    """Teammate side: get a ticket from the registry and send the request through the owner's tunnel. Asks for relay v2
+    (streamed body); an older owner keyd answers v1 (base64 JSON) and that still works."""
     from . import client
     host_url = m.get("host_url")
     if not host_url:
-        return 503, "Service Unavailable", [], ("lp keyd: %s has no key host online (ask them to run lp host up)\n" % m["owner"]).encode()
+        return 503, "Service Unavailable", [], ("lp keyd: %s has no key host online (ask them to run lp host up). Shared keys "
+                                                "work only while the owner's machine is on.\n" % m["owner"]).encode()
     ck = (m["owner"], m["name"], session.get("pack"))
     t = st.tickets.get(ck)
     if not t or t["exp"] - 60 < time.time():
@@ -261,20 +497,69 @@ def relay_out(st, session, m, method, url, headers, body):
                           "headers": [[k, v] for k, v in headers if k.lower() not in httpio.HOP],
                           "body": base64.b64encode(body or b"").decode()}).encode()
     u = urllib.parse.urlsplit(host_url)
+    t0 = time.time()
     try:
-        s, r, h, b = httpio.upstream("POST", u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80),
-                                     "/v1/relay", [("Content-Type", "application/json"), ("User-Agent", "lp-keyd/1.0")], payload,
-                                     timeout=90)
+        conn, resp = httpio.upstream_open("POST", u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80),
+                                          "/v1/relay?stream=1", [("Content-Type", "application/json"),
+                                                                 ("User-Agent", "lp-keyd/1.0")], payload, timeout=90)
     except Exception as e:
         return 502, "Bad Gateway", [], ("lp keyd: owner's key host unreachable: %s\n" % e).encode()
-    if s != 200:
-        return s, r, [("Content-Type", "text/plain")], b
+    ctype = (resp.getheader("Content-Type") or "").lower()
     try:
-        resp = json.loads(b.decode())
-        util.log("relay-out key=%s/%s status=%s" % (m["owner"], m["name"], resp["status"]))
-        return resp["status"], resp.get("reason", ""), [tuple(x) for x in resp["headers"]], base64.b64decode(resp["body"])
+        if resp.status == 200 and ctype.startswith(RELAY_STREAM_TYPE):
+            buf = b""
+            while b"\n" not in buf and len(buf) < 1024 * 1024:
+                c = resp.read1(65536)
+                if not c:
+                    break
+                buf += c
+            head, _, rest = buf.partition(b"\n")
+            meta = json.loads(head.decode())
+            status, reason, hdrs = meta["status"], meta.get("reason", ""), [tuple(x) for x in meta["headers"]]
+            _mirror(m, method, url, status, hdrs, t0)
+            util.log("relay-out key=%s/%s status=%s stream" % (m["owner"], m["name"], status))
+
+            def body_iter():
+                if rest:
+                    yield rest
+                for c in httpio.iter_body(conn, resp):
+                    yield c
+            return status, reason, hdrs, body_iter()
+        b = resp.read()
+    except Exception:
+        conn.close()
+        return 502, "Bad Gateway", [], b"lp keyd: bad relay response\n"
+    conn.close()
+    if resp.status != 200:
+        return resp.status, resp.reason, [("Content-Type", "text/plain")], b
+    try:
+        out = json.loads(b.decode())
+        util.log("relay-out key=%s/%s status=%s" % (m["owner"], m["name"], out["status"]))
+        hdrs = [tuple(x) for x in out["headers"]]
+        _mirror(m, method, url, out["status"], hdrs, t0)
+        return out["status"], out.get("reason", ""), hdrs, base64.b64decode(out["body"])
     except Exception:
         return 502, "Bad Gateway", [], b"lp keyd: bad relay response\n"
+
+
+def _mirror(m, method, url, status, hdrs, t0):
+    """Dev side: my own copy of the calls I made with someone else's key (same shape as the owner's log, who=self)."""
+    try:
+        from .overlay import calllog, catalog, engine
+        u = urllib.parse.urlsplit(url)
+        n = engine.Norm(engine.Req(method, (u.path or "/") + ("?" + u.query if u.query else ""), [], b"", u.hostname))
+        cat = catalog.load(catalog.for_host(u.hostname))
+        op, tags, groups = engine.classify(cat, n)
+        rule = httpio.hget(hdrs, "X-LogicPacks-Rule")
+        calllog.record(key=m["name"], who="self", via="@%s" % m["owner"], method=method, host=(u.hostname or "").lower(),
+                       op=op and op.get("op"), group=(groups or [None])[0], path_tpl=engine.describe(n, op), params=[],
+                       status=status, ms=int((time.time() - t0) * 1000),
+                       decision=("deny" if rule and status >= 400 else "allow"), rule=rule)
+    except Exception:
+        pass
+
+
+RELAY_STREAM_TYPE = "application/x-lp-relay-stream"
 
 
 def revoked_set(st):
@@ -300,6 +585,9 @@ def adopt_grant(st, gid):
     except Exception:
         return None
     g = next((x for x in given if x["id"] == gid), None)
+    if g and not g.get("revoked") and g.get("link") and g.get("link_sig"):
+        from . import identity as idn   # a grant made when someone redeemed my key link: needs MY pre-signature on the link
+        return idn.adopt_link_grant(st, gid, g)
     if not g or g.get("revoked") or not g.get("invite") or not g.get("owner_sig"):
         return None
     _, _, pk = client.identity()
@@ -321,9 +609,23 @@ def adopt_grant(st, gid):
     return rec
 
 
-def handle_relay(st, data):
-    """Owner side: verify the ticket + local grant + policy, inject the key, forward, scrub. Returns (code, dict)."""
+class RelayResp:
+    """A relayed upstream response: status, reason, headers and the body as an iterator of (already scrubbed) chunks."""
+
+    def __init__(self, status, reason, headers, chunks):
+        self.status, self.reason, self.headers, self.chunks = status, reason, headers, chunks
+
+    def v1(self):
+        body = b"".join(self.chunks)
+        return {"status": self.status, "reason": self.reason, "headers": self.headers,
+                "body": base64.b64encode(body).decode()}
+
+
+def handle_relay(st, data, stream=False):
+    """Owner side: verify the ticket + local grant + policy + overlay rules, inject the key, forward, scrub.
+    Returns (code, dict) for refusals; (200, dict) relay v1; (200, RelayResp) when stream=True."""
     from . import client
+    from .overlay import engine
     st.reload()
     claims = client.verify_ticket(data.get("ticket", ""), client.registry_pub())
     if not claims:
@@ -331,16 +633,17 @@ def handle_relay(st, data):
     me = util.config().get("handle")
     if claims.get("owner") != me:
         return 403, {"error": "ticket is for another owner"}
-    if claims.get("exp", 0) <= time.time():
-        return 403, {"error": "ticket expired"}
+    now = _now()
     g = st.grants.get(claims.get("grant"))
     if not g:
         g = adopt_grant(st, claims.get("grant"))
     if not g or g.get("revoked"):
         return 403, {"error": "grant revoked or unknown on the owner's machine"}
-    if g.get("exp", 0) <= time.time():
+    if g.get("exp", 0) <= now:
         return 403, {"error": "grant expired"}
-    if g.get("grantee") != claims.get("grantee") or g.get("key") != claims.get("key"):
+    if claims.get("exp", 0) <= now:
+        return 403, {"error": "ticket expired"}
+    if g.get("grantee") not in [claims.get("grantee")] + list(claims.get("devices") or []) or g.get("key") != claims.get("key"):
         return 403, {"error": "ticket does not match the grant"}
     if g.get("pack") and claims.get("pack") != g["pack"]:
         return 403, {"error": "grant is limited to pack %s" % g["pack"]}
@@ -360,24 +663,66 @@ def handle_relay(st, data):
     if not st.check_rate(name, m.get("rate") or 0):
         return 429, {"error": "rate limit"}
     headers = [(k, v) for k, v in data.get("headers") or []]
-    body = base64.b64decode(data.get("body") or "")
+    try:
+        body = base64.b64decode(data.get("body") or "")
+    except Exception:
+        return 400, {"error": "bad body"}
+    method = str(data.get("method") or "GET").upper()
     path = u.path or "/"
     if u.query:
         path += "?" + u.query
     phs = find_placeholders(path, headers, body)
     if phs - {m["placeholder"]}:
         return 403, {"error": "request carries placeholders the ticket does not cover"}
-    path, headers, body = apply_swaps(path, headers, body, [(m["placeholder"], st.values[name])])
+    from . import identity as idn
+    deny = idn.overlay_gate(g, method, u, claims, m, headers=headers, body=body, target=path)
+    if deny:
+        return 403, deny
+    who = "@" + str(claims["grantee"]).lstrip("@").lower()
+    t0 = time.time()
+    d = overlay_gate(st, name, who, method, u.hostname, path, headers, body)
+    info = None if d else classify_call(st, name, method, u.hostname, path, headers, body)
+    if d and d["decision"] != "allow":
+        s, r, h, b = engine.denial_response(d, owner=me)
+        log_call(st, name, who, method, u.hostname, d, s, len(body), len(b), t0, grant=claims.get("grant"))
+        util.log("relay-in overlay %s key=%s grantee=%s rule=%s ticket=%s" % (d["decision"], name, claims["grantee"], d["rule"],
+                                                                              claims["id"]))
+        resp = RelayResp(s, r, h, iter([b]))
+        return 200, (resp if stream else resp.v1())
+    if d and d.get("canonical"):
+        path = d["canonical"]
+    path, headers, body2 = apply_swaps(path, headers, body, [(m["placeholder"], st.values[name])])
     headers = httpio.hdel(headers, "Accept-Encoding") + [("Accept-Encoding", "identity")]
+    port = u.port or (443 if u.scheme == "https" else 80)
     try:
-        s, r, h, b = httpio.upstream(data.get("method", "GET"), u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80),
-                                     path, headers, body)
+        conn, up = httpio.upstream_open(method, u.scheme, u.hostname, port, path, headers, body2)
     except Exception as e:
-        return 502, {"error": "upstream: %s" % e}
+        overlay_release(st, name, who, d, 502)
+        log_call(st, name, who, method, u.hostname, d, 502, len(body), 0, t0, grant=claims.get("grant"), info=info)
+        return 502, {"error": "upstream: %s" % str(e).replace(st.values[name], m["placeholder"])}
+    del body2
     vals = scrub_set(st.own_values(), [(st.values[name], m["placeholder"])])
+    s, r, h = up.status, up.reason, scrub_headers(list(up.getheaders()), vals)
+    overlay_release(st, name, who, d, s)
     util.log("relay-in key=%s grantee=%s host=%s status=%d ticket=%s" % (name, claims["grantee"], u.hostname, s, claims["id"]))
-    return 200, {"status": s, "reason": r, "headers": scrub_headers(h, vals),
-                 "body": base64.b64encode(scrub(b, vals)).decode()}
+    counter = {"n": 0}
+
+    def chunks():
+        sc = StreamScrubber(vals)
+        try:
+            for c in httpio.iter_body(conn, up):
+                counter["n"] += len(c)
+                out = sc.feed(c)
+                if out:
+                    yield out
+            tail = sc.flush()
+            if tail:
+                yield tail
+        finally:
+            conn.close()
+            log_call(st, name, who, method, u.hostname, d, s, len(body), counter["n"], t0, grant=claims.get("grant"), info=info)
+    resp = RelayResp(s, r, h, chunks())
+    return 200, (resp if stream else resp.v1())
 
 
 def send_webhook(st, name, payload):
@@ -430,6 +775,10 @@ class ProxyHandler(socketserver.StreamRequestHandler):
             method, target, _, headers = req
             if method == "CONNECT":
                 return self.connect(target, headers)
+            if target.split("?")[0] == "/_lp/ui" or target.startswith("/_lp/ui/"):
+                from .overlay import ui
+                code, h, b = ui.handle(method, target, headers, self.server.server_address[1])
+                return httpio.write_response(self.wfile, code, "OK" if code < 400 else "Error", h, b)
             if target.startswith("/_lp/"):
                 return self.control(method, target, headers)
             u = urllib.parse.urlsplit(target)
@@ -459,8 +808,11 @@ class ProxyHandler(socketserver.StreamRequestHandler):
         host, _, port = target.rpartition(":")
         port = int(port or 443)
         sess = self.session(headers)
-        intercept = bool(mock_target(sess, host))
-        if sess is not None and not intercept:
+        intercept = False
+        if sess is not None and (mock_target(sess, host) or mock_route(sess, host)
+                                 or host.lower() in [h.lower() for h in sess.get("mock_guard") or []]):
+            intercept = True
+        elif sess is not None:
             for name in (sess.get("keys") or list(st.meta) + [r["name"] for r in st.remote.values()]):
                 m = st.meta.get(name)
                 hosts = m.get("hosts") if m else next((r.get("hosts") for r in st.remote.values() if r["name"] == name), [])
@@ -523,11 +875,14 @@ class ProxyHandler(socketserver.StreamRequestHandler):
             st.reload()
             out = {"ok": True, "pid": os.getpid(), "keys": sorted(st.meta), "shared_in": len(st.remote),
                    "grants_out": len(st.grants), "sessions": len(st.sessions), "version": __version__,
+                   "overlay": OVERLAY_VERSION, "relay": 2,
                    "idle_secs": int(time.time() - getattr(st, "last_activity", time.time()))}
         elif path == "/_lp/session" and method == "POST":
             sid = secrets.token_hex(16)
             st.sessions[sid] = {"keys": data.get("keys") or [], "pack": data.get("pack"), "space": data.get("space"),
-                                "mocks": {str(k): str(v) for k, v in (data.get("mocks") or {}).items()}, "created": time.time()}
+                                "mocks": {str(k): str(v) for k, v in (data.get("mocks") or {}).items()}, "created": time.time(),
+                                "mock": {str(h).lower(): int(p) for h, p in (data.get("mock") or {}).items()},
+                                "mock_guard": [str(h).lower() for h in data.get("mock_guard") or []]}
             out = {"session": sid}
         elif path == "/_lp/session" and method == "DELETE":
             st.sessions.pop(data.get("session"), None)
@@ -536,6 +891,9 @@ class ProxyHandler(socketserver.StreamRequestHandler):
             st.reload(force=True)
             st.tickets.clear()
             out = {"ok": True}
+        elif path == "/_lp/ui-token" and method == "POST":
+            from .overlay import ui
+            out = {"token": ui.new_token(), "port": self.server.server_address[1]}
         elif path == "/_lp/webhook" and method == "POST":
             out = send_webhook(st, data.get("key"), data.get("payload") or {})
         elif path == "/_lp/stop":
@@ -556,15 +914,33 @@ class RelayHandler(socketserver.StreamRequestHandler):
                 return
             method, target, _, headers = req
             body = httpio.read_body(self.rfile, headers)
-            if target.split("?")[0] == "/v1/health":
-                code, out = 200, {"ok": True, "service": "lp-keyd-relay", "owner": util.config().get("handle")}
-            elif method == "POST" and target.split("?")[0] == "/v1/relay":
+            route, _, qs = target.partition("?")
+            stream = "stream=1" in qs.split("&")
+            if route == "/v1/health":
+                code, out = 200, {"ok": True, "service": "lp-keyd-relay", "owner": util.config().get("handle"), "relay": 2}
+            elif method == "POST" and route == "/v1/relay":
                 try:
-                    code, out = handle_relay(st, json.loads(body.decode()))
+                    code, out = handle_relay(st, json.loads(body.decode()), stream=stream)
                 except ValueError:
                     code, out = 400, {"error": "bad json"}
             else:
                 code, out = 404, {"error": "not found"}
+            if isinstance(out, RelayResp):
+                head = json.dumps({"status": out.status, "reason": out.reason, "headers": out.headers}).encode() + b"\n"
+
+                def body_iter():
+                    try:
+                        yield head
+                        for c in out.chunks:
+                            yield c
+                    finally:
+                        close = getattr(out.chunks, "close", None)
+                        if close:
+                            close()
+                httpio.write_response(self.wfile, 200, "OK", [("Content-Type", RELAY_STREAM_TYPE),
+                                                              ("Cache-Control", "no-store, no-transform"),
+                                                              ("X-Accel-Buffering", "no")], body_iter())
+                return
             httpio.write_response(self.wfile, code, "OK" if code == 200 else "Error", [("Content-Type", "application/json")],
                                   json.dumps(out).encode())
         except (BadRequest, OSError):

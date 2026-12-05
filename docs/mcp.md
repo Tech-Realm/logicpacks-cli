@@ -36,7 +36,7 @@ Codex asks for approval before tools that aren't read-only. For non-interactive 
 | `accept_invite(id)` / `reject_invite(id)` | no | answer an invite |
 | `review_pack(pack@version, verdict, notes, evidence?)` | no | signed human review (L3) in the user's name |
 | `my_packs()` | yes | own and shared packs with counts |
-| `list_keys()` | yes | key names, masked hints, which packs can use them |
+| `list_keys()` | yes | key names, masked hints, which packs can use them; for shared keys the rule names that apply to you |
 | `ledger_list()` | yes | your ledgers: main, shared with you, core |
 | `note_search(query, ledger?, category?)` | yes | search notes across your ledgers |
 | `note_read(note, ledger?)` | yes | one note with its comment thread |
@@ -45,6 +45,12 @@ Codex asks for approval before tools that aren't read-only. For non-interactive 
 | `comment_add(target, text, kind?, ledger?, closes?)` | no | comment / issue / fix / run on a note or a pack (`space/pack@ver`) |
 | `inbox(all?)` | yes | new comments, issues, fixes, notes and invites |
 | `ledger_share(ledger, user, role?)` | no | invite @someone to a ledger (they accept first) |
+| `overlay_rules(key?, who?)` | yes | per-key rules: what each dev may call with the user's keys |
+| `overlay_rule_add(phrase? \| key, deny/allow, who, where?, profile?, name?, expires?)` | no | add a rule from the user's words ("block refunds for ben") or fields; recorded as made by this agent |
+| `overlay_rule_remove(rule, key?, who?)` | no | remove a rule |
+| `overlay_test(key, who?, request)` | yes | dry run: would `POST /v1/refunds amount=9000` be allowed for @dev |
+| `call_log(who?, key?, since?, denied?)` | yes | what a dev's agent called (metadata only) |
+| `give_key(user, key, duration, profile?, calls_per_day?, money_out_max?)` | no | share a key for a while with a profile/quotas |
 
 Tools that aren't read-only say what they do in their description (for example "RUNS CODE ON THIS COMPUTER") and return a
 `did` line. Every call is logged to `~/.logicpacks/mcp.log` (tool and arguments; anything that looks like a secret is withheld).

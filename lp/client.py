@@ -29,7 +29,9 @@ def _id_file():
 
 
 def have_identity():
-    return os.path.exists(_id_file()) and bool(util.config().get("handle"))
+    """A signing principal on this machine: a @handle, or a device principal (~id, registered by lp join; no account)."""
+    c = util.config()
+    return os.path.exists(_id_file()) and bool(c.get("handle") or c.get("device"))
 
 
 def identity(create=False):
@@ -65,6 +67,7 @@ class Registry:
                 handle, sk = sign_with
             else:
                 handle, sk, _ = identity()
+                handle = handle or util.config().get("device")
                 if not handle:
                     raise LpError("not logged in: lp login --handle <name>")
             ts = str(int(time.time()))

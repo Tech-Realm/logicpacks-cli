@@ -49,7 +49,13 @@ access is taken away. The real value is stored and used only on the key owner's 
 9. **Real keys reaching a mock.** `lp run --mock HOST=URL` routes a host to a local mock only if the URL is on this
    machine (127.0.0.1, localhost, ::1); a mocked host is answered by the mock before any placeholder is swapped, so the
    mock only ever sees placeholders.
-10. **A test or second install taking over the real keyd.** Each `LP_HOME` gets its own service name, and a non-default
+10. **An agent or guest calling API operations the owner didn't allow.** When a key has an overlay policy, keyd checks
+   every call (relay for guests, proxy for your own agents) before the key is injected: deny rules, allow lists and quotas
+   by method, path and parameters. The request is normalised first (method-override headers and double-encoded paths
+   are refused, the path is canonicalised) and the canonical request is what goes upstream. A policy file is signed with
+   the owner's identity key; one that doesn't verify makes every call with that key refused. Calls are logged as metadata
+   only (`~/.logicpacks/calls/`). The rules page binds to 127.0.0.1 and refuses other Host headers.
+11. **A test or second install taking over the real keyd.** Each `LP_HOME` gets its own service name, and a non-default
    `LP_HOME` refuses to start on the default ports when they're taken.
 
 ## What it does not protect against
@@ -57,11 +63,13 @@ access is taken away. The real value is stored and used only on the key owner's 
 - **Anything running as your OS user.** Malware or another user process with your account can read `keyd.json`, open a
   session and use your keys through keyd, or ask the OS keychain for the master key the same way lp does. keyd is a
   boundary against agents that only have placeholders, not against code running as you.
-- **What the key itself can do at an allowed host.** keyd limits hosts, packs and rate, not endpoints or methods. A
-  guest (or your own agent) with a Stripe key allowed for `api.stripe.com` can call any Stripe endpoint that key permits,
-  including refunds or creating new API keys at the provider, which keyd will not hide. Use provider-side restricted keys
-  and spending limits. Per-endpoint rules, query blocking and a per-guest call log are not built yet.
-- **Spending.** There's a per-key rate limit, shared by all of a key's guests, but no spend cap.
+- **What the key itself can do at an allowed host, without overlay rules.** With no policy, keyd limits hosts, packs and
+  rate, not endpoints or methods: a guest (or your own agent) with a Stripe key allowed for `api.stripe.com` can call any
+  Stripe endpoint the key permits, including refunds. Overlay rules (`lp/overlay/`) narrow that per API operation, but
+  they only cover what the provider catalog and your rules describe, and they can't see inside a provider's own
+  semantics beyond the request. Keep using provider-side restricted keys and spending limits.
+- **Spending.** Overlay quotas (`calls_per_day`, `money_out_max`) are counted by keyd from the requests it forwards; they
+  are not the provider's own billing, and a key with no policy has only the per-key rate limit.
 - **`--inject`.** It puts real values in the child's environment for tools that ignore proxies. It's logged and flagged,
   and it defeats everything above for that run.
 - **Clients that ignore proxy settings or pin certificates.** Their requests don't go through keyd; they get only a
@@ -97,6 +105,8 @@ All of it is Python standard library, written for lp so it runs on a bare Python
 - Handover packs (`lp/e2e.py`, format LPE1): private files, env and notes are encrypted on your machine with a random
   content key (SHA-256 keystream, HMAC-SHA256 tag); the content key reaches a recipient only wrapped to their X25519 key
   or to a code-derived key. LogicPacks servers store ciphertext and a hash of the code, never a key that opens it.
+- Repo pack private parts (`lp/privpart.py`): the content key is wrapped per contributor with X25519 (derived from their
+  Ed25519 identity) and an ephemeral key, then sealed with the vault cipher.
 
 They are built from standard primitives but have not had an independent audit. Reviews are welcome.
 

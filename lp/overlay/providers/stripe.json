@@ -1,0 +1,8306 @@
+{
+ "auth": {
+  "also": "basic (key as username)",
+  "style": "bearer"
+ },
+ "body": "form",
+ "groups": {
+  "account": {
+   "desc": "",
+   "ops": [
+    "GetAccount"
+   ]
+  },
+  "account_links": {
+   "desc": "",
+   "ops": [
+    "PostAccountLinks"
+   ]
+  },
+  "account_sessions": {
+   "desc": "",
+   "ops": [
+    "PostAccountSessions"
+   ]
+  },
+  "accounts": {
+   "desc": "",
+   "ops": [
+    "GetAccounts",
+    "PostAccounts",
+    "DeleteAccountsAccount",
+    "GetAccountsAccount",
+    "PostAccountsAccount",
+    "PostAccountsAccountBankAccounts",
+    "DeleteAccountsAccountBankAccountsId",
+    "GetAccountsAccountBankAccountsId",
+    "PostAccountsAccountBankAccountsId",
+    "GetAccountsAccountCapabilities",
+    "GetAccountsAccountCapabilitiesCapability",
+    "PostAccountsAccountCapabilitiesCapability",
+    "GetAccountsAccountExternalAccounts",
+    "PostAccountsAccountExternalAccounts",
+    "DeleteAccountsAccountExternalAccountsId",
+    "GetAccountsAccountExternalAccountsId",
+    "PostAccountsAccountExternalAccountsId",
+    "PostAccountsAccountLoginLinks",
+    "GetAccountsAccountPeople",
+    "PostAccountsAccountPeople",
+    "DeleteAccountsAccountPeoplePerson",
+    "GetAccountsAccountPeoplePerson",
+    "PostAccountsAccountPeoplePerson",
+    "GetAccountsAccountPersons",
+    "PostAccountsAccountPersons",
+    "DeleteAccountsAccountPersonsPerson",
+    "GetAccountsAccountPersonsPerson",
+    "PostAccountsAccountPersonsPerson",
+    "PostAccountsAccountReject",
+    "PostAccountsAccountUnreject"
+   ]
+  },
+  "apple_pay": {
+   "desc": "",
+   "ops": [
+    "GetApplePayDomains",
+    "PostApplePayDomains",
+    "DeleteApplePayDomainsDomain",
+    "GetApplePayDomainsDomain"
+   ]
+  },
+  "application_fees": {
+   "desc": "",
+   "ops": [
+    "GetApplicationFees",
+    "GetApplicationFeesFeeRefundsId",
+    "PostApplicationFeesFeeRefundsId",
+    "GetApplicationFeesId",
+    "PostApplicationFeesIdRefund",
+    "GetApplicationFeesIdRefunds",
+    "PostApplicationFeesIdRefunds"
+   ]
+  },
+  "apps": {
+   "desc": "",
+   "ops": [
+    "GetAppsInstalls",
+    "PostAppsInstalls",
+    "GetAppsInstallsId",
+    "PostAppsInstallsId",
+    "PostAppsInstallsIdUninstall",
+    "GetAppsSecrets",
+    "PostAppsSecrets",
+    "PostAppsSecretsDelete",
+    "GetAppsSecretsFind"
+   ]
+  },
+  "balance": {
+   "desc": "",
+   "ops": [
+    "GetBalance",
+    "GetBalanceHistory",
+    "GetBalanceHistoryId"
+   ]
+  },
+  "balance_settings": {
+   "desc": "",
+   "ops": [
+    "GetBalanceSettings",
+    "PostBalanceSettings"
+   ]
+  },
+  "balance_transactions": {
+   "desc": "",
+   "ops": [
+    "GetBalanceTransactions",
+    "GetBalanceTransactionsId"
+   ]
+  },
+  "billing": {
+   "desc": "",
+   "ops": [
+    "GetBillingAlerts",
+    "PostBillingAlerts",
+    "GetBillingAlertsId",
+    "PostBillingAlertsIdActivate",
+    "PostBillingAlertsIdArchive",
+    "PostBillingAlertsIdDeactivate",
+    "GetBillingCreditBalanceSummary",
+    "GetBillingCreditBalanceTransactions",
+    "GetBillingCreditBalanceTransactionsId",
+    "GetBillingCreditGrants",
+    "PostBillingCreditGrants",
+    "GetBillingCreditGrantsId",
+    "PostBillingCreditGrantsId",
+    "PostBillingCreditGrantsIdExpire",
+    "PostBillingCreditGrantsIdVoid",
+    "GetBillingFeedbackOptions",
+    "PostBillingFeedbackOptions",
+    "GetBillingFeedbackOptionsId",
+    "PostBillingFeedbackOptionsId",
+    "PostBillingFeedbackOptionsIdDeactivate",
+    "PostBillingMeterEventAdjustments",
+    "PostBillingMeterEvents",
+    "GetBillingMeters",
+    "PostBillingMeters",
+    "GetBillingMetersId",
+    "PostBillingMetersId",
+    "PostBillingMetersIdDeactivate",
+    "GetBillingMetersIdEventSummaries",
+    "PostBillingMetersIdReactivate"
+   ]
+  },
+  "billing_portal": {
+   "desc": "",
+   "ops": [
+    "GetBillingPortalConfigurations",
+    "PostBillingPortalConfigurations",
+    "GetBillingPortalConfigurationsConfiguration",
+    "PostBillingPortalConfigurationsConfiguration",
+    "PostBillingPortalSessions"
+   ]
+  },
+  "charges": {
+   "desc": "",
+   "ops": [
+    "GetCharges",
+    "PostCharges",
+    "GetChargesSearch",
+    "GetChargesCharge",
+    "PostChargesCharge",
+    "PostChargesChargeCapture",
+    "GetChargesChargeDispute",
+    "PostChargesChargeDispute",
+    "PostChargesChargeDisputeClose",
+    "PostChargesChargeRefund",
+    "GetChargesChargeRefunds",
+    "PostChargesChargeRefunds",
+    "GetChargesChargeRefundsRefund",
+    "PostChargesChargeRefundsRefund"
+   ]
+  },
+  "checkout": {
+   "desc": "",
+   "ops": [
+    "GetCheckoutSessions",
+    "PostCheckoutSessions",
+    "GetCheckoutSessionsSession",
+    "PostCheckoutSessionsSession",
+    "PostCheckoutSessionsSessionExpire",
+    "GetCheckoutSessionsSessionLineItems"
+   ]
+  },
+  "climate": {
+   "desc": "",
+   "ops": [
+    "GetClimateOrders",
+    "PostClimateOrders",
+    "GetClimateOrdersOrder",
+    "PostClimateOrdersOrder",
+    "PostClimateOrdersOrderCancel",
+    "GetClimateProducts",
+    "GetClimateProductsProduct",
+    "GetClimateSuppliers",
+    "GetClimateSuppliersSupplier"
+   ]
+  },
+  "confirmation_tokens": {
+   "desc": "",
+   "ops": [
+    "GetConfirmationTokensConfirmationToken"
+   ]
+  },
+  "country_specs": {
+   "desc": "",
+   "ops": [
+    "GetCountrySpecs",
+    "GetCountrySpecsCountry"
+   ]
+  },
+  "coupons": {
+   "desc": "",
+   "ops": [
+    "GetCoupons",
+    "PostCoupons",
+    "DeleteCouponsCoupon",
+    "GetCouponsCoupon",
+    "PostCouponsCoupon"
+   ]
+  },
+  "credit_notes": {
+   "desc": "",
+   "ops": [
+    "GetCreditNotes",
+    "PostCreditNotes",
+    "GetCreditNotesPreview",
+    "GetCreditNotesPreviewLines",
+    "GetCreditNotesCreditNoteLines",
+    "GetCreditNotesId",
+    "PostCreditNotesId",
+    "PostCreditNotesIdVoid"
+   ]
+  },
+  "customer_sessions": {
+   "desc": "",
+   "ops": [
+    "PostCustomerSessions"
+   ]
+  },
+  "customers": {
+   "desc": "customers and their sub-resources",
+   "ops": [
+    "PostCustomerSessions",
+    "GetCustomers",
+    "PostCustomers",
+    "GetCustomersSearch",
+    "DeleteCustomersCustomer",
+    "GetCustomersCustomer",
+    "PostCustomersCustomer",
+    "GetCustomersCustomerBalanceTransactions",
+    "PostCustomersCustomerBalanceTransactions",
+    "GetCustomersCustomerBalanceTransactionsTransaction",
+    "PostCustomersCustomerBalanceTransactionsTransaction",
+    "GetCustomersCustomerBankAccounts",
+    "PostCustomersCustomerBankAccounts",
+    "DeleteCustomersCustomerBankAccountsId",
+    "GetCustomersCustomerBankAccountsId",
+    "PostCustomersCustomerBankAccountsId",
+    "PostCustomersCustomerBankAccountsIdVerify",
+    "GetCustomersCustomerCards",
+    "PostCustomersCustomerCards",
+    "DeleteCustomersCustomerCardsId",
+    "GetCustomersCustomerCardsId",
+    "PostCustomersCustomerCardsId",
+    "GetCustomersCustomerCashBalance",
+    "PostCustomersCustomerCashBalance",
+    "GetCustomersCustomerCashBalanceTransactions",
+    "GetCustomersCustomerCashBalanceTransactionsTransaction",
+    "DeleteCustomersCustomerDiscount",
+    "GetCustomersCustomerDiscount",
+    "PostCustomersCustomerFundingInstructions",
+    "GetCustomersCustomerPaymentMethods",
+    "GetCustomersCustomerPaymentMethodsPaymentMethod",
+    "GetCustomersCustomerSources",
+    "PostCustomersCustomerSources",
+    "DeleteCustomersCustomerSourcesId",
+    "GetCustomersCustomerSourcesId",
+    "PostCustomersCustomerSourcesId",
+    "PostCustomersCustomerSourcesIdVerify",
+    "GetCustomersCustomerSubscriptions",
+    "PostCustomersCustomerSubscriptions",
+    "DeleteCustomersCustomerSubscriptionsSubscriptionExposedId",
+    "GetCustomersCustomerSubscriptionsSubscriptionExposedId",
+    "PostCustomersCustomerSubscriptionsSubscriptionExposedId",
+    "DeleteCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount",
+    "GetCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount",
+    "GetCustomersCustomerTaxIds",
+    "PostCustomersCustomerTaxIds",
+    "DeleteCustomersCustomerTaxIdsId",
+    "GetCustomersCustomerTaxIdsId"
+   ]
+  },
+  "disputes": {
+   "desc": "",
+   "ops": [
+    "GetDisputes",
+    "GetDisputesDispute",
+    "PostDisputesDispute",
+    "PostDisputesDisputeClose"
+   ]
+  },
+  "entitlements": {
+   "desc": "",
+   "ops": [
+    "GetEntitlementsActiveEntitlements",
+    "GetEntitlementsActiveEntitlementsId",
+    "GetEntitlementsFeatures",
+    "PostEntitlementsFeatures",
+    "GetEntitlementsFeaturesId",
+    "PostEntitlementsFeaturesId"
+   ]
+  },
+  "ephemeral_keys": {
+   "desc": "",
+   "ops": [
+    "PostEphemeralKeys",
+    "DeleteEphemeralKeysKey"
+   ]
+  },
+  "events": {
+   "desc": "",
+   "ops": [
+    "GetEvents",
+    "GetEventsId"
+   ]
+  },
+  "exchange_rates": {
+   "desc": "",
+   "ops": [
+    "GetExchangeRates",
+    "GetExchangeRatesRateId"
+   ]
+  },
+  "external_accounts": {
+   "desc": "",
+   "ops": [
+    "PostExternalAccountsId"
+   ]
+  },
+  "file_links": {
+   "desc": "",
+   "ops": [
+    "GetFileLinks",
+    "PostFileLinks",
+    "GetFileLinksLink",
+    "PostFileLinksLink"
+   ]
+  },
+  "files": {
+   "desc": "",
+   "ops": [
+    "GetFiles",
+    "PostFiles",
+    "GetFilesFile"
+   ]
+  },
+  "financial_connections": {
+   "desc": "",
+   "ops": [
+    "GetFinancialConnectionsAccounts",
+    "GetFinancialConnectionsAccountsAccount",
+    "PostFinancialConnectionsAccountsAccountDisconnect",
+    "GetFinancialConnectionsAccountsAccountOwners",
+    "PostFinancialConnectionsAccountsAccountRefresh",
+    "PostFinancialConnectionsAccountsAccountSubscribe",
+    "PostFinancialConnectionsAccountsAccountUnsubscribe",
+    "PostFinancialConnectionsSessions",
+    "GetFinancialConnectionsSessionsSession",
+    "GetFinancialConnectionsTransactions",
+    "GetFinancialConnectionsTransactionsTransaction"
+   ]
+  },
+  "forwarding": {
+   "desc": "",
+   "ops": [
+    "GetForwardingRequests",
+    "PostForwardingRequests",
+    "GetForwardingRequestsId"
+   ]
+  },
+  "identity": {
+   "desc": "",
+   "ops": [
+    "GetIdentityVerificationReports",
+    "GetIdentityVerificationReportsReport",
+    "GetIdentityVerificationSessions",
+    "PostIdentityVerificationSessions",
+    "GetIdentityVerificationSessionsSession",
+    "PostIdentityVerificationSessionsSession",
+    "PostIdentityVerificationSessionsSessionCancel",
+    "PostIdentityVerificationSessionsSessionRedact"
+   ]
+  },
+  "invoice_payments": {
+   "desc": "",
+   "ops": [
+    "GetInvoicePayments",
+    "GetInvoicePaymentsInvoicePayment"
+   ]
+  },
+  "invoice_rendering_templates": {
+   "desc": "",
+   "ops": [
+    "GetInvoiceRenderingTemplates",
+    "GetInvoiceRenderingTemplatesTemplate",
+    "PostInvoiceRenderingTemplatesTemplateArchive",
+    "PostInvoiceRenderingTemplatesTemplateUnarchive"
+   ]
+  },
+  "invoiceitems": {
+   "desc": "",
+   "ops": [
+    "GetInvoiceitems",
+    "PostInvoiceitems",
+    "DeleteInvoiceitemsInvoiceitem",
+    "GetInvoiceitemsInvoiceitem",
+    "PostInvoiceitemsInvoiceitem"
+   ]
+  },
+  "invoices": {
+   "desc": "",
+   "ops": [
+    "GetInvoices",
+    "PostInvoices",
+    "PostInvoicesCreatePreview",
+    "GetInvoicesSearch",
+    "DeleteInvoicesInvoice",
+    "GetInvoicesInvoice",
+    "PostInvoicesInvoice",
+    "PostInvoicesInvoiceAddLines",
+    "PostInvoicesInvoiceAttachPayment",
+    "PostInvoicesInvoiceFinalize",
+    "GetInvoicesInvoiceLines",
+    "PostInvoicesInvoiceLinesLineItemId",
+    "PostInvoicesInvoiceMarkUncollectible",
+    "PostInvoicesInvoicePay",
+    "PostInvoicesInvoiceRemoveLines",
+    "PostInvoicesInvoiceSend",
+    "PostInvoicesInvoiceUpdateLines",
+    "PostInvoicesInvoiceVoid"
+   ]
+  },
+  "issuing": {
+   "desc": "",
+   "ops": [
+    "GetIssuingAuthorizations",
+    "GetIssuingAuthorizationsAuthorization",
+    "PostIssuingAuthorizationsAuthorization",
+    "PostIssuingAuthorizationsAuthorizationApprove",
+    "PostIssuingAuthorizationsAuthorizationDecline",
+    "GetIssuingCardholders",
+    "PostIssuingCardholders",
+    "GetIssuingCardholdersCardholder",
+    "PostIssuingCardholdersCardholder",
+    "GetIssuingCards",
+    "PostIssuingCards",
+    "GetIssuingCardsCard",
+    "PostIssuingCardsCard",
+    "GetIssuingDisputes",
+    "PostIssuingDisputes",
+    "GetIssuingDisputesDispute",
+    "PostIssuingDisputesDispute",
+    "PostIssuingDisputesDisputeSubmit",
+    "GetIssuingPersonalizationDesigns",
+    "PostIssuingPersonalizationDesigns",
+    "GetIssuingPersonalizationDesignsPersonalizationDesign",
+    "PostIssuingPersonalizationDesignsPersonalizationDesign",
+    "GetIssuingPhysicalBundles",
+    "GetIssuingPhysicalBundlesPhysicalBundle",
+    "GetIssuingSettlementsSettlement",
+    "PostIssuingSettlementsSettlement",
+    "GetIssuingTokens",
+    "GetIssuingTokensToken",
+    "PostIssuingTokensToken",
+    "GetIssuingTransactions",
+    "GetIssuingTransactionsTransaction",
+    "PostIssuingTransactionsTransaction"
+   ]
+  },
+  "link_account_sessions": {
+   "desc": "",
+   "ops": [
+    "PostLinkAccountSessions",
+    "GetLinkAccountSessionsSession"
+   ]
+  },
+  "linked_accounts": {
+   "desc": "",
+   "ops": [
+    "GetLinkedAccounts",
+    "GetLinkedAccountsAccount",
+    "PostLinkedAccountsAccountDisconnect",
+    "GetLinkedAccountsAccountOwners",
+    "PostLinkedAccountsAccountRefresh"
+   ]
+  },
+  "mandates": {
+   "desc": "",
+   "ops": [
+    "GetMandatesMandate"
+   ]
+  },
+  "money_movement": {
+   "desc": "payouts, transfers and reversals",
+   "ops": [
+    "GetPayouts",
+    "PostPayouts",
+    "GetPayoutsPayout",
+    "PostPayoutsPayout",
+    "PostPayoutsPayoutCancel",
+    "PostPayoutsPayoutReverse",
+    "GetTransfers",
+    "PostTransfers",
+    "GetTransfersIdReversals",
+    "PostTransfersIdReversals",
+    "GetTransfersTransfer",
+    "PostTransfersTransfer",
+    "GetTransfersTransferReversalsId",
+    "PostTransfersTransferReversalsId",
+    "GetTreasuryCreditReversals",
+    "PostTreasuryCreditReversals",
+    "GetTreasuryCreditReversalsCreditReversal",
+    "GetTreasuryDebitReversals",
+    "PostTreasuryDebitReversals",
+    "GetTreasuryDebitReversalsDebitReversal"
+   ]
+  },
+  "orders": {
+   "desc": "orders and payments: checkout sessions, payment intents, charges, invoices, payment links, quotes, subscriptions, customers, prices, products",
+   "ops": [
+    "GetCharges",
+    "PostCharges",
+    "GetChargesSearch",
+    "GetChargesCharge",
+    "PostChargesCharge",
+    "PostChargesChargeCapture",
+    "GetChargesChargeDispute",
+    "PostChargesChargeDispute",
+    "PostChargesChargeDisputeClose",
+    "PostChargesChargeRefund",
+    "GetChargesChargeRefunds",
+    "PostChargesChargeRefunds",
+    "GetChargesChargeRefundsRefund",
+    "PostChargesChargeRefundsRefund",
+    "GetCheckoutSessions",
+    "PostCheckoutSessions",
+    "GetCheckoutSessionsSession",
+    "PostCheckoutSessionsSession",
+    "PostCheckoutSessionsSessionExpire",
+    "GetCheckoutSessionsSessionLineItems",
+    "GetCustomers",
+    "PostCustomers",
+    "GetCustomersSearch",
+    "DeleteCustomersCustomer",
+    "GetCustomersCustomer",
+    "PostCustomersCustomer",
+    "GetCustomersCustomerBalanceTransactions",
+    "PostCustomersCustomerBalanceTransactions",
+    "GetCustomersCustomerBalanceTransactionsTransaction",
+    "PostCustomersCustomerBalanceTransactionsTransaction",
+    "GetCustomersCustomerBankAccounts",
+    "PostCustomersCustomerBankAccounts",
+    "DeleteCustomersCustomerBankAccountsId",
+    "GetCustomersCustomerBankAccountsId",
+    "PostCustomersCustomerBankAccountsId",
+    "PostCustomersCustomerBankAccountsIdVerify",
+    "GetCustomersCustomerCards",
+    "PostCustomersCustomerCards",
+    "DeleteCustomersCustomerCardsId",
+    "GetCustomersCustomerCardsId",
+    "PostCustomersCustomerCardsId",
+    "GetCustomersCustomerCashBalance",
+    "PostCustomersCustomerCashBalance",
+    "GetCustomersCustomerCashBalanceTransactions",
+    "GetCustomersCustomerCashBalanceTransactionsTransaction",
+    "DeleteCustomersCustomerDiscount",
+    "GetCustomersCustomerDiscount",
+    "PostCustomersCustomerFundingInstructions",
+    "GetCustomersCustomerPaymentMethods",
+    "GetCustomersCustomerPaymentMethodsPaymentMethod",
+    "GetCustomersCustomerSources",
+    "PostCustomersCustomerSources",
+    "DeleteCustomersCustomerSourcesId",
+    "GetCustomersCustomerSourcesId",
+    "PostCustomersCustomerSourcesId",
+    "PostCustomersCustomerSourcesIdVerify",
+    "GetCustomersCustomerSubscriptions",
+    "PostCustomersCustomerSubscriptions",
+    "DeleteCustomersCustomerSubscriptionsSubscriptionExposedId",
+    "GetCustomersCustomerSubscriptionsSubscriptionExposedId",
+    "PostCustomersCustomerSubscriptionsSubscriptionExposedId",
+    "DeleteCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount",
+    "GetCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount",
+    "GetCustomersCustomerTaxIds",
+    "PostCustomersCustomerTaxIds",
+    "DeleteCustomersCustomerTaxIdsId",
+    "GetCustomersCustomerTaxIdsId",
+    "GetInvoicePayments",
+    "GetInvoicePaymentsInvoicePayment",
+    "GetInvoiceitems",
+    "PostInvoiceitems",
+    "DeleteInvoiceitemsInvoiceitem",
+    "GetInvoiceitemsInvoiceitem",
+    "PostInvoiceitemsInvoiceitem",
+    "GetInvoices",
+    "PostInvoices",
+    "PostInvoicesCreatePreview",
+    "GetInvoicesSearch",
+    "DeleteInvoicesInvoice",
+    "GetInvoicesInvoice",
+    "PostInvoicesInvoice",
+    "PostInvoicesInvoiceAddLines",
+    "PostInvoicesInvoiceAttachPayment",
+    "PostInvoicesInvoiceFinalize",
+    "GetInvoicesInvoiceLines",
+    "PostInvoicesInvoiceLinesLineItemId",
+    "PostInvoicesInvoiceMarkUncollectible",
+    "PostInvoicesInvoicePay",
+    "PostInvoicesInvoiceRemoveLines",
+    "PostInvoicesInvoiceSend",
+    "PostInvoicesInvoiceUpdateLines",
+    "PostInvoicesInvoiceVoid",
+    "GetPaymentIntents",
+    "PostPaymentIntents",
+    "GetPaymentIntentsSearch",
+    "GetPaymentIntentsIntent",
+    "PostPaymentIntentsIntent",
+    "GetPaymentIntentsIntentAmountDetailsLineItems",
+    "PostPaymentIntentsIntentApplyCustomerBalance",
+    "PostPaymentIntentsIntentCancel",
+    "PostPaymentIntentsIntentCapture",
+    "PostPaymentIntentsIntentConfirm",
+    "PostPaymentIntentsIntentIncrementAuthorization",
+    "PostPaymentIntentsIntentVerifyMicrodeposits",
+    "GetPaymentLinks",
+    "PostPaymentLinks",
+    "GetPaymentLinksPaymentLink",
+    "PostPaymentLinksPaymentLink",
+    "GetPaymentLinksPaymentLinkLineItems",
+    "GetPrices",
+    "PostPrices",
+    "GetPricesSearch",
+    "GetPricesPrice",
+    "PostPricesPrice",
+    "GetProducts",
+    "PostProducts",
+    "GetProductsSearch",
+    "DeleteProductsId",
+    "GetProductsId",
+    "PostProductsId",
+    "GetProductsProductFeatures",
+    "PostProductsProductFeatures",
+    "DeleteProductsProductFeaturesId",
+    "GetProductsProductFeaturesId",
+    "GetQuotes",
+    "PostQuotes",
+    "GetQuotesQuote",
+    "PostQuotesQuote",
+    "PostQuotesQuoteAccept",
+    "PostQuotesQuoteCancel",
+    "GetQuotesQuoteComputedUpfrontLineItems",
+    "PostQuotesQuoteFinalize",
+    "GetQuotesQuoteLineItems",
+    "GetQuotesQuotePdf",
+    "GetSubscriptionItems",
+    "PostSubscriptionItems",
+    "DeleteSubscriptionItemsItem",
+    "GetSubscriptionItemsItem",
+    "PostSubscriptionItemsItem",
+    "GetSubscriptions",
+    "PostSubscriptions",
+    "GetSubscriptionsSearch",
+    "DeleteSubscriptionsSubscriptionExposedId",
+    "GetSubscriptionsSubscriptionExposedId",
+    "PostSubscriptionsSubscriptionExposedId",
+    "DeleteSubscriptionsSubscriptionExposedIdDiscount",
+    "PostSubscriptionsSubscriptionMigrate",
+    "PostSubscriptionsSubscriptionPause",
+    "PostSubscriptionsSubscriptionResume"
+   ]
+  },
+  "payment_attempt_records": {
+   "desc": "",
+   "ops": [
+    "GetPaymentAttemptRecords",
+    "GetPaymentAttemptRecordsId"
+   ]
+  },
+  "payment_intents": {
+   "desc": "",
+   "ops": [
+    "GetPaymentIntents",
+    "PostPaymentIntents",
+    "GetPaymentIntentsSearch",
+    "GetPaymentIntentsIntent",
+    "PostPaymentIntentsIntent",
+    "GetPaymentIntentsIntentAmountDetailsLineItems",
+    "PostPaymentIntentsIntentApplyCustomerBalance",
+    "PostPaymentIntentsIntentCancel",
+    "PostPaymentIntentsIntentCapture",
+    "PostPaymentIntentsIntentConfirm",
+    "PostPaymentIntentsIntentIncrementAuthorization",
+    "PostPaymentIntentsIntentVerifyMicrodeposits"
+   ]
+  },
+  "payment_links": {
+   "desc": "",
+   "ops": [
+    "GetPaymentLinks",
+    "PostPaymentLinks",
+    "GetPaymentLinksPaymentLink",
+    "PostPaymentLinksPaymentLink",
+    "GetPaymentLinksPaymentLinkLineItems"
+   ]
+  },
+  "payment_method_configurations": {
+   "desc": "",
+   "ops": [
+    "GetPaymentMethodConfigurations",
+    "PostPaymentMethodConfigurations",
+    "GetPaymentMethodConfigurationsConfiguration",
+    "PostPaymentMethodConfigurationsConfiguration"
+   ]
+  },
+  "payment_method_domains": {
+   "desc": "",
+   "ops": [
+    "GetPaymentMethodDomains",
+    "PostPaymentMethodDomains",
+    "GetPaymentMethodDomainsPaymentMethodDomain",
+    "PostPaymentMethodDomainsPaymentMethodDomain",
+    "PostPaymentMethodDomainsPaymentMethodDomainValidate"
+   ]
+  },
+  "payment_methods": {
+   "desc": "",
+   "ops": [
+    "GetPaymentMethods",
+    "PostPaymentMethods",
+    "GetPaymentMethodsPaymentMethod",
+    "PostPaymentMethodsPaymentMethod",
+    "PostPaymentMethodsPaymentMethodAttach",
+    "PostPaymentMethodsPaymentMethodDetach"
+   ]
+  },
+  "payment_records": {
+   "desc": "",
+   "ops": [
+    "GetPaymentRecords",
+    "PostPaymentRecordsReportPayment",
+    "GetPaymentRecordsId",
+    "PostPaymentRecordsIdReportPaymentAttempt",
+    "PostPaymentRecordsIdReportPaymentAttemptCanceled",
+    "PostPaymentRecordsIdReportPaymentAttemptFailed",
+    "PostPaymentRecordsIdReportPaymentAttemptGuaranteed",
+    "PostPaymentRecordsIdReportPaymentAttemptInformational",
+    "PostPaymentRecordsIdReportRefund"
+   ]
+  },
+  "payouts": {
+   "desc": "",
+   "ops": [
+    "GetPayouts",
+    "PostPayouts",
+    "GetPayoutsPayout",
+    "PostPayoutsPayout",
+    "PostPayoutsPayoutCancel",
+    "PostPayoutsPayoutReverse"
+   ]
+  },
+  "plans": {
+   "desc": "",
+   "ops": [
+    "GetPlans",
+    "PostPlans",
+    "DeletePlansPlan",
+    "GetPlansPlan",
+    "PostPlansPlan"
+   ]
+  },
+  "prices": {
+   "desc": "",
+   "ops": [
+    "GetPrices",
+    "PostPrices",
+    "GetPricesSearch",
+    "GetPricesPrice",
+    "PostPricesPrice"
+   ]
+  },
+  "product_catalog": {
+   "desc": "",
+   "ops": [
+    "GetProductCatalogTrialOffers",
+    "PostProductCatalogTrialOffers",
+    "GetProductCatalogTrialOffersId",
+    "PostProductCatalogTrialOffersId"
+   ]
+  },
+  "products": {
+   "desc": "",
+   "ops": [
+    "GetProducts",
+    "PostProducts",
+    "GetProductsSearch",
+    "DeleteProductsId",
+    "GetProductsId",
+    "PostProductsId",
+    "GetProductsProductFeatures",
+    "PostProductsProductFeatures",
+    "DeleteProductsProductFeaturesId",
+    "GetProductsProductFeaturesId"
+   ]
+  },
+  "promotion_codes": {
+   "desc": "",
+   "ops": [
+    "GetPromotionCodes",
+    "PostPromotionCodes",
+    "GetPromotionCodesPromotionCode",
+    "PostPromotionCodesPromotionCode"
+   ]
+  },
+  "quotes": {
+   "desc": "",
+   "ops": [
+    "GetQuotes",
+    "PostQuotes",
+    "GetQuotesQuote",
+    "PostQuotesQuote",
+    "PostQuotesQuoteAccept",
+    "PostQuotesQuoteCancel",
+    "GetQuotesQuoteComputedUpfrontLineItems",
+    "PostQuotesQuoteFinalize",
+    "GetQuotesQuoteLineItems",
+    "GetQuotesQuotePdf"
+   ]
+  },
+  "radar": {
+   "desc": "",
+   "ops": [
+    "GetRadarEarlyFraudWarnings",
+    "GetRadarEarlyFraudWarningsEarlyFraudWarning",
+    "PostRadarPaymentEvaluations",
+    "GetRadarValueListItems",
+    "PostRadarValueListItems",
+    "DeleteRadarValueListItemsItem",
+    "GetRadarValueListItemsItem",
+    "GetRadarValueLists",
+    "PostRadarValueLists",
+    "DeleteRadarValueListsValueList",
+    "GetRadarValueListsValueList",
+    "PostRadarValueListsValueList"
+   ]
+  },
+  "refunds": {
+   "desc": "every refund endpoint: POST /v1/refunds, the legacy POST /v1/charges/{charge}/refund and /refunds, application fee refunds, terminal refunds, cancel/update",
+   "ops": [
+    "GetApplicationFeesFeeRefundsId",
+    "PostApplicationFeesFeeRefundsId",
+    "PostApplicationFeesIdRefund",
+    "GetApplicationFeesIdRefunds",
+    "PostApplicationFeesIdRefunds",
+    "PostChargesChargeRefund",
+    "GetChargesChargeRefunds",
+    "PostChargesChargeRefunds",
+    "GetChargesChargeRefundsRefund",
+    "PostChargesChargeRefundsRefund",
+    "PostPaymentRecordsIdReportRefund",
+    "GetRefunds",
+    "PostRefunds",
+    "GetRefundsRefund",
+    "PostRefundsRefund",
+    "PostRefundsRefundCancel",
+    "PostTerminalReadersReaderRefundPayment",
+    "PostTerminalRefunds",
+    "PostTestHelpersIssuingTransactionsCreateUnlinkedRefund",
+    "PostTestHelpersIssuingTransactionsTransactionRefund",
+    "PostTestHelpersRefundsRefundExpire"
+   ]
+  },
+  "reporting": {
+   "desc": "",
+   "ops": [
+    "GetReportingReportRuns",
+    "PostReportingReportRuns",
+    "GetReportingReportRunsReportRun",
+    "GetReportingReportTypes",
+    "GetReportingReportTypesReportType"
+   ]
+  },
+  "reviews": {
+   "desc": "",
+   "ops": [
+    "GetReviews",
+    "GetReviewsReview",
+    "PostReviewsReviewApprove"
+   ]
+  },
+  "setup_attempts": {
+   "desc": "",
+   "ops": [
+    "GetSetupAttempts"
+   ]
+  },
+  "setup_intents": {
+   "desc": "",
+   "ops": [
+    "GetSetupIntents",
+    "PostSetupIntents",
+    "GetSetupIntentsIntent",
+    "PostSetupIntentsIntent",
+    "PostSetupIntentsIntentCancel",
+    "PostSetupIntentsIntentConfirm",
+    "PostSetupIntentsIntentVerifyMicrodeposits"
+   ]
+  },
+  "shipping_rates": {
+   "desc": "",
+   "ops": [
+    "GetShippingRates",
+    "PostShippingRates",
+    "GetShippingRatesShippingRateToken",
+    "PostShippingRatesShippingRateToken"
+   ]
+  },
+  "sigma": {
+   "desc": "",
+   "ops": [
+    "PostSigmaSavedQueriesId",
+    "GetSigmaScheduledQueryRuns",
+    "GetSigmaScheduledQueryRunsScheduledQueryRun"
+   ]
+  },
+  "sources": {
+   "desc": "",
+   "ops": [
+    "PostSources",
+    "GetSourcesSource",
+    "PostSourcesSource",
+    "GetSourcesSourceMandateNotificationsMandateNotification",
+    "GetSourcesSourceSourceTransactions",
+    "GetSourcesSourceSourceTransactionsSourceTransaction",
+    "PostSourcesSourceVerify"
+   ]
+  },
+  "subscription_items": {
+   "desc": "",
+   "ops": [
+    "GetSubscriptionItems",
+    "PostSubscriptionItems",
+    "DeleteSubscriptionItemsItem",
+    "GetSubscriptionItemsItem",
+    "PostSubscriptionItemsItem"
+   ]
+  },
+  "subscription_schedules": {
+   "desc": "",
+   "ops": [
+    "GetSubscriptionSchedules",
+    "PostSubscriptionSchedules",
+    "GetSubscriptionSchedulesSchedule",
+    "PostSubscriptionSchedulesSchedule",
+    "PostSubscriptionSchedulesScheduleCancel",
+    "PostSubscriptionSchedulesScheduleRelease"
+   ]
+  },
+  "subscriptions": {
+   "desc": "",
+   "ops": [
+    "GetSubscriptions",
+    "PostSubscriptions",
+    "GetSubscriptionsSearch",
+    "DeleteSubscriptionsSubscriptionExposedId",
+    "GetSubscriptionsSubscriptionExposedId",
+    "PostSubscriptionsSubscriptionExposedId",
+    "DeleteSubscriptionsSubscriptionExposedIdDiscount",
+    "PostSubscriptionsSubscriptionMigrate",
+    "PostSubscriptionsSubscriptionPause",
+    "PostSubscriptionsSubscriptionResume"
+   ]
+  },
+  "tax": {
+   "desc": "",
+   "ops": [
+    "GetTaxAssociationsFind",
+    "PostTaxCalculations",
+    "GetTaxCalculationsCalculation",
+    "GetTaxCalculationsCalculationLineItems",
+    "GetTaxLocations",
+    "PostTaxLocations",
+    "GetTaxLocationsLocation",
+    "GetTaxRegistrations",
+    "PostTaxRegistrations",
+    "GetTaxRegistrationsId",
+    "PostTaxRegistrationsId",
+    "GetTaxSettings",
+    "PostTaxSettings",
+    "PostTaxTransactionsCreateFromCalculation",
+    "PostTaxTransactionsCreateReversal",
+    "GetTaxTransactionsTransaction",
+    "GetTaxTransactionsTransactionLineItems"
+   ]
+  },
+  "tax_codes": {
+   "desc": "",
+   "ops": [
+    "GetTaxCodes",
+    "GetTaxCodesId"
+   ]
+  },
+  "tax_ids": {
+   "desc": "",
+   "ops": [
+    "GetTaxIds",
+    "PostTaxIds",
+    "DeleteTaxIdsId",
+    "GetTaxIdsId"
+   ]
+  },
+  "tax_rates": {
+   "desc": "",
+   "ops": [
+    "GetTaxRates",
+    "PostTaxRates",
+    "GetTaxRatesTaxRate",
+    "PostTaxRatesTaxRate"
+   ]
+  },
+  "terminal": {
+   "desc": "",
+   "ops": [
+    "GetTerminalConfigurations",
+    "PostTerminalConfigurations",
+    "DeleteTerminalConfigurationsConfiguration",
+    "GetTerminalConfigurationsConfiguration",
+    "PostTerminalConfigurationsConfiguration",
+    "PostTerminalConnectionTokens",
+    "GetTerminalLocations",
+    "PostTerminalLocations",
+    "DeleteTerminalLocationsLocation",
+    "GetTerminalLocationsLocation",
+    "PostTerminalLocationsLocation",
+    "PostTerminalOnboardingLinks",
+    "GetTerminalReaders",
+    "PostTerminalReaders",
+    "DeleteTerminalReadersReader",
+    "GetTerminalReadersReader",
+    "PostTerminalReadersReader",
+    "PostTerminalReadersReaderCancelAction",
+    "PostTerminalReadersReaderCollectInputs",
+    "PostTerminalReadersReaderCollectPaymentMethod",
+    "PostTerminalReadersReaderConfirmPaymentIntent",
+    "PostTerminalReadersReaderProcessPaymentIntent",
+    "PostTerminalReadersReaderProcessSetupIntent",
+    "PostTerminalReadersReaderRefundPayment",
+    "PostTerminalReadersReaderSetReaderDisplay",
+    "PostTerminalRefunds"
+   ]
+  },
+  "test_helpers": {
+   "desc": "",
+   "ops": [
+    "PostTestHelpersConfirmationTokens",
+    "PostTestHelpersCustomersCustomerFundCashBalance",
+    "PostTestHelpersIssuingAuthorizations",
+    "PostTestHelpersIssuingAuthorizationsAuthorizationCapture",
+    "PostTestHelpersIssuingAuthorizationsAuthorizationExpire",
+    "PostTestHelpersIssuingAuthorizationsAuthorizationFinalizeAmount",
+    "PostTestHelpersIssuingAuthorizationsAuthorizationFraudChallengesRespond",
+    "PostTestHelpersIssuingAuthorizationsAuthorizationIncrement",
+    "PostTestHelpersIssuingAuthorizationsAuthorizationReverse",
+    "PostTestHelpersIssuingCardsCardShippingDeliver",
+    "PostTestHelpersIssuingCardsCardShippingFail",
+    "PostTestHelpersIssuingCardsCardShippingReturn",
+    "PostTestHelpersIssuingCardsCardShippingShip",
+    "PostTestHelpersIssuingCardsCardShippingSubmit",
+    "PostTestHelpersIssuingPersonalizationDesignsPersonalizationDesignActivate",
+    "PostTestHelpersIssuingPersonalizationDesignsPersonalizationDesignDeactivate",
+    "PostTestHelpersIssuingPersonalizationDesignsPersonalizationDesignReject",
+    "PostTestHelpersIssuingSettlements",
+    "PostTestHelpersIssuingSettlementsSettlementComplete",
+    "PostTestHelpersIssuingTransactionsCreateForceCapture",
+    "PostTestHelpersIssuingTransactionsCreateUnlinkedRefund",
+    "PostTestHelpersIssuingTransactionsTransactionRefund",
+    "PostTestHelpersRefundsRefundExpire",
+    "PostTestHelpersTerminalReadersReaderPresentPaymentMethod",
+    "PostTestHelpersTerminalReadersReaderSucceedInputCollection",
+    "PostTestHelpersTerminalReadersReaderTimeoutInputCollection",
+    "GetTestHelpersTestClocks",
+    "PostTestHelpersTestClocks",
+    "DeleteTestHelpersTestClocksTestClock",
+    "GetTestHelpersTestClocksTestClock",
+    "PostTestHelpersTestClocksTestClockAdvance",
+    "PostTestHelpersTreasuryInboundTransfersIdFail",
+    "PostTestHelpersTreasuryInboundTransfersIdReturn",
+    "PostTestHelpersTreasuryInboundTransfersIdSucceed",
+    "PostTestHelpersTreasuryOutboundPaymentsId",
+    "PostTestHelpersTreasuryOutboundPaymentsIdFail",
+    "PostTestHelpersTreasuryOutboundPaymentsIdPost",
+    "PostTestHelpersTreasuryOutboundPaymentsIdReturn",
+    "PostTestHelpersTreasuryOutboundTransfersOutboundTransfer",
+    "PostTestHelpersTreasuryOutboundTransfersOutboundTransferFail",
+    "PostTestHelpersTreasuryOutboundTransfersOutboundTransferPost",
+    "PostTestHelpersTreasuryOutboundTransfersOutboundTransferReturn",
+    "PostTestHelpersTreasuryReceivedCredits",
+    "PostTestHelpersTreasuryReceivedDebits"
+   ]
+  },
+  "three_d_secure": {
+   "desc": "",
+   "ops": [
+    "GetThreeDSecureAuthentications",
+    "PostThreeDSecureAuthentications",
+    "GetThreeDSecureAuthenticationsAuthentication",
+    "PostThreeDSecureAuthenticationsAuthenticationCancel",
+    "PostThreeDSecureAuthenticationsAuthenticationSubmit"
+   ]
+  },
+  "tokens": {
+   "desc": "",
+   "ops": [
+    "PostTokens",
+    "GetTokensToken"
+   ]
+  },
+  "topups": {
+   "desc": "",
+   "ops": [
+    "GetTopups",
+    "PostTopups",
+    "GetTopupsTopup",
+    "PostTopupsTopup",
+    "PostTopupsTopupCancel"
+   ]
+  },
+  "transfers": {
+   "desc": "",
+   "ops": [
+    "GetTransfers",
+    "PostTransfers",
+    "GetTransfersIdReversals",
+    "PostTransfersIdReversals",
+    "GetTransfersTransfer",
+    "PostTransfersTransfer",
+    "GetTransfersTransferReversalsId",
+    "PostTransfersTransferReversalsId"
+   ]
+  },
+  "treasury": {
+   "desc": "",
+   "ops": [
+    "GetTreasuryCreditReversals",
+    "PostTreasuryCreditReversals",
+    "GetTreasuryCreditReversalsCreditReversal",
+    "GetTreasuryDebitReversals",
+    "PostTreasuryDebitReversals",
+    "GetTreasuryDebitReversalsDebitReversal",
+    "GetTreasuryFinancialAccounts",
+    "PostTreasuryFinancialAccounts",
+    "GetTreasuryFinancialAccountsFinancialAccount",
+    "PostTreasuryFinancialAccountsFinancialAccount",
+    "PostTreasuryFinancialAccountsFinancialAccountClose",
+    "GetTreasuryFinancialAccountsFinancialAccountFeatures",
+    "PostTreasuryFinancialAccountsFinancialAccountFeatures",
+    "GetTreasuryInboundTransfers",
+    "PostTreasuryInboundTransfers",
+    "GetTreasuryInboundTransfersId",
+    "PostTreasuryInboundTransfersInboundTransferCancel",
+    "GetTreasuryOutboundPayments",
+    "PostTreasuryOutboundPayments",
+    "GetTreasuryOutboundPaymentsId",
+    "PostTreasuryOutboundPaymentsIdCancel",
+    "GetTreasuryOutboundTransfers",
+    "PostTreasuryOutboundTransfers",
+    "GetTreasuryOutboundTransfersOutboundTransfer",
+    "PostTreasuryOutboundTransfersOutboundTransferCancel",
+    "GetTreasuryReceivedCredits",
+    "GetTreasuryReceivedCreditsId",
+    "GetTreasuryReceivedDebits",
+    "GetTreasuryReceivedDebitsId",
+    "GetTreasuryTransactionEntries",
+    "GetTreasuryTransactionEntriesId",
+    "GetTreasuryTransactions",
+    "GetTreasuryTransactionsId"
+   ]
+  },
+  "webhook_endpoints": {
+   "desc": "",
+   "ops": [
+    "GetWebhookEndpoints",
+    "PostWebhookEndpoints",
+    "DeleteWebhookEndpointsWebhookEndpoint",
+    "GetWebhookEndpointsWebhookEndpoint",
+    "PostWebhookEndpointsWebhookEndpoint"
+   ]
+  }
+ },
+ "hosts": [
+  "api.stripe.com",
+  "files.stripe.com"
+ ],
+ "id": "stripe",
+ "operations": [
+  {
+   "groups": [
+    "account"
+   ],
+   "method": "GET",
+   "op": "GetAccount",
+   "path": "/v1/account",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "account_links"
+   ],
+   "method": "POST",
+   "op": "PostAccountLinks",
+   "path": "/v1/account_links",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "account_sessions"
+   ],
+   "method": "POST",
+   "op": "PostAccountSessions",
+   "path": "/v1/account_sessions",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "GET",
+   "op": "GetAccounts",
+   "path": "/v1/accounts",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccounts",
+   "path": "/v1/accounts",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "DELETE",
+   "op": "DeleteAccountsAccount",
+   "path": "/v1/accounts/{account}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "GET",
+   "op": "GetAccountsAccount",
+   "path": "/v1/accounts/{account}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccount",
+   "path": "/v1/accounts/{account}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountBankAccounts",
+   "path": "/v1/accounts/{account}/bank_accounts",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "DELETE",
+   "op": "DeleteAccountsAccountBankAccountsId",
+   "path": "/v1/accounts/{account}/bank_accounts/{id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "GET",
+   "op": "GetAccountsAccountBankAccountsId",
+   "path": "/v1/accounts/{account}/bank_accounts/{id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountBankAccountsId",
+   "path": "/v1/accounts/{account}/bank_accounts/{id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "GET",
+   "op": "GetAccountsAccountCapabilities",
+   "path": "/v1/accounts/{account}/capabilities",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "GET",
+   "op": "GetAccountsAccountCapabilitiesCapability",
+   "path": "/v1/accounts/{account}/capabilities/{capability}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountCapabilitiesCapability",
+   "path": "/v1/accounts/{account}/capabilities/{capability}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "GET",
+   "op": "GetAccountsAccountExternalAccounts",
+   "path": "/v1/accounts/{account}/external_accounts",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountExternalAccounts",
+   "path": "/v1/accounts/{account}/external_accounts",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "DELETE",
+   "op": "DeleteAccountsAccountExternalAccountsId",
+   "path": "/v1/accounts/{account}/external_accounts/{id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "GET",
+   "op": "GetAccountsAccountExternalAccountsId",
+   "path": "/v1/accounts/{account}/external_accounts/{id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountExternalAccountsId",
+   "path": "/v1/accounts/{account}/external_accounts/{id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountLoginLinks",
+   "path": "/v1/accounts/{account}/login_links",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "GET",
+   "op": "GetAccountsAccountPeople",
+   "path": "/v1/accounts/{account}/people",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountPeople",
+   "path": "/v1/accounts/{account}/people",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "DELETE",
+   "op": "DeleteAccountsAccountPeoplePerson",
+   "path": "/v1/accounts/{account}/people/{person}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "GET",
+   "op": "GetAccountsAccountPeoplePerson",
+   "path": "/v1/accounts/{account}/people/{person}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountPeoplePerson",
+   "path": "/v1/accounts/{account}/people/{person}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "GET",
+   "op": "GetAccountsAccountPersons",
+   "path": "/v1/accounts/{account}/persons",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountPersons",
+   "path": "/v1/accounts/{account}/persons",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "DELETE",
+   "op": "DeleteAccountsAccountPersonsPerson",
+   "path": "/v1/accounts/{account}/persons/{person}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "GET",
+   "op": "GetAccountsAccountPersonsPerson",
+   "path": "/v1/accounts/{account}/persons/{person}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountPersonsPerson",
+   "path": "/v1/accounts/{account}/persons/{person}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountReject",
+   "path": "/v1/accounts/{account}/reject",
+   "tags": [
+    "admin",
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "accounts"
+   ],
+   "method": "POST",
+   "op": "PostAccountsAccountUnreject",
+   "path": "/v1/accounts/{account}/unreject",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "apple_pay"
+   ],
+   "method": "GET",
+   "op": "GetApplePayDomains",
+   "path": "/v1/apple_pay/domains",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "apple_pay"
+   ],
+   "method": "POST",
+   "op": "PostApplePayDomains",
+   "path": "/v1/apple_pay/domains",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "apple_pay"
+   ],
+   "method": "DELETE",
+   "op": "DeleteApplePayDomainsDomain",
+   "path": "/v1/apple_pay/domains/{domain}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "apple_pay"
+   ],
+   "method": "GET",
+   "op": "GetApplePayDomainsDomain",
+   "path": "/v1/apple_pay/domains/{domain}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "application_fees"
+   ],
+   "method": "GET",
+   "op": "GetApplicationFees",
+   "path": "/v1/application_fees",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "application_fees",
+    "refunds"
+   ],
+   "method": "GET",
+   "op": "GetApplicationFeesFeeRefundsId",
+   "path": "/v1/application_fees/{fee}/refunds/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "application_fees",
+    "refunds"
+   ],
+   "method": "POST",
+   "op": "PostApplicationFeesFeeRefundsId",
+   "path": "/v1/application_fees/{fee}/refunds/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "application_fees"
+   ],
+   "method": "GET",
+   "op": "GetApplicationFeesId",
+   "path": "/v1/application_fees/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "application_fees",
+    "refunds"
+   ],
+   "method": "POST",
+   "op": "PostApplicationFeesIdRefund",
+   "path": "/v1/application_fees/{id}/refund",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "application_fees",
+    "refunds"
+   ],
+   "method": "GET",
+   "op": "GetApplicationFeesIdRefunds",
+   "path": "/v1/application_fees/{id}/refunds",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "application_fees",
+    "refunds"
+   ],
+   "method": "POST",
+   "op": "PostApplicationFeesIdRefunds",
+   "path": "/v1/application_fees/{id}/refunds",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "apps"
+   ],
+   "method": "GET",
+   "op": "GetAppsInstalls",
+   "path": "/v1/apps/installs",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "apps"
+   ],
+   "method": "POST",
+   "op": "PostAppsInstalls",
+   "path": "/v1/apps/installs",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "apps"
+   ],
+   "method": "GET",
+   "op": "GetAppsInstallsId",
+   "path": "/v1/apps/installs/{id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "apps"
+   ],
+   "method": "POST",
+   "op": "PostAppsInstallsId",
+   "path": "/v1/apps/installs/{id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "apps"
+   ],
+   "method": "POST",
+   "op": "PostAppsInstallsIdUninstall",
+   "path": "/v1/apps/installs/{id}/uninstall",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "apps"
+   ],
+   "method": "GET",
+   "op": "GetAppsSecrets",
+   "path": "/v1/apps/secrets",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "apps"
+   ],
+   "method": "POST",
+   "op": "PostAppsSecrets",
+   "path": "/v1/apps/secrets",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "apps"
+   ],
+   "method": "POST",
+   "op": "PostAppsSecretsDelete",
+   "path": "/v1/apps/secrets/delete",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "apps"
+   ],
+   "method": "GET",
+   "op": "GetAppsSecretsFind",
+   "path": "/v1/apps/secrets/find",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "balance"
+   ],
+   "method": "GET",
+   "op": "GetBalance",
+   "path": "/v1/balance",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "balance"
+   ],
+   "method": "GET",
+   "op": "GetBalanceHistory",
+   "path": "/v1/balance/history",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "balance"
+   ],
+   "method": "GET",
+   "op": "GetBalanceHistoryId",
+   "path": "/v1/balance/history/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "balance_settings"
+   ],
+   "method": "GET",
+   "op": "GetBalanceSettings",
+   "path": "/v1/balance_settings",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "balance_settings"
+   ],
+   "method": "POST",
+   "op": "PostBalanceSettings",
+   "path": "/v1/balance_settings",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "balance_transactions"
+   ],
+   "method": "GET",
+   "op": "GetBalanceTransactions",
+   "path": "/v1/balance_transactions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "balance_transactions"
+   ],
+   "method": "GET",
+   "op": "GetBalanceTransactionsId",
+   "path": "/v1/balance_transactions/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingAlerts",
+   "path": "/v1/billing/alerts",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingAlerts",
+   "path": "/v1/billing/alerts",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingAlertsId",
+   "path": "/v1/billing/alerts/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingAlertsIdActivate",
+   "path": "/v1/billing/alerts/{id}/activate",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingAlertsIdArchive",
+   "path": "/v1/billing/alerts/{id}/archive",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingAlertsIdDeactivate",
+   "path": "/v1/billing/alerts/{id}/deactivate",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingCreditBalanceSummary",
+   "path": "/v1/billing/credit_balance_summary",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingCreditBalanceTransactions",
+   "path": "/v1/billing/credit_balance_transactions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingCreditBalanceTransactionsId",
+   "path": "/v1/billing/credit_balance_transactions/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingCreditGrants",
+   "path": "/v1/billing/credit_grants",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingCreditGrants",
+   "path": "/v1/billing/credit_grants",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingCreditGrantsId",
+   "path": "/v1/billing/credit_grants/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingCreditGrantsId",
+   "path": "/v1/billing/credit_grants/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingCreditGrantsIdExpire",
+   "path": "/v1/billing/credit_grants/{id}/expire",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingCreditGrantsIdVoid",
+   "path": "/v1/billing/credit_grants/{id}/void",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingFeedbackOptions",
+   "path": "/v1/billing/feedback_options",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingFeedbackOptions",
+   "path": "/v1/billing/feedback_options",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingFeedbackOptionsId",
+   "path": "/v1/billing/feedback_options/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingFeedbackOptionsId",
+   "path": "/v1/billing/feedback_options/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingFeedbackOptionsIdDeactivate",
+   "path": "/v1/billing/feedback_options/{id}/deactivate",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingMeterEventAdjustments",
+   "path": "/v1/billing/meter_event_adjustments",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingMeterEvents",
+   "path": "/v1/billing/meter_events",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingMeters",
+   "path": "/v1/billing/meters",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingMeters",
+   "path": "/v1/billing/meters",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingMetersId",
+   "path": "/v1/billing/meters/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingMetersId",
+   "path": "/v1/billing/meters/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingMetersIdDeactivate",
+   "path": "/v1/billing/meters/{id}/deactivate",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "GET",
+   "op": "GetBillingMetersIdEventSummaries",
+   "path": "/v1/billing/meters/{id}/event_summaries",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing"
+   ],
+   "method": "POST",
+   "op": "PostBillingMetersIdReactivate",
+   "path": "/v1/billing/meters/{id}/reactivate",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing_portal"
+   ],
+   "method": "GET",
+   "op": "GetBillingPortalConfigurations",
+   "path": "/v1/billing_portal/configurations",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing_portal"
+   ],
+   "method": "POST",
+   "op": "PostBillingPortalConfigurations",
+   "path": "/v1/billing_portal/configurations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing_portal"
+   ],
+   "method": "GET",
+   "op": "GetBillingPortalConfigurationsConfiguration",
+   "path": "/v1/billing_portal/configurations/{configuration}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "billing_portal"
+   ],
+   "method": "POST",
+   "op": "PostBillingPortalConfigurationsConfiguration",
+   "path": "/v1/billing_portal/configurations/{configuration}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "billing_portal"
+   ],
+   "method": "POST",
+   "op": "PostBillingPortalSessions",
+   "path": "/v1/billing_portal/sessions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCharges",
+   "path": "/v1/charges",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCharges",
+   "path": "/v1/charges",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetChargesSearch",
+   "path": "/v1/charges/search",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetChargesCharge",
+   "path": "/v1/charges/{charge}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostChargesCharge",
+   "path": "/v1/charges/{charge}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostChargesChargeCapture",
+   "path": "/v1/charges/{charge}/capture",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetChargesChargeDispute",
+   "path": "/v1/charges/{charge}/dispute",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostChargesChargeDispute",
+   "path": "/v1/charges/{charge}/dispute",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostChargesChargeDisputeClose",
+   "path": "/v1/charges/{charge}/dispute/close",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "charges",
+    "orders",
+    "refunds"
+   ],
+   "method": "POST",
+   "op": "PostChargesChargeRefund",
+   "path": "/v1/charges/{charge}/refund",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders",
+    "refunds"
+   ],
+   "method": "GET",
+   "op": "GetChargesChargeRefunds",
+   "path": "/v1/charges/{charge}/refunds",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "charges",
+    "orders",
+    "refunds"
+   ],
+   "method": "POST",
+   "op": "PostChargesChargeRefunds",
+   "path": "/v1/charges/{charge}/refunds",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders",
+    "refunds"
+   ],
+   "method": "GET",
+   "op": "GetChargesChargeRefundsRefund",
+   "path": "/v1/charges/{charge}/refunds/{refund}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "charges",
+    "orders",
+    "refunds"
+   ],
+   "method": "POST",
+   "op": "PostChargesChargeRefundsRefund",
+   "path": "/v1/charges/{charge}/refunds/{refund}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "checkout",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCheckoutSessions",
+   "path": "/v1/checkout/sessions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "checkout",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCheckoutSessions",
+   "path": "/v1/checkout/sessions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "checkout",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCheckoutSessionsSession",
+   "path": "/v1/checkout/sessions/{session}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "checkout",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCheckoutSessionsSession",
+   "path": "/v1/checkout/sessions/{session}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "checkout",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCheckoutSessionsSessionExpire",
+   "path": "/v1/checkout/sessions/{session}/expire",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "checkout",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCheckoutSessionsSessionLineItems",
+   "path": "/v1/checkout/sessions/{session}/line_items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "climate"
+   ],
+   "method": "GET",
+   "op": "GetClimateOrders",
+   "path": "/v1/climate/orders",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "climate"
+   ],
+   "method": "POST",
+   "op": "PostClimateOrders",
+   "path": "/v1/climate/orders",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "climate"
+   ],
+   "method": "GET",
+   "op": "GetClimateOrdersOrder",
+   "path": "/v1/climate/orders/{order}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "climate"
+   ],
+   "method": "POST",
+   "op": "PostClimateOrdersOrder",
+   "path": "/v1/climate/orders/{order}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "climate"
+   ],
+   "method": "POST",
+   "op": "PostClimateOrdersOrderCancel",
+   "path": "/v1/climate/orders/{order}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "climate"
+   ],
+   "method": "GET",
+   "op": "GetClimateProducts",
+   "path": "/v1/climate/products",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "climate"
+   ],
+   "method": "GET",
+   "op": "GetClimateProductsProduct",
+   "path": "/v1/climate/products/{product}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "climate"
+   ],
+   "method": "GET",
+   "op": "GetClimateSuppliers",
+   "path": "/v1/climate/suppliers",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "climate"
+   ],
+   "method": "GET",
+   "op": "GetClimateSuppliersSupplier",
+   "path": "/v1/climate/suppliers/{supplier}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "confirmation_tokens"
+   ],
+   "method": "GET",
+   "op": "GetConfirmationTokensConfirmationToken",
+   "path": "/v1/confirmation_tokens/{confirmation_token}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "country_specs"
+   ],
+   "method": "GET",
+   "op": "GetCountrySpecs",
+   "path": "/v1/country_specs",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "country_specs"
+   ],
+   "method": "GET",
+   "op": "GetCountrySpecsCountry",
+   "path": "/v1/country_specs/{country}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "coupons"
+   ],
+   "method": "GET",
+   "op": "GetCoupons",
+   "path": "/v1/coupons",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "coupons"
+   ],
+   "method": "POST",
+   "op": "PostCoupons",
+   "path": "/v1/coupons",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "coupons"
+   ],
+   "method": "DELETE",
+   "op": "DeleteCouponsCoupon",
+   "path": "/v1/coupons/{coupon}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "coupons"
+   ],
+   "method": "GET",
+   "op": "GetCouponsCoupon",
+   "path": "/v1/coupons/{coupon}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "coupons"
+   ],
+   "method": "POST",
+   "op": "PostCouponsCoupon",
+   "path": "/v1/coupons/{coupon}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "credit_notes"
+   ],
+   "method": "GET",
+   "op": "GetCreditNotes",
+   "path": "/v1/credit_notes",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "credit_notes"
+   ],
+   "method": "POST",
+   "op": "PostCreditNotes",
+   "path": "/v1/credit_notes",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "credit_notes"
+   ],
+   "method": "GET",
+   "op": "GetCreditNotesPreview",
+   "path": "/v1/credit_notes/preview",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "credit_notes"
+   ],
+   "method": "GET",
+   "op": "GetCreditNotesPreviewLines",
+   "path": "/v1/credit_notes/preview/lines",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "credit_notes"
+   ],
+   "method": "GET",
+   "op": "GetCreditNotesCreditNoteLines",
+   "path": "/v1/credit_notes/{credit_note}/lines",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "credit_notes"
+   ],
+   "method": "GET",
+   "op": "GetCreditNotesId",
+   "path": "/v1/credit_notes/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "credit_notes"
+   ],
+   "method": "POST",
+   "op": "PostCreditNotesId",
+   "path": "/v1/credit_notes/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "credit_notes"
+   ],
+   "method": "POST",
+   "op": "PostCreditNotesIdVoid",
+   "path": "/v1/credit_notes/{id}/void",
+   "tags": [
+    "destructive",
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customer_sessions",
+    "customers"
+   ],
+   "method": "POST",
+   "op": "PostCustomerSessions",
+   "path": "/v1/customer_sessions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomers",
+   "path": "/v1/customers",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomers",
+   "path": "/v1/customers",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersSearch",
+   "path": "/v1/customers/search",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "DELETE",
+   "op": "DeleteCustomersCustomer",
+   "path": "/v1/customers/{customer}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomer",
+   "path": "/v1/customers/{customer}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomer",
+   "path": "/v1/customers/{customer}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerBalanceTransactions",
+   "path": "/v1/customers/{customer}/balance_transactions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerBalanceTransactions",
+   "path": "/v1/customers/{customer}/balance_transactions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerBalanceTransactionsTransaction",
+   "path": "/v1/customers/{customer}/balance_transactions/{transaction}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerBalanceTransactionsTransaction",
+   "path": "/v1/customers/{customer}/balance_transactions/{transaction}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerBankAccounts",
+   "path": "/v1/customers/{customer}/bank_accounts",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerBankAccounts",
+   "path": "/v1/customers/{customer}/bank_accounts",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "DELETE",
+   "op": "DeleteCustomersCustomerBankAccountsId",
+   "path": "/v1/customers/{customer}/bank_accounts/{id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerBankAccountsId",
+   "path": "/v1/customers/{customer}/bank_accounts/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerBankAccountsId",
+   "path": "/v1/customers/{customer}/bank_accounts/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerBankAccountsIdVerify",
+   "path": "/v1/customers/{customer}/bank_accounts/{id}/verify",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerCards",
+   "path": "/v1/customers/{customer}/cards",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerCards",
+   "path": "/v1/customers/{customer}/cards",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "DELETE",
+   "op": "DeleteCustomersCustomerCardsId",
+   "path": "/v1/customers/{customer}/cards/{id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerCardsId",
+   "path": "/v1/customers/{customer}/cards/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerCardsId",
+   "path": "/v1/customers/{customer}/cards/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerCashBalance",
+   "path": "/v1/customers/{customer}/cash_balance",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerCashBalance",
+   "path": "/v1/customers/{customer}/cash_balance",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerCashBalanceTransactions",
+   "path": "/v1/customers/{customer}/cash_balance_transactions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerCashBalanceTransactionsTransaction",
+   "path": "/v1/customers/{customer}/cash_balance_transactions/{transaction}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "DELETE",
+   "op": "DeleteCustomersCustomerDiscount",
+   "path": "/v1/customers/{customer}/discount",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerDiscount",
+   "path": "/v1/customers/{customer}/discount",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerFundingInstructions",
+   "path": "/v1/customers/{customer}/funding_instructions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerPaymentMethods",
+   "path": "/v1/customers/{customer}/payment_methods",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerPaymentMethodsPaymentMethod",
+   "path": "/v1/customers/{customer}/payment_methods/{payment_method}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerSources",
+   "path": "/v1/customers/{customer}/sources",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerSources",
+   "path": "/v1/customers/{customer}/sources",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "DELETE",
+   "op": "DeleteCustomersCustomerSourcesId",
+   "path": "/v1/customers/{customer}/sources/{id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerSourcesId",
+   "path": "/v1/customers/{customer}/sources/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerSourcesId",
+   "path": "/v1/customers/{customer}/sources/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerSourcesIdVerify",
+   "path": "/v1/customers/{customer}/sources/{id}/verify",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerSubscriptions",
+   "path": "/v1/customers/{customer}/subscriptions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerSubscriptions",
+   "path": "/v1/customers/{customer}/subscriptions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "DELETE",
+   "op": "DeleteCustomersCustomerSubscriptionsSubscriptionExposedId",
+   "path": "/v1/customers/{customer}/subscriptions/{subscription_exposed_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerSubscriptionsSubscriptionExposedId",
+   "path": "/v1/customers/{customer}/subscriptions/{subscription_exposed_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerSubscriptionsSubscriptionExposedId",
+   "path": "/v1/customers/{customer}/subscriptions/{subscription_exposed_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "DELETE",
+   "op": "DeleteCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount",
+   "path": "/v1/customers/{customer}/subscriptions/{subscription_exposed_id}/discount",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerSubscriptionsSubscriptionExposedIdDiscount",
+   "path": "/v1/customers/{customer}/subscriptions/{subscription_exposed_id}/discount",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerTaxIds",
+   "path": "/v1/customers/{customer}/tax_ids",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostCustomersCustomerTaxIds",
+   "path": "/v1/customers/{customer}/tax_ids",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "DELETE",
+   "op": "DeleteCustomersCustomerTaxIdsId",
+   "path": "/v1/customers/{customer}/tax_ids/{id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "customers",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetCustomersCustomerTaxIdsId",
+   "path": "/v1/customers/{customer}/tax_ids/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "disputes"
+   ],
+   "method": "GET",
+   "op": "GetDisputes",
+   "path": "/v1/disputes",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "disputes"
+   ],
+   "method": "GET",
+   "op": "GetDisputesDispute",
+   "path": "/v1/disputes/{dispute}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "disputes"
+   ],
+   "method": "POST",
+   "op": "PostDisputesDispute",
+   "path": "/v1/disputes/{dispute}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "disputes"
+   ],
+   "method": "POST",
+   "op": "PostDisputesDisputeClose",
+   "path": "/v1/disputes/{dispute}/close",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "entitlements"
+   ],
+   "method": "GET",
+   "op": "GetEntitlementsActiveEntitlements",
+   "path": "/v1/entitlements/active_entitlements",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "entitlements"
+   ],
+   "method": "GET",
+   "op": "GetEntitlementsActiveEntitlementsId",
+   "path": "/v1/entitlements/active_entitlements/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "entitlements"
+   ],
+   "method": "GET",
+   "op": "GetEntitlementsFeatures",
+   "path": "/v1/entitlements/features",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "entitlements"
+   ],
+   "method": "POST",
+   "op": "PostEntitlementsFeatures",
+   "path": "/v1/entitlements/features",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "entitlements"
+   ],
+   "method": "GET",
+   "op": "GetEntitlementsFeaturesId",
+   "path": "/v1/entitlements/features/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "entitlements"
+   ],
+   "method": "POST",
+   "op": "PostEntitlementsFeaturesId",
+   "path": "/v1/entitlements/features/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "ephemeral_keys"
+   ],
+   "method": "POST",
+   "op": "PostEphemeralKeys",
+   "path": "/v1/ephemeral_keys",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "ephemeral_keys"
+   ],
+   "method": "DELETE",
+   "op": "DeleteEphemeralKeysKey",
+   "path": "/v1/ephemeral_keys/{key}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "events"
+   ],
+   "method": "GET",
+   "op": "GetEvents",
+   "path": "/v1/events",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "events"
+   ],
+   "method": "GET",
+   "op": "GetEventsId",
+   "path": "/v1/events/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "exchange_rates"
+   ],
+   "method": "GET",
+   "op": "GetExchangeRates",
+   "path": "/v1/exchange_rates",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "exchange_rates"
+   ],
+   "method": "GET",
+   "op": "GetExchangeRatesRateId",
+   "path": "/v1/exchange_rates/{rate_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "external_accounts"
+   ],
+   "method": "POST",
+   "op": "PostExternalAccountsId",
+   "path": "/v1/external_accounts/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "file_links"
+   ],
+   "method": "GET",
+   "op": "GetFileLinks",
+   "path": "/v1/file_links",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "file_links"
+   ],
+   "method": "POST",
+   "op": "PostFileLinks",
+   "path": "/v1/file_links",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "file_links"
+   ],
+   "method": "GET",
+   "op": "GetFileLinksLink",
+   "path": "/v1/file_links/{link}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "file_links"
+   ],
+   "method": "POST",
+   "op": "PostFileLinksLink",
+   "path": "/v1/file_links/{link}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "files"
+   ],
+   "method": "GET",
+   "op": "GetFiles",
+   "path": "/v1/files",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "files"
+   ],
+   "method": "POST",
+   "op": "PostFiles",
+   "path": "/v1/files",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "files"
+   ],
+   "method": "GET",
+   "op": "GetFilesFile",
+   "path": "/v1/files/{file}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "financial_connections"
+   ],
+   "method": "GET",
+   "op": "GetFinancialConnectionsAccounts",
+   "path": "/v1/financial_connections/accounts",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "financial_connections"
+   ],
+   "method": "GET",
+   "op": "GetFinancialConnectionsAccountsAccount",
+   "path": "/v1/financial_connections/accounts/{account}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "financial_connections"
+   ],
+   "method": "POST",
+   "op": "PostFinancialConnectionsAccountsAccountDisconnect",
+   "path": "/v1/financial_connections/accounts/{account}/disconnect",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "financial_connections"
+   ],
+   "method": "GET",
+   "op": "GetFinancialConnectionsAccountsAccountOwners",
+   "path": "/v1/financial_connections/accounts/{account}/owners",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "financial_connections"
+   ],
+   "method": "POST",
+   "op": "PostFinancialConnectionsAccountsAccountRefresh",
+   "path": "/v1/financial_connections/accounts/{account}/refresh",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "financial_connections"
+   ],
+   "method": "POST",
+   "op": "PostFinancialConnectionsAccountsAccountSubscribe",
+   "path": "/v1/financial_connections/accounts/{account}/subscribe",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "financial_connections"
+   ],
+   "method": "POST",
+   "op": "PostFinancialConnectionsAccountsAccountUnsubscribe",
+   "path": "/v1/financial_connections/accounts/{account}/unsubscribe",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "financial_connections"
+   ],
+   "method": "POST",
+   "op": "PostFinancialConnectionsSessions",
+   "path": "/v1/financial_connections/sessions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "financial_connections"
+   ],
+   "method": "GET",
+   "op": "GetFinancialConnectionsSessionsSession",
+   "path": "/v1/financial_connections/sessions/{session}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "financial_connections"
+   ],
+   "method": "GET",
+   "op": "GetFinancialConnectionsTransactions",
+   "path": "/v1/financial_connections/transactions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "financial_connections"
+   ],
+   "method": "GET",
+   "op": "GetFinancialConnectionsTransactionsTransaction",
+   "path": "/v1/financial_connections/transactions/{transaction}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "forwarding"
+   ],
+   "method": "GET",
+   "op": "GetForwardingRequests",
+   "path": "/v1/forwarding/requests",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "forwarding"
+   ],
+   "method": "POST",
+   "op": "PostForwardingRequests",
+   "path": "/v1/forwarding/requests",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "forwarding"
+   ],
+   "method": "GET",
+   "op": "GetForwardingRequestsId",
+   "path": "/v1/forwarding/requests/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "identity"
+   ],
+   "method": "GET",
+   "op": "GetIdentityVerificationReports",
+   "path": "/v1/identity/verification_reports",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "identity"
+   ],
+   "method": "GET",
+   "op": "GetIdentityVerificationReportsReport",
+   "path": "/v1/identity/verification_reports/{report}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "identity"
+   ],
+   "method": "GET",
+   "op": "GetIdentityVerificationSessions",
+   "path": "/v1/identity/verification_sessions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "identity"
+   ],
+   "method": "POST",
+   "op": "PostIdentityVerificationSessions",
+   "path": "/v1/identity/verification_sessions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "identity"
+   ],
+   "method": "GET",
+   "op": "GetIdentityVerificationSessionsSession",
+   "path": "/v1/identity/verification_sessions/{session}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "identity"
+   ],
+   "method": "POST",
+   "op": "PostIdentityVerificationSessionsSession",
+   "path": "/v1/identity/verification_sessions/{session}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "identity"
+   ],
+   "method": "POST",
+   "op": "PostIdentityVerificationSessionsSessionCancel",
+   "path": "/v1/identity/verification_sessions/{session}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "identity"
+   ],
+   "method": "POST",
+   "op": "PostIdentityVerificationSessionsSessionRedact",
+   "path": "/v1/identity/verification_sessions/{session}/redact",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoice_payments",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetInvoicePayments",
+   "path": "/v1/invoice_payments",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "invoice_payments",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetInvoicePaymentsInvoicePayment",
+   "path": "/v1/invoice_payments/{invoice_payment}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "invoice_rendering_templates"
+   ],
+   "method": "GET",
+   "op": "GetInvoiceRenderingTemplates",
+   "path": "/v1/invoice_rendering_templates",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "invoice_rendering_templates"
+   ],
+   "method": "GET",
+   "op": "GetInvoiceRenderingTemplatesTemplate",
+   "path": "/v1/invoice_rendering_templates/{template}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "invoice_rendering_templates"
+   ],
+   "method": "POST",
+   "op": "PostInvoiceRenderingTemplatesTemplateArchive",
+   "path": "/v1/invoice_rendering_templates/{template}/archive",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoice_rendering_templates"
+   ],
+   "method": "POST",
+   "op": "PostInvoiceRenderingTemplatesTemplateUnarchive",
+   "path": "/v1/invoice_rendering_templates/{template}/unarchive",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoiceitems",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetInvoiceitems",
+   "path": "/v1/invoiceitems",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "invoiceitems",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoiceitems",
+   "path": "/v1/invoiceitems",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoiceitems",
+    "orders"
+   ],
+   "method": "DELETE",
+   "op": "DeleteInvoiceitemsInvoiceitem",
+   "path": "/v1/invoiceitems/{invoiceitem}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "invoiceitems",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetInvoiceitemsInvoiceitem",
+   "path": "/v1/invoiceitems/{invoiceitem}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "invoiceitems",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoiceitemsInvoiceitem",
+   "path": "/v1/invoiceitems/{invoiceitem}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetInvoices",
+   "path": "/v1/invoices",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoices",
+   "path": "/v1/invoices",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesCreatePreview",
+   "path": "/v1/invoices/create_preview",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetInvoicesSearch",
+   "path": "/v1/invoices/search",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "DELETE",
+   "op": "DeleteInvoicesInvoice",
+   "path": "/v1/invoices/{invoice}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetInvoicesInvoice",
+   "path": "/v1/invoices/{invoice}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesInvoice",
+   "path": "/v1/invoices/{invoice}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesInvoiceAddLines",
+   "path": "/v1/invoices/{invoice}/add_lines",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesInvoiceAttachPayment",
+   "path": "/v1/invoices/{invoice}/attach_payment",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesInvoiceFinalize",
+   "path": "/v1/invoices/{invoice}/finalize",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "GET",
+   "op": "GetInvoicesInvoiceLines",
+   "path": "/v1/invoices/{invoice}/lines",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesInvoiceLinesLineItemId",
+   "path": "/v1/invoices/{invoice}/lines/{line_item_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesInvoiceMarkUncollectible",
+   "path": "/v1/invoices/{invoice}/mark_uncollectible",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesInvoicePay",
+   "path": "/v1/invoices/{invoice}/pay",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesInvoiceRemoveLines",
+   "path": "/v1/invoices/{invoice}/remove_lines",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesInvoiceSend",
+   "path": "/v1/invoices/{invoice}/send",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesInvoiceUpdateLines",
+   "path": "/v1/invoices/{invoice}/update_lines",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "invoices",
+    "orders"
+   ],
+   "method": "POST",
+   "op": "PostInvoicesInvoiceVoid",
+   "path": "/v1/invoices/{invoice}/void",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingAuthorizations",
+   "path": "/v1/issuing/authorizations",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingAuthorizationsAuthorization",
+   "path": "/v1/issuing/authorizations/{authorization}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingAuthorizationsAuthorization",
+   "path": "/v1/issuing/authorizations/{authorization}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingAuthorizationsAuthorizationApprove",
+   "path": "/v1/issuing/authorizations/{authorization}/approve",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingAuthorizationsAuthorizationDecline",
+   "path": "/v1/issuing/authorizations/{authorization}/decline",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingCardholders",
+   "path": "/v1/issuing/cardholders",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingCardholders",
+   "path": "/v1/issuing/cardholders",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingCardholdersCardholder",
+   "path": "/v1/issuing/cardholders/{cardholder}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingCardholdersCardholder",
+   "path": "/v1/issuing/cardholders/{cardholder}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingCards",
+   "path": "/v1/issuing/cards",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingCards",
+   "path": "/v1/issuing/cards",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingCardsCard",
+   "path": "/v1/issuing/cards/{card}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingCardsCard",
+   "path": "/v1/issuing/cards/{card}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingDisputes",
+   "path": "/v1/issuing/disputes",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingDisputes",
+   "path": "/v1/issuing/disputes",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingDisputesDispute",
+   "path": "/v1/issuing/disputes/{dispute}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingDisputesDispute",
+   "path": "/v1/issuing/disputes/{dispute}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingDisputesDisputeSubmit",
+   "path": "/v1/issuing/disputes/{dispute}/submit",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingPersonalizationDesigns",
+   "path": "/v1/issuing/personalization_designs",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingPersonalizationDesigns",
+   "path": "/v1/issuing/personalization_designs",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingPersonalizationDesignsPersonalizationDesign",
+   "path": "/v1/issuing/personalization_designs/{personalization_design}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingPersonalizationDesignsPersonalizationDesign",
+   "path": "/v1/issuing/personalization_designs/{personalization_design}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingPhysicalBundles",
+   "path": "/v1/issuing/physical_bundles",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingPhysicalBundlesPhysicalBundle",
+   "path": "/v1/issuing/physical_bundles/{physical_bundle}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingSettlementsSettlement",
+   "path": "/v1/issuing/settlements/{settlement}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingSettlementsSettlement",
+   "path": "/v1/issuing/settlements/{settlement}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingTokens",
+   "path": "/v1/issuing/tokens",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingTokensToken",
+   "path": "/v1/issuing/tokens/{token}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingTokensToken",
+   "path": "/v1/issuing/tokens/{token}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingTransactions",
+   "path": "/v1/issuing/transactions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "GET",
+   "op": "GetIssuingTransactionsTransaction",
+   "path": "/v1/issuing/transactions/{transaction}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "issuing"
+   ],
+   "method": "POST",
+   "op": "PostIssuingTransactionsTransaction",
+   "path": "/v1/issuing/transactions/{transaction}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "link_account_sessions"
+   ],
+   "method": "POST",
+   "op": "PostLinkAccountSessions",
+   "path": "/v1/link_account_sessions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "link_account_sessions"
+   ],
+   "method": "GET",
+   "op": "GetLinkAccountSessionsSession",
+   "path": "/v1/link_account_sessions/{session}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "linked_accounts"
+   ],
+   "method": "GET",
+   "op": "GetLinkedAccounts",
+   "path": "/v1/linked_accounts",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "linked_accounts"
+   ],
+   "method": "GET",
+   "op": "GetLinkedAccountsAccount",
+   "path": "/v1/linked_accounts/{account}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "linked_accounts"
+   ],
+   "method": "POST",
+   "op": "PostLinkedAccountsAccountDisconnect",
+   "path": "/v1/linked_accounts/{account}/disconnect",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "linked_accounts"
+   ],
+   "method": "GET",
+   "op": "GetLinkedAccountsAccountOwners",
+   "path": "/v1/linked_accounts/{account}/owners",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "linked_accounts"
+   ],
+   "method": "POST",
+   "op": "PostLinkedAccountsAccountRefresh",
+   "path": "/v1/linked_accounts/{account}/refresh",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "mandates"
+   ],
+   "method": "GET",
+   "op": "GetMandatesMandate",
+   "path": "/v1/mandates/{mandate}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "payment_attempt_records"
+   ],
+   "method": "GET",
+   "op": "GetPaymentAttemptRecords",
+   "path": "/v1/payment_attempt_records",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "payment_attempt_records"
+   ],
+   "method": "GET",
+   "op": "GetPaymentAttemptRecordsId",
+   "path": "/v1/payment_attempt_records/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "GET",
+   "op": "GetPaymentIntents",
+   "path": "/v1/payment_intents",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "POST",
+   "op": "PostPaymentIntents",
+   "path": "/v1/payment_intents",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "GET",
+   "op": "GetPaymentIntentsSearch",
+   "path": "/v1/payment_intents/search",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "GET",
+   "op": "GetPaymentIntentsIntent",
+   "path": "/v1/payment_intents/{intent}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "POST",
+   "op": "PostPaymentIntentsIntent",
+   "path": "/v1/payment_intents/{intent}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "GET",
+   "op": "GetPaymentIntentsIntentAmountDetailsLineItems",
+   "path": "/v1/payment_intents/{intent}/amount_details_line_items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "POST",
+   "op": "PostPaymentIntentsIntentApplyCustomerBalance",
+   "path": "/v1/payment_intents/{intent}/apply_customer_balance",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "POST",
+   "op": "PostPaymentIntentsIntentCancel",
+   "path": "/v1/payment_intents/{intent}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "POST",
+   "op": "PostPaymentIntentsIntentCapture",
+   "path": "/v1/payment_intents/{intent}/capture",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "POST",
+   "op": "PostPaymentIntentsIntentConfirm",
+   "path": "/v1/payment_intents/{intent}/confirm",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "POST",
+   "op": "PostPaymentIntentsIntentIncrementAuthorization",
+   "path": "/v1/payment_intents/{intent}/increment_authorization",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_intents"
+   ],
+   "method": "POST",
+   "op": "PostPaymentIntentsIntentVerifyMicrodeposits",
+   "path": "/v1/payment_intents/{intent}/verify_microdeposits",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_links"
+   ],
+   "method": "GET",
+   "op": "GetPaymentLinks",
+   "path": "/v1/payment_links",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_links"
+   ],
+   "method": "POST",
+   "op": "PostPaymentLinks",
+   "path": "/v1/payment_links",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_links"
+   ],
+   "method": "GET",
+   "op": "GetPaymentLinksPaymentLink",
+   "path": "/v1/payment_links/{payment_link}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_links"
+   ],
+   "method": "POST",
+   "op": "PostPaymentLinksPaymentLink",
+   "path": "/v1/payment_links/{payment_link}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "payment_links"
+   ],
+   "method": "GET",
+   "op": "GetPaymentLinksPaymentLinkLineItems",
+   "path": "/v1/payment_links/{payment_link}/line_items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "payment_method_configurations"
+   ],
+   "method": "GET",
+   "op": "GetPaymentMethodConfigurations",
+   "path": "/v1/payment_method_configurations",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "payment_method_configurations"
+   ],
+   "method": "POST",
+   "op": "PostPaymentMethodConfigurations",
+   "path": "/v1/payment_method_configurations",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_method_configurations"
+   ],
+   "method": "GET",
+   "op": "GetPaymentMethodConfigurationsConfiguration",
+   "path": "/v1/payment_method_configurations/{configuration}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "payment_method_configurations"
+   ],
+   "method": "POST",
+   "op": "PostPaymentMethodConfigurationsConfiguration",
+   "path": "/v1/payment_method_configurations/{configuration}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_method_domains"
+   ],
+   "method": "GET",
+   "op": "GetPaymentMethodDomains",
+   "path": "/v1/payment_method_domains",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "payment_method_domains"
+   ],
+   "method": "POST",
+   "op": "PostPaymentMethodDomains",
+   "path": "/v1/payment_method_domains",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_method_domains"
+   ],
+   "method": "GET",
+   "op": "GetPaymentMethodDomainsPaymentMethodDomain",
+   "path": "/v1/payment_method_domains/{payment_method_domain}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "payment_method_domains"
+   ],
+   "method": "POST",
+   "op": "PostPaymentMethodDomainsPaymentMethodDomain",
+   "path": "/v1/payment_method_domains/{payment_method_domain}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_method_domains"
+   ],
+   "method": "POST",
+   "op": "PostPaymentMethodDomainsPaymentMethodDomainValidate",
+   "path": "/v1/payment_method_domains/{payment_method_domain}/validate",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_methods"
+   ],
+   "method": "GET",
+   "op": "GetPaymentMethods",
+   "path": "/v1/payment_methods",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "payment_methods"
+   ],
+   "method": "POST",
+   "op": "PostPaymentMethods",
+   "path": "/v1/payment_methods",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_methods"
+   ],
+   "method": "GET",
+   "op": "GetPaymentMethodsPaymentMethod",
+   "path": "/v1/payment_methods/{payment_method}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "payment_methods"
+   ],
+   "method": "POST",
+   "op": "PostPaymentMethodsPaymentMethod",
+   "path": "/v1/payment_methods/{payment_method}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_methods"
+   ],
+   "method": "POST",
+   "op": "PostPaymentMethodsPaymentMethodAttach",
+   "path": "/v1/payment_methods/{payment_method}/attach",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_methods"
+   ],
+   "method": "POST",
+   "op": "PostPaymentMethodsPaymentMethodDetach",
+   "path": "/v1/payment_methods/{payment_method}/detach",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_records"
+   ],
+   "method": "GET",
+   "op": "GetPaymentRecords",
+   "path": "/v1/payment_records",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "payment_records"
+   ],
+   "method": "POST",
+   "op": "PostPaymentRecordsReportPayment",
+   "path": "/v1/payment_records/report_payment",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_records"
+   ],
+   "method": "GET",
+   "op": "GetPaymentRecordsId",
+   "path": "/v1/payment_records/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "payment_records"
+   ],
+   "method": "POST",
+   "op": "PostPaymentRecordsIdReportPaymentAttempt",
+   "path": "/v1/payment_records/{id}/report_payment_attempt",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_records"
+   ],
+   "method": "POST",
+   "op": "PostPaymentRecordsIdReportPaymentAttemptCanceled",
+   "path": "/v1/payment_records/{id}/report_payment_attempt_canceled",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_records"
+   ],
+   "method": "POST",
+   "op": "PostPaymentRecordsIdReportPaymentAttemptFailed",
+   "path": "/v1/payment_records/{id}/report_payment_attempt_failed",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_records"
+   ],
+   "method": "POST",
+   "op": "PostPaymentRecordsIdReportPaymentAttemptGuaranteed",
+   "path": "/v1/payment_records/{id}/report_payment_attempt_guaranteed",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_records"
+   ],
+   "method": "POST",
+   "op": "PostPaymentRecordsIdReportPaymentAttemptInformational",
+   "path": "/v1/payment_records/{id}/report_payment_attempt_informational",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "payment_records",
+    "refunds"
+   ],
+   "method": "POST",
+   "op": "PostPaymentRecordsIdReportRefund",
+   "path": "/v1/payment_records/{id}/report_refund",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "payouts"
+   ],
+   "method": "GET",
+   "op": "GetPayouts",
+   "path": "/v1/payouts",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "money_movement",
+    "payouts"
+   ],
+   "method": "POST",
+   "op": "PostPayouts",
+   "path": "/v1/payouts",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "payouts"
+   ],
+   "method": "GET",
+   "op": "GetPayoutsPayout",
+   "path": "/v1/payouts/{payout}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "payouts"
+   ],
+   "method": "POST",
+   "op": "PostPayoutsPayout",
+   "path": "/v1/payouts/{payout}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "payouts"
+   ],
+   "method": "POST",
+   "op": "PostPayoutsPayoutCancel",
+   "path": "/v1/payouts/{payout}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "money_movement",
+    "payouts"
+   ],
+   "method": "POST",
+   "op": "PostPayoutsPayoutReverse",
+   "path": "/v1/payouts/{payout}/reverse",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "plans"
+   ],
+   "method": "GET",
+   "op": "GetPlans",
+   "path": "/v1/plans",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "plans"
+   ],
+   "method": "POST",
+   "op": "PostPlans",
+   "path": "/v1/plans",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "plans"
+   ],
+   "method": "DELETE",
+   "op": "DeletePlansPlan",
+   "path": "/v1/plans/{plan}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "plans"
+   ],
+   "method": "GET",
+   "op": "GetPlansPlan",
+   "path": "/v1/plans/{plan}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "plans"
+   ],
+   "method": "POST",
+   "op": "PostPlansPlan",
+   "path": "/v1/plans/{plan}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "prices"
+   ],
+   "method": "GET",
+   "op": "GetPrices",
+   "path": "/v1/prices",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "prices"
+   ],
+   "method": "POST",
+   "op": "PostPrices",
+   "path": "/v1/prices",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "prices"
+   ],
+   "method": "GET",
+   "op": "GetPricesSearch",
+   "path": "/v1/prices/search",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "prices"
+   ],
+   "method": "GET",
+   "op": "GetPricesPrice",
+   "path": "/v1/prices/{price}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "prices"
+   ],
+   "method": "POST",
+   "op": "PostPricesPrice",
+   "path": "/v1/prices/{price}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "product_catalog"
+   ],
+   "method": "GET",
+   "op": "GetProductCatalogTrialOffers",
+   "path": "/v1/product_catalog/trial_offers",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "product_catalog"
+   ],
+   "method": "POST",
+   "op": "PostProductCatalogTrialOffers",
+   "path": "/v1/product_catalog/trial_offers",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "product_catalog"
+   ],
+   "method": "GET",
+   "op": "GetProductCatalogTrialOffersId",
+   "path": "/v1/product_catalog/trial_offers/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "product_catalog"
+   ],
+   "method": "POST",
+   "op": "PostProductCatalogTrialOffersId",
+   "path": "/v1/product_catalog/trial_offers/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "products"
+   ],
+   "method": "GET",
+   "op": "GetProducts",
+   "path": "/v1/products",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "products"
+   ],
+   "method": "POST",
+   "op": "PostProducts",
+   "path": "/v1/products",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "products"
+   ],
+   "method": "GET",
+   "op": "GetProductsSearch",
+   "path": "/v1/products/search",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "products"
+   ],
+   "method": "DELETE",
+   "op": "DeleteProductsId",
+   "path": "/v1/products/{id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "products"
+   ],
+   "method": "GET",
+   "op": "GetProductsId",
+   "path": "/v1/products/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "products"
+   ],
+   "method": "POST",
+   "op": "PostProductsId",
+   "path": "/v1/products/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "products"
+   ],
+   "method": "GET",
+   "op": "GetProductsProductFeatures",
+   "path": "/v1/products/{product}/features",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "products"
+   ],
+   "method": "POST",
+   "op": "PostProductsProductFeatures",
+   "path": "/v1/products/{product}/features",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "products"
+   ],
+   "method": "DELETE",
+   "op": "DeleteProductsProductFeaturesId",
+   "path": "/v1/products/{product}/features/{id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "products"
+   ],
+   "method": "GET",
+   "op": "GetProductsProductFeaturesId",
+   "path": "/v1/products/{product}/features/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "promotion_codes"
+   ],
+   "method": "GET",
+   "op": "GetPromotionCodes",
+   "path": "/v1/promotion_codes",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "promotion_codes"
+   ],
+   "method": "POST",
+   "op": "PostPromotionCodes",
+   "path": "/v1/promotion_codes",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "promotion_codes"
+   ],
+   "method": "GET",
+   "op": "GetPromotionCodesPromotionCode",
+   "path": "/v1/promotion_codes/{promotion_code}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "promotion_codes"
+   ],
+   "method": "POST",
+   "op": "PostPromotionCodesPromotionCode",
+   "path": "/v1/promotion_codes/{promotion_code}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "quotes"
+   ],
+   "method": "GET",
+   "op": "GetQuotes",
+   "path": "/v1/quotes",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "quotes"
+   ],
+   "method": "POST",
+   "op": "PostQuotes",
+   "path": "/v1/quotes",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "quotes"
+   ],
+   "method": "GET",
+   "op": "GetQuotesQuote",
+   "path": "/v1/quotes/{quote}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "quotes"
+   ],
+   "method": "POST",
+   "op": "PostQuotesQuote",
+   "path": "/v1/quotes/{quote}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "quotes"
+   ],
+   "method": "POST",
+   "op": "PostQuotesQuoteAccept",
+   "path": "/v1/quotes/{quote}/accept",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "quotes"
+   ],
+   "method": "POST",
+   "op": "PostQuotesQuoteCancel",
+   "path": "/v1/quotes/{quote}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "quotes"
+   ],
+   "method": "GET",
+   "op": "GetQuotesQuoteComputedUpfrontLineItems",
+   "path": "/v1/quotes/{quote}/computed_upfront_line_items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "quotes"
+   ],
+   "method": "POST",
+   "op": "PostQuotesQuoteFinalize",
+   "path": "/v1/quotes/{quote}/finalize",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "quotes"
+   ],
+   "method": "GET",
+   "op": "GetQuotesQuoteLineItems",
+   "path": "/v1/quotes/{quote}/line_items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "quotes"
+   ],
+   "method": "GET",
+   "op": "GetQuotesQuotePdf",
+   "path": "/v1/quotes/{quote}/pdf",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "GET",
+   "op": "GetRadarEarlyFraudWarnings",
+   "path": "/v1/radar/early_fraud_warnings",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "GET",
+   "op": "GetRadarEarlyFraudWarningsEarlyFraudWarning",
+   "path": "/v1/radar/early_fraud_warnings/{early_fraud_warning}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "POST",
+   "op": "PostRadarPaymentEvaluations",
+   "path": "/v1/radar/payment_evaluations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "GET",
+   "op": "GetRadarValueListItems",
+   "path": "/v1/radar/value_list_items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "POST",
+   "op": "PostRadarValueListItems",
+   "path": "/v1/radar/value_list_items",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "DELETE",
+   "op": "DeleteRadarValueListItemsItem",
+   "path": "/v1/radar/value_list_items/{item}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "GET",
+   "op": "GetRadarValueListItemsItem",
+   "path": "/v1/radar/value_list_items/{item}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "GET",
+   "op": "GetRadarValueLists",
+   "path": "/v1/radar/value_lists",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "POST",
+   "op": "PostRadarValueLists",
+   "path": "/v1/radar/value_lists",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "DELETE",
+   "op": "DeleteRadarValueListsValueList",
+   "path": "/v1/radar/value_lists/{value_list}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "GET",
+   "op": "GetRadarValueListsValueList",
+   "path": "/v1/radar/value_lists/{value_list}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "radar"
+   ],
+   "method": "POST",
+   "op": "PostRadarValueListsValueList",
+   "path": "/v1/radar/value_lists/{value_list}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "refunds"
+   ],
+   "method": "GET",
+   "op": "GetRefunds",
+   "path": "/v1/refunds",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "refunds"
+   ],
+   "method": "POST",
+   "op": "PostRefunds",
+   "path": "/v1/refunds",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "refunds"
+   ],
+   "method": "GET",
+   "op": "GetRefundsRefund",
+   "path": "/v1/refunds/{refund}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "refunds"
+   ],
+   "method": "POST",
+   "op": "PostRefundsRefund",
+   "path": "/v1/refunds/{refund}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "refunds"
+   ],
+   "method": "POST",
+   "op": "PostRefundsRefundCancel",
+   "path": "/v1/refunds/{refund}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "reporting"
+   ],
+   "method": "GET",
+   "op": "GetReportingReportRuns",
+   "path": "/v1/reporting/report_runs",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "reporting"
+   ],
+   "method": "POST",
+   "op": "PostReportingReportRuns",
+   "path": "/v1/reporting/report_runs",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "reporting"
+   ],
+   "method": "GET",
+   "op": "GetReportingReportRunsReportRun",
+   "path": "/v1/reporting/report_runs/{report_run}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "reporting"
+   ],
+   "method": "GET",
+   "op": "GetReportingReportTypes",
+   "path": "/v1/reporting/report_types",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "reporting"
+   ],
+   "method": "GET",
+   "op": "GetReportingReportTypesReportType",
+   "path": "/v1/reporting/report_types/{report_type}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "reviews"
+   ],
+   "method": "GET",
+   "op": "GetReviews",
+   "path": "/v1/reviews",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "reviews"
+   ],
+   "method": "GET",
+   "op": "GetReviewsReview",
+   "path": "/v1/reviews/{review}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "reviews"
+   ],
+   "method": "POST",
+   "op": "PostReviewsReviewApprove",
+   "path": "/v1/reviews/{review}/approve",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "setup_attempts"
+   ],
+   "method": "GET",
+   "op": "GetSetupAttempts",
+   "path": "/v1/setup_attempts",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "setup_intents"
+   ],
+   "method": "GET",
+   "op": "GetSetupIntents",
+   "path": "/v1/setup_intents",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "setup_intents"
+   ],
+   "method": "POST",
+   "op": "PostSetupIntents",
+   "path": "/v1/setup_intents",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "setup_intents"
+   ],
+   "method": "GET",
+   "op": "GetSetupIntentsIntent",
+   "path": "/v1/setup_intents/{intent}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "setup_intents"
+   ],
+   "method": "POST",
+   "op": "PostSetupIntentsIntent",
+   "path": "/v1/setup_intents/{intent}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "setup_intents"
+   ],
+   "method": "POST",
+   "op": "PostSetupIntentsIntentCancel",
+   "path": "/v1/setup_intents/{intent}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "setup_intents"
+   ],
+   "method": "POST",
+   "op": "PostSetupIntentsIntentConfirm",
+   "path": "/v1/setup_intents/{intent}/confirm",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "setup_intents"
+   ],
+   "method": "POST",
+   "op": "PostSetupIntentsIntentVerifyMicrodeposits",
+   "path": "/v1/setup_intents/{intent}/verify_microdeposits",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "shipping_rates"
+   ],
+   "method": "GET",
+   "op": "GetShippingRates",
+   "path": "/v1/shipping_rates",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "shipping_rates"
+   ],
+   "method": "POST",
+   "op": "PostShippingRates",
+   "path": "/v1/shipping_rates",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "shipping_rates"
+   ],
+   "method": "GET",
+   "op": "GetShippingRatesShippingRateToken",
+   "path": "/v1/shipping_rates/{shipping_rate_token}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "shipping_rates"
+   ],
+   "method": "POST",
+   "op": "PostShippingRatesShippingRateToken",
+   "path": "/v1/shipping_rates/{shipping_rate_token}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "sigma"
+   ],
+   "method": "POST",
+   "op": "PostSigmaSavedQueriesId",
+   "path": "/v1/sigma/saved_queries/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "sigma"
+   ],
+   "method": "GET",
+   "op": "GetSigmaScheduledQueryRuns",
+   "path": "/v1/sigma/scheduled_query_runs",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "sigma"
+   ],
+   "method": "GET",
+   "op": "GetSigmaScheduledQueryRunsScheduledQueryRun",
+   "path": "/v1/sigma/scheduled_query_runs/{scheduled_query_run}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "sources"
+   ],
+   "method": "POST",
+   "op": "PostSources",
+   "path": "/v1/sources",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "sources"
+   ],
+   "method": "GET",
+   "op": "GetSourcesSource",
+   "path": "/v1/sources/{source}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "sources"
+   ],
+   "method": "POST",
+   "op": "PostSourcesSource",
+   "path": "/v1/sources/{source}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "sources"
+   ],
+   "method": "GET",
+   "op": "GetSourcesSourceMandateNotificationsMandateNotification",
+   "path": "/v1/sources/{source}/mandate_notifications/{mandate_notification}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "sources"
+   ],
+   "method": "GET",
+   "op": "GetSourcesSourceSourceTransactions",
+   "path": "/v1/sources/{source}/source_transactions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "sources"
+   ],
+   "method": "GET",
+   "op": "GetSourcesSourceSourceTransactionsSourceTransaction",
+   "path": "/v1/sources/{source}/source_transactions/{source_transaction}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "sources"
+   ],
+   "method": "POST",
+   "op": "PostSourcesSourceVerify",
+   "path": "/v1/sources/{source}/verify",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscription_items"
+   ],
+   "method": "GET",
+   "op": "GetSubscriptionItems",
+   "path": "/v1/subscription_items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscription_items"
+   ],
+   "method": "POST",
+   "op": "PostSubscriptionItems",
+   "path": "/v1/subscription_items",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscription_items"
+   ],
+   "method": "DELETE",
+   "op": "DeleteSubscriptionItemsItem",
+   "path": "/v1/subscription_items/{item}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscription_items"
+   ],
+   "method": "GET",
+   "op": "GetSubscriptionItemsItem",
+   "path": "/v1/subscription_items/{item}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscription_items"
+   ],
+   "method": "POST",
+   "op": "PostSubscriptionItemsItem",
+   "path": "/v1/subscription_items/{item}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "subscription_schedules"
+   ],
+   "method": "GET",
+   "op": "GetSubscriptionSchedules",
+   "path": "/v1/subscription_schedules",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "subscription_schedules"
+   ],
+   "method": "POST",
+   "op": "PostSubscriptionSchedules",
+   "path": "/v1/subscription_schedules",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "subscription_schedules"
+   ],
+   "method": "GET",
+   "op": "GetSubscriptionSchedulesSchedule",
+   "path": "/v1/subscription_schedules/{schedule}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "subscription_schedules"
+   ],
+   "method": "POST",
+   "op": "PostSubscriptionSchedulesSchedule",
+   "path": "/v1/subscription_schedules/{schedule}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "subscription_schedules"
+   ],
+   "method": "POST",
+   "op": "PostSubscriptionSchedulesScheduleCancel",
+   "path": "/v1/subscription_schedules/{schedule}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "subscription_schedules"
+   ],
+   "method": "POST",
+   "op": "PostSubscriptionSchedulesScheduleRelease",
+   "path": "/v1/subscription_schedules/{schedule}/release",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscriptions"
+   ],
+   "method": "GET",
+   "op": "GetSubscriptions",
+   "path": "/v1/subscriptions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscriptions"
+   ],
+   "method": "POST",
+   "op": "PostSubscriptions",
+   "path": "/v1/subscriptions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscriptions"
+   ],
+   "method": "GET",
+   "op": "GetSubscriptionsSearch",
+   "path": "/v1/subscriptions/search",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscriptions"
+   ],
+   "method": "DELETE",
+   "op": "DeleteSubscriptionsSubscriptionExposedId",
+   "path": "/v1/subscriptions/{subscription_exposed_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscriptions"
+   ],
+   "method": "GET",
+   "op": "GetSubscriptionsSubscriptionExposedId",
+   "path": "/v1/subscriptions/{subscription_exposed_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscriptions"
+   ],
+   "method": "POST",
+   "op": "PostSubscriptionsSubscriptionExposedId",
+   "path": "/v1/subscriptions/{subscription_exposed_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscriptions"
+   ],
+   "method": "DELETE",
+   "op": "DeleteSubscriptionsSubscriptionExposedIdDiscount",
+   "path": "/v1/subscriptions/{subscription_exposed_id}/discount",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscriptions"
+   ],
+   "method": "POST",
+   "op": "PostSubscriptionsSubscriptionMigrate",
+   "path": "/v1/subscriptions/{subscription}/migrate",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscriptions"
+   ],
+   "method": "POST",
+   "op": "PostSubscriptionsSubscriptionPause",
+   "path": "/v1/subscriptions/{subscription}/pause",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "orders",
+    "subscriptions"
+   ],
+   "method": "POST",
+   "op": "PostSubscriptionsSubscriptionResume",
+   "path": "/v1/subscriptions/{subscription}/resume",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "GET",
+   "op": "GetTaxAssociationsFind",
+   "path": "/v1/tax/associations/find",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "POST",
+   "op": "PostTaxCalculations",
+   "path": "/v1/tax/calculations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "GET",
+   "op": "GetTaxCalculationsCalculation",
+   "path": "/v1/tax/calculations/{calculation}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "GET",
+   "op": "GetTaxCalculationsCalculationLineItems",
+   "path": "/v1/tax/calculations/{calculation}/line_items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "GET",
+   "op": "GetTaxLocations",
+   "path": "/v1/tax/locations",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "POST",
+   "op": "PostTaxLocations",
+   "path": "/v1/tax/locations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "GET",
+   "op": "GetTaxLocationsLocation",
+   "path": "/v1/tax/locations/{location}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "GET",
+   "op": "GetTaxRegistrations",
+   "path": "/v1/tax/registrations",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "POST",
+   "op": "PostTaxRegistrations",
+   "path": "/v1/tax/registrations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "GET",
+   "op": "GetTaxRegistrationsId",
+   "path": "/v1/tax/registrations/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "POST",
+   "op": "PostTaxRegistrationsId",
+   "path": "/v1/tax/registrations/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "GET",
+   "op": "GetTaxSettings",
+   "path": "/v1/tax/settings",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "POST",
+   "op": "PostTaxSettings",
+   "path": "/v1/tax/settings",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "POST",
+   "op": "PostTaxTransactionsCreateFromCalculation",
+   "path": "/v1/tax/transactions/create_from_calculation",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "POST",
+   "op": "PostTaxTransactionsCreateReversal",
+   "path": "/v1/tax/transactions/create_reversal",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "GET",
+   "op": "GetTaxTransactionsTransaction",
+   "path": "/v1/tax/transactions/{transaction}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax"
+   ],
+   "method": "GET",
+   "op": "GetTaxTransactionsTransactionLineItems",
+   "path": "/v1/tax/transactions/{transaction}/line_items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax_codes"
+   ],
+   "method": "GET",
+   "op": "GetTaxCodes",
+   "path": "/v1/tax_codes",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax_codes"
+   ],
+   "method": "GET",
+   "op": "GetTaxCodesId",
+   "path": "/v1/tax_codes/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax_ids"
+   ],
+   "method": "GET",
+   "op": "GetTaxIds",
+   "path": "/v1/tax_ids",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax_ids"
+   ],
+   "method": "POST",
+   "op": "PostTaxIds",
+   "path": "/v1/tax_ids",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tax_ids"
+   ],
+   "method": "DELETE",
+   "op": "DeleteTaxIdsId",
+   "path": "/v1/tax_ids/{id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "tax_ids"
+   ],
+   "method": "GET",
+   "op": "GetTaxIdsId",
+   "path": "/v1/tax_ids/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax_rates"
+   ],
+   "method": "GET",
+   "op": "GetTaxRates",
+   "path": "/v1/tax_rates",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax_rates"
+   ],
+   "method": "POST",
+   "op": "PostTaxRates",
+   "path": "/v1/tax_rates",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tax_rates"
+   ],
+   "method": "GET",
+   "op": "GetTaxRatesTaxRate",
+   "path": "/v1/tax_rates/{tax_rate}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "tax_rates"
+   ],
+   "method": "POST",
+   "op": "PostTaxRatesTaxRate",
+   "path": "/v1/tax_rates/{tax_rate}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "GET",
+   "op": "GetTerminalConfigurations",
+   "path": "/v1/terminal/configurations",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalConfigurations",
+   "path": "/v1/terminal/configurations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "DELETE",
+   "op": "DeleteTerminalConfigurationsConfiguration",
+   "path": "/v1/terminal/configurations/{configuration}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "GET",
+   "op": "GetTerminalConfigurationsConfiguration",
+   "path": "/v1/terminal/configurations/{configuration}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalConfigurationsConfiguration",
+   "path": "/v1/terminal/configurations/{configuration}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalConnectionTokens",
+   "path": "/v1/terminal/connection_tokens",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "GET",
+   "op": "GetTerminalLocations",
+   "path": "/v1/terminal/locations",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalLocations",
+   "path": "/v1/terminal/locations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "DELETE",
+   "op": "DeleteTerminalLocationsLocation",
+   "path": "/v1/terminal/locations/{location}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "GET",
+   "op": "GetTerminalLocationsLocation",
+   "path": "/v1/terminal/locations/{location}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalLocationsLocation",
+   "path": "/v1/terminal/locations/{location}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalOnboardingLinks",
+   "path": "/v1/terminal/onboarding_links",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "GET",
+   "op": "GetTerminalReaders",
+   "path": "/v1/terminal/readers",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalReaders",
+   "path": "/v1/terminal/readers",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "DELETE",
+   "op": "DeleteTerminalReadersReader",
+   "path": "/v1/terminal/readers/{reader}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "GET",
+   "op": "GetTerminalReadersReader",
+   "path": "/v1/terminal/readers/{reader}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalReadersReader",
+   "path": "/v1/terminal/readers/{reader}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalReadersReaderCancelAction",
+   "path": "/v1/terminal/readers/{reader}/cancel_action",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalReadersReaderCollectInputs",
+   "path": "/v1/terminal/readers/{reader}/collect_inputs",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalReadersReaderCollectPaymentMethod",
+   "path": "/v1/terminal/readers/{reader}/collect_payment_method",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalReadersReaderConfirmPaymentIntent",
+   "path": "/v1/terminal/readers/{reader}/confirm_payment_intent",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalReadersReaderProcessPaymentIntent",
+   "path": "/v1/terminal/readers/{reader}/process_payment_intent",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalReadersReaderProcessSetupIntent",
+   "path": "/v1/terminal/readers/{reader}/process_setup_intent",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "refunds",
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalReadersReaderRefundPayment",
+   "path": "/v1/terminal/readers/{reader}/refund_payment",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalReadersReaderSetReaderDisplay",
+   "path": "/v1/terminal/readers/{reader}/set_reader_display",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "refunds",
+    "terminal"
+   ],
+   "method": "POST",
+   "op": "PostTerminalRefunds",
+   "path": "/v1/terminal/refunds",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersConfirmationTokens",
+   "path": "/v1/test_helpers/confirmation_tokens",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersCustomersCustomerFundCashBalance",
+   "path": "/v1/test_helpers/customers/{customer}/fund_cash_balance",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingAuthorizations",
+   "path": "/v1/test_helpers/issuing/authorizations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingAuthorizationsAuthorizationCapture",
+   "path": "/v1/test_helpers/issuing/authorizations/{authorization}/capture",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingAuthorizationsAuthorizationExpire",
+   "path": "/v1/test_helpers/issuing/authorizations/{authorization}/expire",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingAuthorizationsAuthorizationFinalizeAmount",
+   "path": "/v1/test_helpers/issuing/authorizations/{authorization}/finalize_amount",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingAuthorizationsAuthorizationFraudChallengesRespond",
+   "path": "/v1/test_helpers/issuing/authorizations/{authorization}/fraud_challenges/respond",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingAuthorizationsAuthorizationIncrement",
+   "path": "/v1/test_helpers/issuing/authorizations/{authorization}/increment",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingAuthorizationsAuthorizationReverse",
+   "path": "/v1/test_helpers/issuing/authorizations/{authorization}/reverse",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingCardsCardShippingDeliver",
+   "path": "/v1/test_helpers/issuing/cards/{card}/shipping/deliver",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingCardsCardShippingFail",
+   "path": "/v1/test_helpers/issuing/cards/{card}/shipping/fail",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingCardsCardShippingReturn",
+   "path": "/v1/test_helpers/issuing/cards/{card}/shipping/return",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingCardsCardShippingShip",
+   "path": "/v1/test_helpers/issuing/cards/{card}/shipping/ship",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingCardsCardShippingSubmit",
+   "path": "/v1/test_helpers/issuing/cards/{card}/shipping/submit",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingPersonalizationDesignsPersonalizationDesignActivate",
+   "path": "/v1/test_helpers/issuing/personalization_designs/{personalization_design}/activate",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingPersonalizationDesignsPersonalizationDesignDeactivate",
+   "path": "/v1/test_helpers/issuing/personalization_designs/{personalization_design}/deactivate",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingPersonalizationDesignsPersonalizationDesignReject",
+   "path": "/v1/test_helpers/issuing/personalization_designs/{personalization_design}/reject",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingSettlements",
+   "path": "/v1/test_helpers/issuing/settlements",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingSettlementsSettlementComplete",
+   "path": "/v1/test_helpers/issuing/settlements/{settlement}/complete",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingTransactionsCreateForceCapture",
+   "path": "/v1/test_helpers/issuing/transactions/create_force_capture",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "refunds",
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingTransactionsCreateUnlinkedRefund",
+   "path": "/v1/test_helpers/issuing/transactions/create_unlinked_refund",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "refunds",
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersIssuingTransactionsTransactionRefund",
+   "path": "/v1/test_helpers/issuing/transactions/{transaction}/refund",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "refunds",
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersRefundsRefundExpire",
+   "path": "/v1/test_helpers/refunds/{refund}/expire",
+   "tags": [
+    "destructive",
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTerminalReadersReaderPresentPaymentMethod",
+   "path": "/v1/test_helpers/terminal/readers/{reader}/present_payment_method",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTerminalReadersReaderSucceedInputCollection",
+   "path": "/v1/test_helpers/terminal/readers/{reader}/succeed_input_collection",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTerminalReadersReaderTimeoutInputCollection",
+   "path": "/v1/test_helpers/terminal/readers/{reader}/timeout_input_collection",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "GET",
+   "op": "GetTestHelpersTestClocks",
+   "path": "/v1/test_helpers/test_clocks",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTestClocks",
+   "path": "/v1/test_helpers/test_clocks",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "DELETE",
+   "op": "DeleteTestHelpersTestClocksTestClock",
+   "path": "/v1/test_helpers/test_clocks/{test_clock}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "GET",
+   "op": "GetTestHelpersTestClocksTestClock",
+   "path": "/v1/test_helpers/test_clocks/{test_clock}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTestClocksTestClockAdvance",
+   "path": "/v1/test_helpers/test_clocks/{test_clock}/advance",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryInboundTransfersIdFail",
+   "path": "/v1/test_helpers/treasury/inbound_transfers/{id}/fail",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryInboundTransfersIdReturn",
+   "path": "/v1/test_helpers/treasury/inbound_transfers/{id}/return",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryInboundTransfersIdSucceed",
+   "path": "/v1/test_helpers/treasury/inbound_transfers/{id}/succeed",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryOutboundPaymentsId",
+   "path": "/v1/test_helpers/treasury/outbound_payments/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryOutboundPaymentsIdFail",
+   "path": "/v1/test_helpers/treasury/outbound_payments/{id}/fail",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryOutboundPaymentsIdPost",
+   "path": "/v1/test_helpers/treasury/outbound_payments/{id}/post",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryOutboundPaymentsIdReturn",
+   "path": "/v1/test_helpers/treasury/outbound_payments/{id}/return",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryOutboundTransfersOutboundTransfer",
+   "path": "/v1/test_helpers/treasury/outbound_transfers/{outbound_transfer}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryOutboundTransfersOutboundTransferFail",
+   "path": "/v1/test_helpers/treasury/outbound_transfers/{outbound_transfer}/fail",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryOutboundTransfersOutboundTransferPost",
+   "path": "/v1/test_helpers/treasury/outbound_transfers/{outbound_transfer}/post",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryOutboundTransfersOutboundTransferReturn",
+   "path": "/v1/test_helpers/treasury/outbound_transfers/{outbound_transfer}/return",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryReceivedCredits",
+   "path": "/v1/test_helpers/treasury/received_credits",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "test_helpers"
+   ],
+   "method": "POST",
+   "op": "PostTestHelpersTreasuryReceivedDebits",
+   "path": "/v1/test_helpers/treasury/received_debits",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "three_d_secure"
+   ],
+   "method": "GET",
+   "op": "GetThreeDSecureAuthentications",
+   "path": "/v1/three_d_secure/authentications",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "three_d_secure"
+   ],
+   "method": "POST",
+   "op": "PostThreeDSecureAuthentications",
+   "path": "/v1/three_d_secure/authentications",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "three_d_secure"
+   ],
+   "method": "GET",
+   "op": "GetThreeDSecureAuthenticationsAuthentication",
+   "path": "/v1/three_d_secure/authentications/{authentication}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "three_d_secure"
+   ],
+   "method": "POST",
+   "op": "PostThreeDSecureAuthenticationsAuthenticationCancel",
+   "path": "/v1/three_d_secure/authentications/{authentication}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "three_d_secure"
+   ],
+   "method": "POST",
+   "op": "PostThreeDSecureAuthenticationsAuthenticationSubmit",
+   "path": "/v1/three_d_secure/authentications/{authentication}/submit",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tokens"
+   ],
+   "method": "POST",
+   "op": "PostTokens",
+   "path": "/v1/tokens",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "tokens"
+   ],
+   "method": "GET",
+   "op": "GetTokensToken",
+   "path": "/v1/tokens/{token}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "topups"
+   ],
+   "method": "GET",
+   "op": "GetTopups",
+   "path": "/v1/topups",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "topups"
+   ],
+   "method": "POST",
+   "op": "PostTopups",
+   "path": "/v1/topups",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "topups"
+   ],
+   "method": "GET",
+   "op": "GetTopupsTopup",
+   "path": "/v1/topups/{topup}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "topups"
+   ],
+   "method": "POST",
+   "op": "PostTopupsTopup",
+   "path": "/v1/topups/{topup}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "topups"
+   ],
+   "method": "POST",
+   "op": "PostTopupsTopupCancel",
+   "path": "/v1/topups/{topup}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "transfers"
+   ],
+   "method": "GET",
+   "op": "GetTransfers",
+   "path": "/v1/transfers",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "money_movement",
+    "transfers"
+   ],
+   "method": "POST",
+   "op": "PostTransfers",
+   "path": "/v1/transfers",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "transfers"
+   ],
+   "method": "GET",
+   "op": "GetTransfersIdReversals",
+   "path": "/v1/transfers/{id}/reversals",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "amount_param": "amount",
+   "groups": [
+    "money_movement",
+    "transfers"
+   ],
+   "method": "POST",
+   "op": "PostTransfersIdReversals",
+   "path": "/v1/transfers/{id}/reversals",
+   "tags": [
+    "money_out",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "transfers"
+   ],
+   "method": "GET",
+   "op": "GetTransfersTransfer",
+   "path": "/v1/transfers/{transfer}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "transfers"
+   ],
+   "method": "POST",
+   "op": "PostTransfersTransfer",
+   "path": "/v1/transfers/{transfer}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "transfers"
+   ],
+   "method": "GET",
+   "op": "GetTransfersTransferReversalsId",
+   "path": "/v1/transfers/{transfer}/reversals/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "transfers"
+   ],
+   "method": "POST",
+   "op": "PostTransfersTransferReversalsId",
+   "path": "/v1/transfers/{transfer}/reversals/{id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryCreditReversals",
+   "path": "/v1/treasury/credit_reversals",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryCreditReversals",
+   "path": "/v1/treasury/credit_reversals",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryCreditReversalsCreditReversal",
+   "path": "/v1/treasury/credit_reversals/{credit_reversal}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryDebitReversals",
+   "path": "/v1/treasury/debit_reversals",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryDebitReversals",
+   "path": "/v1/treasury/debit_reversals",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "money_movement",
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryDebitReversalsDebitReversal",
+   "path": "/v1/treasury/debit_reversals/{debit_reversal}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryFinancialAccounts",
+   "path": "/v1/treasury/financial_accounts",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryFinancialAccounts",
+   "path": "/v1/treasury/financial_accounts",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryFinancialAccountsFinancialAccount",
+   "path": "/v1/treasury/financial_accounts/{financial_account}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryFinancialAccountsFinancialAccount",
+   "path": "/v1/treasury/financial_accounts/{financial_account}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryFinancialAccountsFinancialAccountClose",
+   "path": "/v1/treasury/financial_accounts/{financial_account}/close",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryFinancialAccountsFinancialAccountFeatures",
+   "path": "/v1/treasury/financial_accounts/{financial_account}/features",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryFinancialAccountsFinancialAccountFeatures",
+   "path": "/v1/treasury/financial_accounts/{financial_account}/features",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryInboundTransfers",
+   "path": "/v1/treasury/inbound_transfers",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryInboundTransfers",
+   "path": "/v1/treasury/inbound_transfers",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryInboundTransfersId",
+   "path": "/v1/treasury/inbound_transfers/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryInboundTransfersInboundTransferCancel",
+   "path": "/v1/treasury/inbound_transfers/{inbound_transfer}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryOutboundPayments",
+   "path": "/v1/treasury/outbound_payments",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryOutboundPayments",
+   "path": "/v1/treasury/outbound_payments",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryOutboundPaymentsId",
+   "path": "/v1/treasury/outbound_payments/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryOutboundPaymentsIdCancel",
+   "path": "/v1/treasury/outbound_payments/{id}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryOutboundTransfers",
+   "path": "/v1/treasury/outbound_transfers",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryOutboundTransfers",
+   "path": "/v1/treasury/outbound_transfers",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryOutboundTransfersOutboundTransfer",
+   "path": "/v1/treasury/outbound_transfers/{outbound_transfer}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "POST",
+   "op": "PostTreasuryOutboundTransfersOutboundTransferCancel",
+   "path": "/v1/treasury/outbound_transfers/{outbound_transfer}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryReceivedCredits",
+   "path": "/v1/treasury/received_credits",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryReceivedCreditsId",
+   "path": "/v1/treasury/received_credits/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryReceivedDebits",
+   "path": "/v1/treasury/received_debits",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryReceivedDebitsId",
+   "path": "/v1/treasury/received_debits/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryTransactionEntries",
+   "path": "/v1/treasury/transaction_entries",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryTransactionEntriesId",
+   "path": "/v1/treasury/transaction_entries/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryTransactions",
+   "path": "/v1/treasury/transactions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "treasury"
+   ],
+   "method": "GET",
+   "op": "GetTreasuryTransactionsId",
+   "path": "/v1/treasury/transactions/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "GET",
+   "op": "GetWebhookEndpoints",
+   "path": "/v1/webhook_endpoints",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "POST",
+   "op": "PostWebhookEndpoints",
+   "path": "/v1/webhook_endpoints",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "DELETE",
+   "op": "DeleteWebhookEndpointsWebhookEndpoint",
+   "path": "/v1/webhook_endpoints/{webhook_endpoint}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "GET",
+   "op": "GetWebhookEndpointsWebhookEndpoint",
+   "path": "/v1/webhook_endpoints/{webhook_endpoint}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "POST",
+   "op": "PostWebhookEndpointsWebhookEndpoint",
+   "path": "/v1/webhook_endpoints/{webhook_endpoint}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  }
+ ],
+ "profiles": {
+  "no-money-out": {
+   "desc": "refunds, payouts, transfers, reversals, credit notes and top-ups are refused",
+   "effect": "deny",
+   "tags": [
+    "money_out"
+   ]
+  },
+  "no-refunds": {
+   "desc": "every refund endpoint is refused (incl. the legacy charge refund)",
+   "effect": "deny",
+   "groups": [
+    "refunds"
+   ]
+  },
+  "orders-only": {
+   "desc": "read orders and payments (checkout sessions, payment intents, charges, invoices, customers); nothing else and no writes",
+   "effect": "allow",
+   "groups": [
+    "orders"
+   ],
+   "tags": [
+    "read"
+   ]
+  },
+  "read-only": {
+   "desc": "read anything, change nothing (GET only)",
+   "effect": "allow",
+   "tags": [
+    "read"
+   ]
+  }
+ },
+ "source": {
+  "commit": "bf058aef0af43796b3d02e76dd12857896bb43f5",
+  "date": "2026-12-05",
+  "license": "MIT",
+  "path": "openapi/spec3.json",
+  "repo": "https://github.com/stripe/openapi",
+  "sha256": "7cff4cc46d0654101a36a3302f7544640f5f73e4f3cad6f264f0e23c19fa1776",
+  "spec_version": "2026-09-30.endive",
+  "url": "https://raw.githubusercontent.com/stripe/openapi/bf058aef0af43796b3d02e76dd12857896bb43f5/openapi/spec3.json"
+ },
+ "title": "Stripe API",
+ "v": 1
+}

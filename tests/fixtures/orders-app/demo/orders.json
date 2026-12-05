@@ -1,0 +1,5 @@
+{"orders": [
+  {"id": "ord_1001", "customer": "Ayesha Demo", "item": "Desk lamp", "amount": 4900, "status": "paid", "payment_intent": "pi_demo_1001"},
+  {"id": "ord_1002", "customer": "Bilal Demo", "item": "Notebook set", "amount": 1500, "status": "pending", "payment_intent": null},
+  {"id": "ord_1003", "customer": "Chen Demo", "item": "Headphones", "amount": 12900, "status": "shipped", "payment_intent": "pi_demo_1003"}
+]}

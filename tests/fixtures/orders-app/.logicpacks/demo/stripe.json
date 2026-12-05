@@ -1,0 +1,7 @@
+{"customers": [{"id": "cus_demo_1", "email": "ayesha@example.com", "name": "Ayesha Demo"}],
+ "payment_intents": [
+   {"id": "pi_demo_1001", "amount": 4900, "currency": "usd", "status": "succeeded", "customer": "cus_demo_1", "latest_charge": "ch_demo_1001"},
+   {"id": "pi_demo_1003", "amount": 12900, "currency": "usd", "status": "succeeded", "latest_charge": "ch_demo_1003"}],
+ "charges": [
+   {"id": "ch_demo_1001", "amount": 4900, "currency": "usd", "status": "succeeded", "paid": true, "payment_intent": "pi_demo_1001", "refunded": false, "amount_refunded": 0},
+   {"id": "ch_demo_1003", "amount": 12900, "currency": "usd", "status": "succeeded", "paid": true, "payment_intent": "pi_demo_1003", "refunded": false, "amount_refunded": 0}]}

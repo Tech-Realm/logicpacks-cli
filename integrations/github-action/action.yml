@@ -1,0 +1,100 @@
+name: LogicPacks repo check
+description: >-
+  Check a pull request against the repo's .logicpacks/rules.yaml (read from the BASE commit): protected paths, forbidden
+  changes, limits, secret-looking values (masked) and stale Super Skill references. No secrets, no account, no network
+  beyond PyPI. Pair with the comment action (workflow_run) to post the findings on the PR.
+author: TechRealm (LogicPacks)
+branding:
+  icon: shield
+  color: green
+inputs:
+  lp-version:
+    description: logicpacks version from PyPI (pinned by each release of this action)
+    default: "1.0.16"
+  lp-sha256:
+    description: sha256 of the logicpacks wheel for lp-version (pip --require-hashes); empty = version pin only
+    default: ""
+  lp-spec:
+    description: advanced/testing - a pip requirement or wheel URL that replaces lp-version (e.g. a wheel built from a branch)
+    default: ""
+  base:
+    description: base commit (default - the pull request's base sha)
+    default: ""
+  head:
+    description: head commit (default - the checked-out commit)
+    default: "HEAD"
+  approved-label:
+    description: label a maintainer adds to approve maintainer-review paths
+    default: "logicpacks:approved"
+  fail-on:
+    description: "fail (default: failures and needs-approval) | failures (only failures fail the job)"
+    default: "fail"
+outputs:
+  verdict:
+    description: pass | needs-approval | fail
+    value: ${{ steps.check.outputs.verdict }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install logicpacks (pinned, from PyPI)
+      shell: bash
+      env:
+        LP_VERSION: ${{ inputs.lp-version }}
+        LP_SHA: ${{ inputs.lp-sha256 }}
+        LP_SPEC: ${{ inputs.lp-spec }}
+      run: |
+        set -euo pipefail
+        if [ -n "$LP_SPEC" ]; then
+          python -m pip install --quiet --no-deps "$LP_SPEC"
+        elif [ -n "$LP_SHA" ]; then
+          printf 'logicpacks==%s --hash=sha256:%s\n' "$LP_VERSION" "$LP_SHA" > "$RUNNER_TEMP/lp-req.txt"
+          python -m pip install --quiet --no-deps --require-hashes -r "$RUNNER_TEMP/lp-req.txt"
+        else
+          python -m pip install --quiet --no-deps "logicpacks==$LP_VERSION"
+        fi
+        logicpacks --version
+    - name: Check the pull request (rules from the base commit)
+      id: check
+      shell: bash
+      env:
+        LP_HOME: ${{ runner.temp }}/lp-home
+        LP_NO_UPDATE_CHECK: "1"
+        LP_NO_NOTICES: "1"
+        BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+        HEAD_REF: ${{ inputs.head }}
+        APPROVED: ${{ contains(github.event.pull_request.labels.*.name, inputs.approved-label) && '1' || '0' }}
+        PR: ${{ github.event.pull_request.number }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        set +e -uo pipefail   # GitHub runs bash with -e; a failing check must still write every output file
+        out="$RUNNER_TEMP/logicpacks-findings"
+        mkdir -p "$out"
+        if [ -z "$BASE" ]; then echo "::error::no base commit (run on pull_request, or pass base)"; exit 2; fi
+        git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null || git fetch --no-tags --depth=200 origin "$BASE"
+        args=(repo check --base "$BASE" --head "$HEAD_REF")
+        [ "$APPROVED" = "1" ] && args+=(--approved)
+        logicpacks "${args[@]}" --format json > "$out/findings.json"
+        logicpacks "${args[@]}" --format markdown > "$out/comment.md"
+        logicpacks "${args[@]}" --format github || true
+        cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
+        printf '%s' "${PR:-}" > "$out/pr.txt"
+        printf '%s' "$(git rev-parse HEAD)" > "$out/head.txt"
+        verdict=$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["verdict"])' "$out/findings.json")
+        echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+        echo "LogicPacks verdict: $verdict"
+        if [ "$verdict" = "fail" ]; then exit 1; fi
+        if [ "$verdict" = "needs-approval" ] && [ "$FAIL_ON" = "fail" ]; then
+          echo "::warning::maintainer-review paths changed: a maintainer adds the label '${{ inputs.approved-label }}' to approve"
+          exit 1
+        fi
+    - name: Upload findings for the comment job (data only)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: logicpacks-findings
+        path: ${{ runner.temp }}/logicpacks-findings
+        retention-days: 3
+        if-no-files-found: ignore

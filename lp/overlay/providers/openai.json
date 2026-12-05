@@ -1,0 +1,5890 @@
+{
+ "auth": {
+  "style": "bearer"
+ },
+ "body": "json",
+ "groups": {
+  "admin": {
+   "desc": "",
+   "ops": [
+    "GetOrganizationProfile",
+    "UpdateOrganizationProfile",
+    "admin-api-keys-list",
+    "admin-api-keys-create",
+    "admin-api-keys-delete",
+    "admin-api-keys-get",
+    "RetrieveorganizationAPIkeysettings",
+    "UpdateorganizationAPIkeysettings",
+    "list-audit-logs",
+    "listOrganizationCertificates",
+    "uploadCertificate",
+    "activateOrganizationCertificates",
+    "deactivateOrganizationCertificates",
+    "deleteCertificate",
+    "getCertificate",
+    "modifyCertificate",
+    "usage-costs",
+    "retrieve-organization-data-retention",
+    "update-organization-data-retention",
+    "Listtheexternalkeyconfigsregisteredontheuser'sorganization",
+    "Addanexternalkeyconfigforanorganization",
+    "Deleteanexternalkeyconfigfortheuser'sorganization",
+    "Retrieveanexternalkeyregistration",
+    "Validateanexternalkeyconfigfortheuser'sorganization",
+    "Listexternalstorageconfigurations",
+    "Createanexternalstorageconfiguration",
+    "Deleteanexternalstorageconfiguration",
+    "Getanexternalstorageconfiguration",
+    "Validateanexternalstorageconfiguration",
+    "list-groups",
+    "create-group",
+    "delete-group",
+    "retrieve-group",
+    "update-group",
+    "list-group-role-assignments",
+    "assign-group-role",
+    "unassign-group-role",
+    "retrieve-group-role",
+    "list-group-users",
+    "add-group-user",
+    "remove-group-user",
+    "retrieve-group-user",
+    "Listhealthalertrules",
+    "Createahealthalertrule",
+    "Deleteahealthalertrule",
+    "Retrieveahealthalertrule",
+    "Updateahealthalertrule",
+    "Retrieveahealthalert",
+    "list-invites",
+    "inviteUser",
+    "delete-invite",
+    "retrieve-invite",
+    "list-projects",
+    "create-project",
+    "retrieve-project",
+    "modify-project",
+    "list-project-api-keys",
+    "delete-project-api-key",
+    "retrieve-project-api-key",
+    "update-project-api-key",
+    "archive-project",
+    "listProjectCertificates",
+    "activateProjectCertificates",
+    "deactivateProjectCertificates",
+    "retrieve-project-data-retention",
+    "update-project-data-retention",
+    "list-project-groups",
+    "add-project-group",
+    "remove-project-group",
+    "retrieve-project-group",
+    "Listprojecthealthalertrules",
+    "Createaprojecthealthalertrule",
+    "Deleteaprojecthealthalertrule",
+    "Retrieveaprojecthealthalertrule",
+    "Updateaprojecthealthalertrule",
+    "Retrieveaprojecthealthalert",
+    "retrieve-project-hosted-tool-permissions",
+    "update-project-hosted-tool-permissions",
+    "delete-project-model-permissions",
+    "retrieve-project-model-permissions",
+    "update-project-model-permissions",
+    "list-project-rate-limits",
+    "update-project-rate-limits",
+    "list-project-service-accounts",
+    "create-project-service-account",
+    "delete-project-service-account",
+    "retrieve-project-service-account",
+    "update-project-service-account",
+    "CreateanAPIkeyforaserviceaccount",
+    "Retrieveprojectservicetiersettings",
+    "Updateprojectservicetiersettings",
+    "list-project-spend-alerts",
+    "create-project-spend-alert",
+    "delete-project-spend-alert",
+    "retrieve-project-spend-alert",
+    "update-project-spend-alert",
+    "Deleteprojectspendlimit",
+    "Getprojectspendlimit",
+    "Updateprojectspendlimit",
+    "list-project-users",
+    "create-project-user",
+    "delete-project-user",
+    "retrieve-project-user",
+    "modify-project-user",
+    "list-roles",
+    "create-role",
+    "delete-role",
+    "retrieve-role",
+    "update-role",
+    "Retrieveorganizationservicetiersettings",
+    "Updateorganizationservicetiersettings",
+    "list-organization-spend-alerts",
+    "create-organization-spend-alert",
+    "delete-organization-spend-alert",
+    "retrieve-organization-spend-alert",
+    "update-organization-spend-alert",
+    "Deleteorganizationspendlimit",
+    "Getorganizationspendlimit",
+    "Updateorganizationspendlimit",
+    "usage-audio-speeches",
+    "usage-audio-transcriptions",
+    "usage-code-interpreter-sessions",
+    "usage-completions",
+    "OrganizationDecisionsusage",
+    "usage-embeddings",
+    "usage-file-search-calls",
+    "usage-images",
+    "usage-moderations",
+    "usage-vector-stores",
+    "usage-web-search-calls",
+    "list-users",
+    "delete-user",
+    "retrieve-user",
+    "modify-user",
+    "list-user-role-assignments",
+    "assign-user-role",
+    "unassign-user-role",
+    "retrieve-user-role",
+    "ListPlatformworkloadidentityproviders",
+    "CreatePlatformworkloadidentityprovider",
+    "DeletePlatformworkloadidentityprovider",
+    "RetrievePlatformworkloadidentityprovider",
+    "UpdatePlatformworkloadidentityprovider",
+    "ListPlatformworkloadidentityfederationrules",
+    "CreatePlatformworkloadidentityfederationrule",
+    "DeletePlatformworkloadidentityfederationrule",
+    "RetrievePlatformworkloadidentityfederationrule",
+    "UpdatePlatformworkloadidentityfederationrule"
+   ]
+  },
+  "administration": {
+   "desc": "",
+   "ops": [
+    "GetOrganizationProfile",
+    "UpdateOrganizationProfile",
+    "admin-api-keys-list",
+    "admin-api-keys-create",
+    "admin-api-keys-delete",
+    "admin-api-keys-get",
+    "RetrieveorganizationAPIkeysettings",
+    "UpdateorganizationAPIkeysettings",
+    "listOrganizationCertificates",
+    "uploadCertificate",
+    "activateOrganizationCertificates",
+    "deactivateOrganizationCertificates",
+    "deleteCertificate",
+    "getCertificate",
+    "modifyCertificate",
+    "retrieve-organization-data-retention",
+    "update-organization-data-retention",
+    "Listexternalstorageconfigurations",
+    "Createanexternalstorageconfiguration",
+    "Deleteanexternalstorageconfiguration",
+    "Getanexternalstorageconfiguration",
+    "Validateanexternalstorageconfiguration",
+    "list-groups",
+    "create-group",
+    "delete-group",
+    "retrieve-group",
+    "update-group",
+    "list-group-role-assignments",
+    "assign-group-role",
+    "unassign-group-role",
+    "retrieve-group-role",
+    "list-group-users",
+    "add-group-user",
+    "remove-group-user",
+    "retrieve-group-user",
+    "Listhealthalertrules",
+    "Createahealthalertrule",
+    "Deleteahealthalertrule",
+    "Retrieveahealthalertrule",
+    "Updateahealthalertrule",
+    "Retrieveahealthalert",
+    "list-invites",
+    "inviteUser",
+    "delete-invite",
+    "retrieve-invite",
+    "list-projects",
+    "create-project",
+    "retrieve-project",
+    "modify-project",
+    "list-project-api-keys",
+    "delete-project-api-key",
+    "retrieve-project-api-key",
+    "update-project-api-key",
+    "archive-project",
+    "listProjectCertificates",
+    "activateProjectCertificates",
+    "deactivateProjectCertificates",
+    "retrieve-project-data-retention",
+    "update-project-data-retention",
+    "list-project-groups",
+    "add-project-group",
+    "remove-project-group",
+    "retrieve-project-group",
+    "Listprojecthealthalertrules",
+    "Createaprojecthealthalertrule",
+    "Deleteaprojecthealthalertrule",
+    "Retrieveaprojecthealthalertrule",
+    "Updateaprojecthealthalertrule",
+    "Retrieveaprojecthealthalert",
+    "retrieve-project-hosted-tool-permissions",
+    "update-project-hosted-tool-permissions",
+    "delete-project-model-permissions",
+    "retrieve-project-model-permissions",
+    "update-project-model-permissions",
+    "list-project-rate-limits",
+    "update-project-rate-limits",
+    "list-project-service-accounts",
+    "create-project-service-account",
+    "delete-project-service-account",
+    "retrieve-project-service-account",
+    "update-project-service-account",
+    "CreateanAPIkeyforaserviceaccount",
+    "Retrieveprojectservicetiersettings",
+    "Updateprojectservicetiersettings",
+    "list-project-spend-alerts",
+    "create-project-spend-alert",
+    "delete-project-spend-alert",
+    "retrieve-project-spend-alert",
+    "update-project-spend-alert",
+    "Deleteprojectspendlimit",
+    "Getprojectspendlimit",
+    "Updateprojectspendlimit",
+    "list-project-users",
+    "create-project-user",
+    "delete-project-user",
+    "retrieve-project-user",
+    "modify-project-user",
+    "list-roles",
+    "create-role",
+    "delete-role",
+    "retrieve-role",
+    "update-role",
+    "Retrieveorganizationservicetiersettings",
+    "Updateorganizationservicetiersettings",
+    "list-organization-spend-alerts",
+    "create-organization-spend-alert",
+    "delete-organization-spend-alert",
+    "retrieve-organization-spend-alert",
+    "update-organization-spend-alert",
+    "Deleteorganizationspendlimit",
+    "Getorganizationspendlimit",
+    "Updateorganizationspendlimit",
+    "list-users",
+    "delete-user",
+    "retrieve-user",
+    "modify-user",
+    "list-user-role-assignments",
+    "assign-user-role",
+    "unassign-user-role",
+    "retrieve-user-role",
+    "ListPlatformworkloadidentityproviders",
+    "CreatePlatformworkloadidentityprovider",
+    "DeletePlatformworkloadidentityprovider",
+    "RetrievePlatformworkloadidentityprovider",
+    "UpdatePlatformworkloadidentityprovider",
+    "ListPlatformworkloadidentityfederationrules",
+    "CreatePlatformworkloadidentityfederationrule",
+    "DeletePlatformworkloadidentityfederationrule",
+    "RetrievePlatformworkloadidentityfederationrule",
+    "UpdatePlatformworkloadidentityfederationrule",
+    "list-project-group-role-assignments",
+    "assign-project-group-role",
+    "unassign-project-group-role",
+    "retrieve-project-group-role",
+    "list-project-roles",
+    "create-project-role",
+    "delete-project-role",
+    "retrieve-project-role",
+    "update-project-role",
+    "list-project-user-role-assignments",
+    "assign-project-user-role",
+    "unassign-project-user-role",
+    "retrieve-project-user-role"
+   ]
+  },
+  "agents": {
+   "desc": "",
+   "ops": [
+    "listAgents",
+    "createAgent",
+    "listAgentAutomations",
+    "createAgentAutomation",
+    "deleteAgentAutomation",
+    "getAgentAutomation",
+    "updateAgentAutomation",
+    "listAgentAutomationInvocations",
+    "createAgentAutomationInvocation",
+    "getAgentAutomationInvocation",
+    "pauseAgentAutomation",
+    "resumeAgentAutomation",
+    "listAgentEnvironments",
+    "createAgentEnvironment",
+    "listAgentEnvironmentTemplates",
+    "createAgentEnvironmentTemplate",
+    "deleteAgentEnvironmentTemplate",
+    "retrieveAgentEnvironmentTemplate",
+    "updateAgentEnvironmentTemplate",
+    "retrieveAgentEnvironment",
+    "listAgentEnvironmentFiles",
+    "createAgentEnvironmentFile",
+    "listHistoryStores",
+    "createHistoryStore",
+    "deleteHistoryStore",
+    "retrieveHistoryStore",
+    "updateHistoryStore",
+    "listHistoryStoreSessions",
+    "listMemoryStores",
+    "createMemoryStore",
+    "retrieveMemoryStore",
+    "updateMemoryStore",
+    "listMemoryNotes",
+    "createMemoryNote",
+    "deleteMemoryNote",
+    "retrieveMemoryNote",
+    "updateMemoryNote",
+    "listAgentSessions",
+    "createAgentSession",
+    "deleteAgentSession",
+    "retrieveAgentSession",
+    "updateAgentSession",
+    "listAgentSessionArtifacts",
+    "deleteAgentSessionArtifact",
+    "retrieveAgentSessionArtifact",
+    "retrieveAgentSessionArtifactContent",
+    "listAgentSessionEvents",
+    "createAgentSessionEvents",
+    "listAgentSessionItems",
+    "listAgentSessionSubagents",
+    "retrieveAgentSessionSubagent",
+    "listAgentSessionSubagentItems",
+    "listAgentSessionSubagentTurns",
+    "retrieveAgentSessionSubagentTurn",
+    "listAgentSessionSubagentTurnItems",
+    "listAgentSessionTraces",
+    "listAgentSessionTurns",
+    "retrieveAgentSessionTurn",
+    "listAgentSessionTurnItems",
+    "deleteAgent",
+    "retrieveAgent",
+    "updateAgent"
+   ]
+  },
+  "assistants": {
+   "desc": "",
+   "ops": [
+    "listAssistants",
+    "createAssistant",
+    "deleteAssistant",
+    "getAssistant",
+    "modifyAssistant",
+    "createThread",
+    "createThreadAndRun",
+    "deleteThread",
+    "getThread",
+    "modifyThread",
+    "listMessages",
+    "createMessage",
+    "deleteMessage",
+    "getMessage",
+    "modifyMessage",
+    "listRuns",
+    "createRun",
+    "getRun",
+    "modifyRun",
+    "cancelRun",
+    "listRunSteps",
+    "getRunStep",
+    "submitToolOuputsToRun"
+   ]
+  },
+  "audio": {
+   "desc": "",
+   "ops": [
+    "createSpeech",
+    "createTranscription",
+    "createTranslation",
+    "listVoiceConsents",
+    "createVoiceConsent",
+    "deleteVoiceConsent",
+    "getVoiceConsent",
+    "updateVoiceConsent",
+    "createVoice",
+    "deleteVoice"
+   ]
+  },
+  "audit_logs": {
+   "desc": "",
+   "ops": [
+    "list-audit-logs"
+   ]
+  },
+  "batch": {
+   "desc": "",
+   "ops": [
+    "listBatches",
+    "createBatch",
+    "retrieveBatch",
+    "cancelBatch"
+   ]
+  },
+  "batches": {
+   "desc": "",
+   "ops": [
+    "listBatches",
+    "createBatch",
+    "retrieveBatch",
+    "cancelBatch"
+   ]
+  },
+  "chat": {
+   "desc": "",
+   "ops": [
+    "listChatCompletions",
+    "createChatCompletion",
+    "deleteChatCompletion",
+    "getChatCompletion",
+    "updateChatCompletion",
+    "getChatCompletionMessages"
+   ]
+  },
+  "chatkit": {
+   "desc": "",
+   "ops": [
+    "CreateChatSessionMethod",
+    "CancelChatSessionMethod",
+    "ListThreadsMethod",
+    "DeleteThreadMethod",
+    "GetThreadMethod",
+    "ListThreadItemsMethod"
+   ]
+  },
+  "completions": {
+   "desc": "",
+   "ops": [
+    "createCompletion"
+   ]
+  },
+  "containers": {
+   "desc": "",
+   "ops": [
+    "ListContainers",
+    "CreateContainer",
+    "DeleteContainer",
+    "RetrieveContainer",
+    "ListContainerFiles",
+    "CreateContainerFile",
+    "DeleteContainerFile",
+    "RetrieveContainerFile",
+    "RetrieveContainerFileContent"
+   ]
+  },
+  "content_provenance_checks": {
+   "desc": "",
+   "ops": [
+    "Createcontentprovenancecheck"
+   ]
+  },
+  "conversations": {
+   "desc": "",
+   "ops": [
+    "createConversation",
+    "deleteConversation",
+    "getConversation",
+    "updateConversation",
+    "listConversationItems",
+    "createConversationItems",
+    "deleteConversationItem",
+    "getConversationItem"
+   ]
+  },
+  "decisions": {
+   "desc": "",
+   "ops": [
+    "createDecision"
+   ]
+  },
+  "embeddings": {
+   "desc": "",
+   "ops": [
+    "createEmbedding"
+   ]
+  },
+  "evals": {
+   "desc": "",
+   "ops": [
+    "listEvals",
+    "createEval",
+    "deleteEval",
+    "getEval",
+    "updateEval",
+    "getEvalRuns",
+    "createEvalRun",
+    "deleteEvalRun",
+    "getEvalRun",
+    "cancelEvalRun",
+    "getEvalRunOutputItems",
+    "getEvalRunOutputItem"
+   ]
+  },
+  "files": {
+   "desc": "",
+   "ops": [
+    "listFiles",
+    "createFile",
+    "deleteFile",
+    "retrieveFile",
+    "downloadFile",
+    "createUpload",
+    "cancelUpload",
+    "completeUpload",
+    "addUploadPart"
+   ]
+  },
+  "fine_tuning": {
+   "desc": "",
+   "ops": [
+    "runGrader",
+    "validateGrader",
+    "listFineTuningCheckpointPermissions",
+    "createFineTuningCheckpointPermission",
+    "deleteFineTuningCheckpointPermission",
+    "listPaginatedFineTuningJobs",
+    "createFineTuningJob",
+    "retrieveFineTuningJob",
+    "cancelFineTuningJob",
+    "listFineTuningJobCheckpoints",
+    "listFineTuningEvents",
+    "pauseFineTuningJob",
+    "resumeFineTuningJob"
+   ]
+  },
+  "graders": {
+   "desc": "",
+   "ops": [
+    "runGrader",
+    "validateGrader"
+   ]
+  },
+  "images": {
+   "desc": "",
+   "ops": [
+    "createImageEdit",
+    "createImage",
+    "createImageVariation"
+   ]
+  },
+  "inference": {
+   "desc": "model calls: chat, responses, completions, embeddings, images, audio, moderations",
+   "ops": [
+    "createSpeech",
+    "createTranscription",
+    "createTranslation",
+    "listVoiceConsents",
+    "createVoiceConsent",
+    "deleteVoiceConsent",
+    "getVoiceConsent",
+    "updateVoiceConsent",
+    "createVoice",
+    "deleteVoice",
+    "listChatCompletions",
+    "createChatCompletion",
+    "deleteChatCompletion",
+    "getChatCompletion",
+    "updateChatCompletion",
+    "getChatCompletionMessages",
+    "createCompletion",
+    "createEmbedding",
+    "createImageEdit",
+    "createImage",
+    "createImageVariation",
+    "createModeration",
+    "createResponse",
+    "Compactconversation",
+    "Getinputtokencounts",
+    "deleteResponse",
+    "getResponse",
+    "cancelResponse",
+    "listInputItems"
+   ]
+  },
+  "live": {
+   "desc": "",
+   "ops": [
+    "create-live",
+    "accept-live-session",
+    "download-live-recording",
+    "fork-live-session",
+    "hangup-live-session",
+    "refer-live-session",
+    "reject-live-session"
+   ]
+  },
+  "live_sessions": {
+   "desc": "",
+   "ops": [
+    "accept-live-session",
+    "hangup-live-session",
+    "refer-live-session",
+    "reject-live-session"
+   ]
+  },
+  "models": {
+   "desc": "",
+   "ops": [
+    "listModels",
+    "deleteModel",
+    "retrieveModel"
+   ]
+  },
+  "moderations": {
+   "desc": "",
+   "ops": [
+    "createModeration"
+   ]
+  },
+  "projects": {
+   "desc": "",
+   "ops": [
+    "list-project-group-role-assignments",
+    "assign-project-group-role",
+    "unassign-project-group-role",
+    "retrieve-project-group-role",
+    "list-project-roles",
+    "create-project-role",
+    "delete-project-role",
+    "retrieve-project-role",
+    "update-project-role",
+    "list-project-user-role-assignments",
+    "assign-project-user-role",
+    "unassign-project-user-role",
+    "retrieve-project-user-role"
+   ]
+  },
+  "realtime": {
+   "desc": "",
+   "ops": [
+    "create-realtime-call",
+    "accept-realtime-call",
+    "hangup-realtime-call",
+    "refer-realtime-call",
+    "reject-realtime-call",
+    "create-realtime-client-secret",
+    "create-realtime-session",
+    "create-realtime-transcription-session",
+    "create-realtime-translation-client-secret"
+   ]
+  },
+  "realtime_calls": {
+   "desc": "",
+   "ops": [
+    "accept-realtime-call",
+    "hangup-realtime-call",
+    "refer-realtime-call",
+    "reject-realtime-call"
+   ]
+  },
+  "responses": {
+   "desc": "",
+   "ops": [
+    "createResponse",
+    "Compactconversation",
+    "Getinputtokencounts",
+    "deleteResponse",
+    "getResponse",
+    "cancelResponse",
+    "listInputItems"
+   ]
+  },
+  "safety": {
+   "desc": "",
+   "ops": [
+    "Getprojectsafetyalert",
+    "Getsafetycase"
+   ]
+  },
+  "safety_alerts": {
+   "desc": "",
+   "ops": [
+    "Getprojectsafetyalert"
+   ]
+  },
+  "safety_cases": {
+   "desc": "",
+   "ops": [
+    "Getsafetycase"
+   ]
+  },
+  "skills": {
+   "desc": "",
+   "ops": [
+    "ListSkills",
+    "CreateSkill",
+    "DeleteSkill",
+    "GetSkill",
+    "UpdateSkillDefaultVersion",
+    "GetSkillContent",
+    "ListSkillVersions",
+    "CreateSkillVersion",
+    "DeleteSkillVersion",
+    "GetSkillVersion",
+    "GetSkillVersionContent"
+   ]
+  },
+  "threads": {
+   "desc": "",
+   "ops": [
+    "createThread",
+    "createThreadAndRun",
+    "deleteThread",
+    "getThread",
+    "modifyThread",
+    "listMessages",
+    "createMessage",
+    "deleteMessage",
+    "getMessage",
+    "modifyMessage",
+    "listRuns",
+    "createRun",
+    "getRun",
+    "modifyRun",
+    "cancelRun",
+    "listRunSteps",
+    "getRunStep",
+    "submitToolOuputsToRun"
+   ]
+  },
+  "uploads": {
+   "desc": "",
+   "ops": [
+    "createUpload",
+    "cancelUpload",
+    "completeUpload",
+    "addUploadPart"
+   ]
+  },
+  "usage_audio_speeches": {
+   "desc": "",
+   "ops": [
+    "usage-audio-speeches"
+   ]
+  },
+  "usage_audio_transcriptions": {
+   "desc": "",
+   "ops": [
+    "usage-audio-transcriptions"
+   ]
+  },
+  "usage_code_interpreter_sessions": {
+   "desc": "",
+   "ops": [
+    "usage-code-interpreter-sessions"
+   ]
+  },
+  "usage_completions": {
+   "desc": "",
+   "ops": [
+    "usage-completions"
+   ]
+  },
+  "usage_costs": {
+   "desc": "",
+   "ops": [
+    "usage-costs"
+   ]
+  },
+  "usage_decisions": {
+   "desc": "",
+   "ops": [
+    "OrganizationDecisionsusage"
+   ]
+  },
+  "usage_embeddings": {
+   "desc": "",
+   "ops": [
+    "usage-embeddings"
+   ]
+  },
+  "usage_file_search_calls": {
+   "desc": "",
+   "ops": [
+    "usage-file-search-calls"
+   ]
+  },
+  "usage_images": {
+   "desc": "",
+   "ops": [
+    "usage-images"
+   ]
+  },
+  "usage_moderations": {
+   "desc": "",
+   "ops": [
+    "usage-moderations"
+   ]
+  },
+  "usage_vector_stores": {
+   "desc": "",
+   "ops": [
+    "usage-vector-stores"
+   ]
+  },
+  "usage_web_search_calls": {
+   "desc": "",
+   "ops": [
+    "usage-web-search-calls"
+   ]
+  },
+  "vaults": {
+   "desc": "",
+   "ops": [
+    "listVaults",
+    "createVault",
+    "deleteVault",
+    "retrieveVault",
+    "updateVault",
+    "listVaultCredentials",
+    "createVaultCredential",
+    "deleteVaultCredential",
+    "retrieveVaultCredential",
+    "rotateVaultCredential"
+   ]
+  },
+  "vector_stores": {
+   "desc": "",
+   "ops": [
+    "listVectorStores",
+    "createVectorStore",
+    "deleteVectorStore",
+    "getVectorStore",
+    "modifyVectorStore",
+    "createVectorStoreFileBatch",
+    "getVectorStoreFileBatch",
+    "cancelVectorStoreFileBatch",
+    "listFilesInVectorStoreBatch",
+    "listVectorStoreFiles",
+    "createVectorStoreFile",
+    "deleteVectorStoreFile",
+    "getVectorStoreFile",
+    "updateVectorStoreFileAttributes",
+    "retrieveVectorStoreFileContent",
+    "searchVectorStore"
+   ]
+  },
+  "videos": {
+   "desc": "",
+   "ops": [
+    "ListVideos",
+    "createVideo",
+    "CreateVideoCharacter",
+    "GetVideoCharacter",
+    "CreateVideoEdit",
+    "CreateVideoExtend",
+    "DeleteVideo",
+    "GetVideo",
+    "RetrieveVideoContent",
+    "CreateVideoRemix"
+   ]
+  },
+  "webhook_endpoints": {
+   "desc": "",
+   "ops": [
+    "ListWebhookEndpoints",
+    "CreateWebhookEndpoint",
+    "DeleteWebhookEndpoint",
+    "RetrieveWebhookEndpoint",
+    "UpdateWebhookEndpoint",
+    "RotateWebhookEndpointSigningSecret",
+    "TestWebhookEndpoint"
+   ]
+  },
+  "webhook_event_types": {
+   "desc": "",
+   "ops": [
+    "ListWebhookEventTypes"
+   ]
+  }
+ },
+ "hosts": [
+  "api.openai.com"
+ ],
+ "id": "openai",
+ "operations": [
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgents",
+   "path": "/v1/agents",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "createAgent",
+   "path": "/v1/agents",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentAutomations",
+   "path": "/v1/agents/automations",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "createAgentAutomation",
+   "path": "/v1/agents/automations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "DELETE",
+   "op": "deleteAgentAutomation",
+   "path": "/v1/agents/automations/{automation_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "getAgentAutomation",
+   "path": "/v1/agents/automations/{automation_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "updateAgentAutomation",
+   "path": "/v1/agents/automations/{automation_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentAutomationInvocations",
+   "path": "/v1/agents/automations/{automation_id}/invocations",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "createAgentAutomationInvocation",
+   "path": "/v1/agents/automations/{automation_id}/invocations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "getAgentAutomationInvocation",
+   "path": "/v1/agents/automations/{automation_id}/invocations/{invocation_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "pauseAgentAutomation",
+   "path": "/v1/agents/automations/{automation_id}/pause",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "resumeAgentAutomation",
+   "path": "/v1/agents/automations/{automation_id}/resume",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentEnvironments",
+   "path": "/v1/agents/environments",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "createAgentEnvironment",
+   "path": "/v1/agents/environments",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentEnvironmentTemplates",
+   "path": "/v1/agents/environments/templates",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "createAgentEnvironmentTemplate",
+   "path": "/v1/agents/environments/templates",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "DELETE",
+   "op": "deleteAgentEnvironmentTemplate",
+   "path": "/v1/agents/environments/templates/{environment_template_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveAgentEnvironmentTemplate",
+   "path": "/v1/agents/environments/templates/{environment_template_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "updateAgentEnvironmentTemplate",
+   "path": "/v1/agents/environments/templates/{environment_template_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveAgentEnvironment",
+   "path": "/v1/agents/environments/{environment_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentEnvironmentFiles",
+   "path": "/v1/agents/environments/{environment_id}/files",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "createAgentEnvironmentFile",
+   "path": "/v1/agents/environments/{environment_id}/files",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listHistoryStores",
+   "path": "/v1/agents/history_stores",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "createHistoryStore",
+   "path": "/v1/agents/history_stores",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "DELETE",
+   "op": "deleteHistoryStore",
+   "path": "/v1/agents/history_stores/{store_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveHistoryStore",
+   "path": "/v1/agents/history_stores/{store_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "updateHistoryStore",
+   "path": "/v1/agents/history_stores/{store_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listHistoryStoreSessions",
+   "path": "/v1/agents/history_stores/{store_id}/sessions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listMemoryStores",
+   "path": "/v1/agents/memory_stores",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "createMemoryStore",
+   "path": "/v1/agents/memory_stores",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveMemoryStore",
+   "path": "/v1/agents/memory_stores/{store_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "updateMemoryStore",
+   "path": "/v1/agents/memory_stores/{store_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listMemoryNotes",
+   "path": "/v1/agents/memory_stores/{store_id}/notes",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "createMemoryNote",
+   "path": "/v1/agents/memory_stores/{store_id}/notes",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "DELETE",
+   "op": "deleteMemoryNote",
+   "path": "/v1/agents/memory_stores/{store_id}/notes/{note_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveMemoryNote",
+   "path": "/v1/agents/memory_stores/{store_id}/notes/{note_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "updateMemoryNote",
+   "path": "/v1/agents/memory_stores/{store_id}/notes/{note_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentSessions",
+   "path": "/v1/agents/sessions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "createAgentSession",
+   "path": "/v1/agents/sessions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "DELETE",
+   "op": "deleteAgentSession",
+   "path": "/v1/agents/sessions/{session_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveAgentSession",
+   "path": "/v1/agents/sessions/{session_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "updateAgentSession",
+   "path": "/v1/agents/sessions/{session_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentSessionArtifacts",
+   "path": "/v1/agents/sessions/{session_id}/artifacts",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "DELETE",
+   "op": "deleteAgentSessionArtifact",
+   "path": "/v1/agents/sessions/{session_id}/artifacts/{artifact_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveAgentSessionArtifact",
+   "path": "/v1/agents/sessions/{session_id}/artifacts/{artifact_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveAgentSessionArtifactContent",
+   "path": "/v1/agents/sessions/{session_id}/artifacts/{artifact_id}/content",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentSessionEvents",
+   "path": "/v1/agents/sessions/{session_id}/events",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "createAgentSessionEvents",
+   "path": "/v1/agents/sessions/{session_id}/events",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentSessionItems",
+   "path": "/v1/agents/sessions/{session_id}/items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentSessionSubagents",
+   "path": "/v1/agents/sessions/{session_id}/subagents",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveAgentSessionSubagent",
+   "path": "/v1/agents/sessions/{session_id}/subagents/{subagent_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentSessionSubagentItems",
+   "path": "/v1/agents/sessions/{session_id}/subagents/{subagent_id}/items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentSessionSubagentTurns",
+   "path": "/v1/agents/sessions/{session_id}/subagents/{subagent_id}/turns",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveAgentSessionSubagentTurn",
+   "path": "/v1/agents/sessions/{session_id}/subagents/{subagent_id}/turns/{turn_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentSessionSubagentTurnItems",
+   "path": "/v1/agents/sessions/{session_id}/subagents/{subagent_id}/turns/{turn_id}/items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentSessionTraces",
+   "path": "/v1/agents/sessions/{session_id}/traces",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentSessionTurns",
+   "path": "/v1/agents/sessions/{session_id}/turns",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveAgentSessionTurn",
+   "path": "/v1/agents/sessions/{session_id}/turns/{turn_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "listAgentSessionTurnItems",
+   "path": "/v1/agents/sessions/{session_id}/turns/{turn_id}/items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "DELETE",
+   "op": "deleteAgent",
+   "path": "/v1/agents/{agent_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "GET",
+   "op": "retrieveAgent",
+   "path": "/v1/agents/{agent_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "agents"
+   ],
+   "method": "POST",
+   "op": "updateAgent",
+   "path": "/v1/agents/{agent_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "assistants"
+   ],
+   "method": "GET",
+   "op": "listAssistants",
+   "path": "/v1/assistants",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "assistants"
+   ],
+   "method": "POST",
+   "op": "createAssistant",
+   "path": "/v1/assistants",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "assistants"
+   ],
+   "method": "DELETE",
+   "op": "deleteAssistant",
+   "path": "/v1/assistants/{assistant_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "assistants"
+   ],
+   "method": "GET",
+   "op": "getAssistant",
+   "path": "/v1/assistants/{assistant_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "assistants"
+   ],
+   "method": "POST",
+   "op": "modifyAssistant",
+   "path": "/v1/assistants/{assistant_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "audio",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "createSpeech",
+   "path": "/v1/audio/speech",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "audio",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "createTranscription",
+   "path": "/v1/audio/transcriptions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "audio",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "createTranslation",
+   "path": "/v1/audio/translations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "audio",
+    "inference"
+   ],
+   "method": "GET",
+   "op": "listVoiceConsents",
+   "path": "/v1/audio/voice_consents",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "audio",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "createVoiceConsent",
+   "path": "/v1/audio/voice_consents",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "audio",
+    "inference"
+   ],
+   "method": "DELETE",
+   "op": "deleteVoiceConsent",
+   "path": "/v1/audio/voice_consents/{consent_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "audio",
+    "inference"
+   ],
+   "method": "GET",
+   "op": "getVoiceConsent",
+   "path": "/v1/audio/voice_consents/{consent_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "audio",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "updateVoiceConsent",
+   "path": "/v1/audio/voice_consents/{consent_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "audio",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "createVoice",
+   "path": "/v1/audio/voices",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "audio",
+    "inference"
+   ],
+   "method": "DELETE",
+   "op": "deleteVoice",
+   "path": "/v1/audio/voices/{voice_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "batch",
+    "batches"
+   ],
+   "method": "GET",
+   "op": "listBatches",
+   "path": "/v1/batches",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "batch",
+    "batches"
+   ],
+   "method": "POST",
+   "op": "createBatch",
+   "path": "/v1/batches",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "batch",
+    "batches"
+   ],
+   "method": "GET",
+   "op": "retrieveBatch",
+   "path": "/v1/batches/{batch_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "batch",
+    "batches"
+   ],
+   "method": "POST",
+   "op": "cancelBatch",
+   "path": "/v1/batches/{batch_id}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "chat",
+    "inference"
+   ],
+   "method": "GET",
+   "op": "listChatCompletions",
+   "path": "/v1/chat/completions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "chat",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "createChatCompletion",
+   "path": "/v1/chat/completions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "chat",
+    "inference"
+   ],
+   "method": "DELETE",
+   "op": "deleteChatCompletion",
+   "path": "/v1/chat/completions/{completion_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "chat",
+    "inference"
+   ],
+   "method": "GET",
+   "op": "getChatCompletion",
+   "path": "/v1/chat/completions/{completion_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "chat",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "updateChatCompletion",
+   "path": "/v1/chat/completions/{completion_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "chat",
+    "inference"
+   ],
+   "method": "GET",
+   "op": "getChatCompletionMessages",
+   "path": "/v1/chat/completions/{completion_id}/messages",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "chatkit"
+   ],
+   "method": "POST",
+   "op": "CreateChatSessionMethod",
+   "path": "/v1/chatkit/sessions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "chatkit"
+   ],
+   "method": "POST",
+   "op": "CancelChatSessionMethod",
+   "path": "/v1/chatkit/sessions/{session_id}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "chatkit"
+   ],
+   "method": "GET",
+   "op": "ListThreadsMethod",
+   "path": "/v1/chatkit/threads",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "chatkit"
+   ],
+   "method": "DELETE",
+   "op": "DeleteThreadMethod",
+   "path": "/v1/chatkit/threads/{thread_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "chatkit"
+   ],
+   "method": "GET",
+   "op": "GetThreadMethod",
+   "path": "/v1/chatkit/threads/{thread_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "chatkit"
+   ],
+   "method": "GET",
+   "op": "ListThreadItemsMethod",
+   "path": "/v1/chatkit/threads/{thread_id}/items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "completions",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "createCompletion",
+   "path": "/v1/completions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "containers"
+   ],
+   "method": "GET",
+   "op": "ListContainers",
+   "path": "/v1/containers",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "containers"
+   ],
+   "method": "POST",
+   "op": "CreateContainer",
+   "path": "/v1/containers",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "containers"
+   ],
+   "method": "DELETE",
+   "op": "DeleteContainer",
+   "path": "/v1/containers/{container_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "containers"
+   ],
+   "method": "GET",
+   "op": "RetrieveContainer",
+   "path": "/v1/containers/{container_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "containers"
+   ],
+   "method": "GET",
+   "op": "ListContainerFiles",
+   "path": "/v1/containers/{container_id}/files",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "containers"
+   ],
+   "method": "POST",
+   "op": "CreateContainerFile",
+   "path": "/v1/containers/{container_id}/files",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "containers"
+   ],
+   "method": "DELETE",
+   "op": "DeleteContainerFile",
+   "path": "/v1/containers/{container_id}/files/{file_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "containers"
+   ],
+   "method": "GET",
+   "op": "RetrieveContainerFile",
+   "path": "/v1/containers/{container_id}/files/{file_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "containers"
+   ],
+   "method": "GET",
+   "op": "RetrieveContainerFileContent",
+   "path": "/v1/containers/{container_id}/files/{file_id}/content",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "content_provenance_checks"
+   ],
+   "method": "POST",
+   "op": "Createcontentprovenancecheck",
+   "path": "/v1/content_provenance_checks",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "conversations"
+   ],
+   "method": "POST",
+   "op": "createConversation",
+   "path": "/v1/conversations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "conversations"
+   ],
+   "method": "DELETE",
+   "op": "deleteConversation",
+   "path": "/v1/conversations/{conversation_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "conversations"
+   ],
+   "method": "GET",
+   "op": "getConversation",
+   "path": "/v1/conversations/{conversation_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "conversations"
+   ],
+   "method": "POST",
+   "op": "updateConversation",
+   "path": "/v1/conversations/{conversation_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "conversations"
+   ],
+   "method": "GET",
+   "op": "listConversationItems",
+   "path": "/v1/conversations/{conversation_id}/items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "conversations"
+   ],
+   "method": "POST",
+   "op": "createConversationItems",
+   "path": "/v1/conversations/{conversation_id}/items",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "conversations"
+   ],
+   "method": "DELETE",
+   "op": "deleteConversationItem",
+   "path": "/v1/conversations/{conversation_id}/items/{item_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "conversations"
+   ],
+   "method": "GET",
+   "op": "getConversationItem",
+   "path": "/v1/conversations/{conversation_id}/items/{item_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "decisions"
+   ],
+   "method": "POST",
+   "op": "createDecision",
+   "path": "/v1/decisions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "embeddings",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "createEmbedding",
+   "path": "/v1/embeddings",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "GET",
+   "op": "listEvals",
+   "path": "/v1/evals",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "POST",
+   "op": "createEval",
+   "path": "/v1/evals",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "DELETE",
+   "op": "deleteEval",
+   "path": "/v1/evals/{eval_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "GET",
+   "op": "getEval",
+   "path": "/v1/evals/{eval_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "POST",
+   "op": "updateEval",
+   "path": "/v1/evals/{eval_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "GET",
+   "op": "getEvalRuns",
+   "path": "/v1/evals/{eval_id}/runs",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "POST",
+   "op": "createEvalRun",
+   "path": "/v1/evals/{eval_id}/runs",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "DELETE",
+   "op": "deleteEvalRun",
+   "path": "/v1/evals/{eval_id}/runs/{run_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "GET",
+   "op": "getEvalRun",
+   "path": "/v1/evals/{eval_id}/runs/{run_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "POST",
+   "op": "cancelEvalRun",
+   "path": "/v1/evals/{eval_id}/runs/{run_id}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "GET",
+   "op": "getEvalRunOutputItems",
+   "path": "/v1/evals/{eval_id}/runs/{run_id}/output_items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "evals"
+   ],
+   "method": "GET",
+   "op": "getEvalRunOutputItem",
+   "path": "/v1/evals/{eval_id}/runs/{run_id}/output_items/{output_item_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "files"
+   ],
+   "method": "GET",
+   "op": "listFiles",
+   "path": "/v1/files",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "files"
+   ],
+   "method": "POST",
+   "op": "createFile",
+   "path": "/v1/files",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "files"
+   ],
+   "method": "DELETE",
+   "op": "deleteFile",
+   "path": "/v1/files/{file_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "files"
+   ],
+   "method": "GET",
+   "op": "retrieveFile",
+   "path": "/v1/files/{file_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "files"
+   ],
+   "method": "GET",
+   "op": "downloadFile",
+   "path": "/v1/files/{file_id}/content",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning",
+    "graders"
+   ],
+   "method": "POST",
+   "op": "runGrader",
+   "path": "/v1/fine_tuning/alpha/graders/run",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning",
+    "graders"
+   ],
+   "method": "POST",
+   "op": "validateGrader",
+   "path": "/v1/fine_tuning/alpha/graders/validate",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning"
+   ],
+   "method": "GET",
+   "op": "listFineTuningCheckpointPermissions",
+   "path": "/v1/fine_tuning/checkpoints/{fine_tuned_model_checkpoint}/permissions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning"
+   ],
+   "method": "POST",
+   "op": "createFineTuningCheckpointPermission",
+   "path": "/v1/fine_tuning/checkpoints/{fine_tuned_model_checkpoint}/permissions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning"
+   ],
+   "method": "DELETE",
+   "op": "deleteFineTuningCheckpointPermission",
+   "path": "/v1/fine_tuning/checkpoints/{fine_tuned_model_checkpoint}/permissions/{permission_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning"
+   ],
+   "method": "GET",
+   "op": "listPaginatedFineTuningJobs",
+   "path": "/v1/fine_tuning/jobs",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning"
+   ],
+   "method": "POST",
+   "op": "createFineTuningJob",
+   "path": "/v1/fine_tuning/jobs",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning"
+   ],
+   "method": "GET",
+   "op": "retrieveFineTuningJob",
+   "path": "/v1/fine_tuning/jobs/{fine_tuning_job_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning"
+   ],
+   "method": "POST",
+   "op": "cancelFineTuningJob",
+   "path": "/v1/fine_tuning/jobs/{fine_tuning_job_id}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning"
+   ],
+   "method": "GET",
+   "op": "listFineTuningJobCheckpoints",
+   "path": "/v1/fine_tuning/jobs/{fine_tuning_job_id}/checkpoints",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning"
+   ],
+   "method": "GET",
+   "op": "listFineTuningEvents",
+   "path": "/v1/fine_tuning/jobs/{fine_tuning_job_id}/events",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning"
+   ],
+   "method": "POST",
+   "op": "pauseFineTuningJob",
+   "path": "/v1/fine_tuning/jobs/{fine_tuning_job_id}/pause",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "fine_tuning"
+   ],
+   "method": "POST",
+   "op": "resumeFineTuningJob",
+   "path": "/v1/fine_tuning/jobs/{fine_tuning_job_id}/resume",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "images",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "createImageEdit",
+   "path": "/v1/images/edits",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "images",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "createImage",
+   "path": "/v1/images/generations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "images",
+    "inference"
+   ],
+   "method": "POST",
+   "op": "createImageVariation",
+   "path": "/v1/images/variations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "live"
+   ],
+   "method": "POST",
+   "op": "create-live",
+   "path": "/v1/live/sessions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "live",
+    "live_sessions"
+   ],
+   "method": "POST",
+   "op": "accept-live-session",
+   "path": "/v1/live/sessions/{session_id}/accept",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "live"
+   ],
+   "method": "GET",
+   "op": "download-live-recording",
+   "path": "/v1/live/sessions/{session_id}/content",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "live"
+   ],
+   "method": "POST",
+   "op": "fork-live-session",
+   "path": "/v1/live/sessions/{session_id}/fork",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "live",
+    "live_sessions"
+   ],
+   "method": "POST",
+   "op": "hangup-live-session",
+   "path": "/v1/live/sessions/{session_id}/hangup",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "live",
+    "live_sessions"
+   ],
+   "method": "POST",
+   "op": "refer-live-session",
+   "path": "/v1/live/sessions/{session_id}/refer",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "live",
+    "live_sessions"
+   ],
+   "method": "POST",
+   "op": "reject-live-session",
+   "path": "/v1/live/sessions/{session_id}/reject",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "models"
+   ],
+   "method": "GET",
+   "op": "listModels",
+   "path": "/v1/models",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "models"
+   ],
+   "method": "DELETE",
+   "op": "deleteModel",
+   "path": "/v1/models/{model}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "models"
+   ],
+   "method": "GET",
+   "op": "retrieveModel",
+   "path": "/v1/models/{model}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "inference",
+    "moderations"
+   ],
+   "method": "POST",
+   "op": "createModeration",
+   "path": "/v1/moderations",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "GetOrganizationProfile",
+   "path": "/v1/organization",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "UpdateOrganizationProfile",
+   "path": "/v1/organization",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "admin-api-keys-list",
+   "path": "/v1/organization/admin_api_keys",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "admin-api-keys-create",
+   "path": "/v1/organization/admin_api_keys",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "admin-api-keys-delete",
+   "path": "/v1/organization/admin_api_keys/{key_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "admin-api-keys-get",
+   "path": "/v1/organization/admin_api_keys/{key_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "RetrieveorganizationAPIkeysettings",
+   "path": "/v1/organization/api_key_settings",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "UpdateorganizationAPIkeysettings",
+   "path": "/v1/organization/api_key_settings",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "audit_logs"
+   ],
+   "method": "GET",
+   "op": "list-audit-logs",
+   "path": "/v1/organization/audit_logs",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "listOrganizationCertificates",
+   "path": "/v1/organization/certificates",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "uploadCertificate",
+   "path": "/v1/organization/certificates",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "activateOrganizationCertificates",
+   "path": "/v1/organization/certificates/activate",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "deactivateOrganizationCertificates",
+   "path": "/v1/organization/certificates/deactivate",
+   "tags": [
+    "admin",
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "deleteCertificate",
+   "path": "/v1/organization/certificates/{certificate_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "getCertificate",
+   "path": "/v1/organization/certificates/{certificate_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "modifyCertificate",
+   "path": "/v1/organization/certificates/{certificate_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_costs"
+   ],
+   "method": "GET",
+   "op": "usage-costs",
+   "path": "/v1/organization/costs",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-organization-data-retention",
+   "path": "/v1/organization/data_retention",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "update-organization-data-retention",
+   "path": "/v1/organization/data_retention",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin"
+   ],
+   "method": "GET",
+   "op": "Listtheexternalkeyconfigsregisteredontheuser'sorganization",
+   "path": "/v1/organization/external_keys",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin"
+   ],
+   "method": "POST",
+   "op": "Addanexternalkeyconfigforanorganization",
+   "path": "/v1/organization/external_keys",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin"
+   ],
+   "method": "DELETE",
+   "op": "Deleteanexternalkeyconfigfortheuser'sorganization",
+   "path": "/v1/organization/external_keys/{external_key_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin"
+   ],
+   "method": "GET",
+   "op": "Retrieveanexternalkeyregistration",
+   "path": "/v1/organization/external_keys/{external_key_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin"
+   ],
+   "method": "POST",
+   "op": "Validateanexternalkeyconfigfortheuser'sorganization",
+   "path": "/v1/organization/external_keys/{external_key_id}/validate",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Listexternalstorageconfigurations",
+   "path": "/v1/organization/external_storage",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "Createanexternalstorageconfiguration",
+   "path": "/v1/organization/external_storage",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "Deleteanexternalstorageconfiguration",
+   "path": "/v1/organization/external_storage/{external_storage_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Getanexternalstorageconfiguration",
+   "path": "/v1/organization/external_storage/{external_storage_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "Validateanexternalstorageconfiguration",
+   "path": "/v1/organization/external_storage/{external_storage_id}/validate",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-groups",
+   "path": "/v1/organization/groups",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "create-group",
+   "path": "/v1/organization/groups",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "delete-group",
+   "path": "/v1/organization/groups/{group_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-group",
+   "path": "/v1/organization/groups/{group_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "update-group",
+   "path": "/v1/organization/groups/{group_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-group-role-assignments",
+   "path": "/v1/organization/groups/{group_id}/roles",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "assign-group-role",
+   "path": "/v1/organization/groups/{group_id}/roles",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "unassign-group-role",
+   "path": "/v1/organization/groups/{group_id}/roles/{role_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-group-role",
+   "path": "/v1/organization/groups/{group_id}/roles/{role_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-group-users",
+   "path": "/v1/organization/groups/{group_id}/users",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "add-group-user",
+   "path": "/v1/organization/groups/{group_id}/users",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "remove-group-user",
+   "path": "/v1/organization/groups/{group_id}/users/{user_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-group-user",
+   "path": "/v1/organization/groups/{group_id}/users/{user_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Listhealthalertrules",
+   "path": "/v1/organization/health/alert_rules",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "Createahealthalertrule",
+   "path": "/v1/organization/health/alert_rules",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "Deleteahealthalertrule",
+   "path": "/v1/organization/health/alert_rules/{alert_rule_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Retrieveahealthalertrule",
+   "path": "/v1/organization/health/alert_rules/{alert_rule_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "Updateahealthalertrule",
+   "path": "/v1/organization/health/alert_rules/{alert_rule_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Retrieveahealthalert",
+   "path": "/v1/organization/health/alerts/{alert_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-invites",
+   "path": "/v1/organization/invites",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "inviteUser",
+   "path": "/v1/organization/invites",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "delete-invite",
+   "path": "/v1/organization/invites/{invite_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-invite",
+   "path": "/v1/organization/invites/{invite_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-projects",
+   "path": "/v1/organization/projects",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "create-project",
+   "path": "/v1/organization/projects",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-project",
+   "path": "/v1/organization/projects/{project_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "modify-project",
+   "path": "/v1/organization/projects/{project_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-project-api-keys",
+   "path": "/v1/organization/projects/{project_id}/api_keys",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "delete-project-api-key",
+   "path": "/v1/organization/projects/{project_id}/api_keys/{api_key_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-project-api-key",
+   "path": "/v1/organization/projects/{project_id}/api_keys/{api_key_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "update-project-api-key",
+   "path": "/v1/organization/projects/{project_id}/api_keys/{api_key_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "archive-project",
+   "path": "/v1/organization/projects/{project_id}/archive",
+   "tags": [
+    "admin",
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "listProjectCertificates",
+   "path": "/v1/organization/projects/{project_id}/certificates",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "activateProjectCertificates",
+   "path": "/v1/organization/projects/{project_id}/certificates/activate",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "deactivateProjectCertificates",
+   "path": "/v1/organization/projects/{project_id}/certificates/deactivate",
+   "tags": [
+    "admin",
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-project-data-retention",
+   "path": "/v1/organization/projects/{project_id}/data_retention",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "update-project-data-retention",
+   "path": "/v1/organization/projects/{project_id}/data_retention",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-project-groups",
+   "path": "/v1/organization/projects/{project_id}/groups",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "add-project-group",
+   "path": "/v1/organization/projects/{project_id}/groups",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "remove-project-group",
+   "path": "/v1/organization/projects/{project_id}/groups/{group_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-project-group",
+   "path": "/v1/organization/projects/{project_id}/groups/{group_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Listprojecthealthalertrules",
+   "path": "/v1/organization/projects/{project_id}/health/alert_rules",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "Createaprojecthealthalertrule",
+   "path": "/v1/organization/projects/{project_id}/health/alert_rules",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "Deleteaprojecthealthalertrule",
+   "path": "/v1/organization/projects/{project_id}/health/alert_rules/{alert_rule_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Retrieveaprojecthealthalertrule",
+   "path": "/v1/organization/projects/{project_id}/health/alert_rules/{alert_rule_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "Updateaprojecthealthalertrule",
+   "path": "/v1/organization/projects/{project_id}/health/alert_rules/{alert_rule_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Retrieveaprojecthealthalert",
+   "path": "/v1/organization/projects/{project_id}/health/alerts/{alert_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-project-hosted-tool-permissions",
+   "path": "/v1/organization/projects/{project_id}/hosted_tool_permissions",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "update-project-hosted-tool-permissions",
+   "path": "/v1/organization/projects/{project_id}/hosted_tool_permissions",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "delete-project-model-permissions",
+   "path": "/v1/organization/projects/{project_id}/model_permissions",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-project-model-permissions",
+   "path": "/v1/organization/projects/{project_id}/model_permissions",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "update-project-model-permissions",
+   "path": "/v1/organization/projects/{project_id}/model_permissions",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-project-rate-limits",
+   "path": "/v1/organization/projects/{project_id}/rate_limits",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "update-project-rate-limits",
+   "path": "/v1/organization/projects/{project_id}/rate_limits/{rate_limit_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-project-service-accounts",
+   "path": "/v1/organization/projects/{project_id}/service_accounts",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "create-project-service-account",
+   "path": "/v1/organization/projects/{project_id}/service_accounts",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "delete-project-service-account",
+   "path": "/v1/organization/projects/{project_id}/service_accounts/{service_account_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-project-service-account",
+   "path": "/v1/organization/projects/{project_id}/service_accounts/{service_account_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "update-project-service-account",
+   "path": "/v1/organization/projects/{project_id}/service_accounts/{service_account_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "CreateanAPIkeyforaserviceaccount",
+   "path": "/v1/organization/projects/{project_id}/service_accounts/{service_account_id}/api_keys",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Retrieveprojectservicetiersettings",
+   "path": "/v1/organization/projects/{project_id}/service_tier_settings",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "Updateprojectservicetiersettings",
+   "path": "/v1/organization/projects/{project_id}/service_tier_settings",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-project-spend-alerts",
+   "path": "/v1/organization/projects/{project_id}/spend_alerts",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "create-project-spend-alert",
+   "path": "/v1/organization/projects/{project_id}/spend_alerts",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "delete-project-spend-alert",
+   "path": "/v1/organization/projects/{project_id}/spend_alerts/{alert_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-project-spend-alert",
+   "path": "/v1/organization/projects/{project_id}/spend_alerts/{alert_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "update-project-spend-alert",
+   "path": "/v1/organization/projects/{project_id}/spend_alerts/{alert_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "Deleteprojectspendlimit",
+   "path": "/v1/organization/projects/{project_id}/spend_limit",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Getprojectspendlimit",
+   "path": "/v1/organization/projects/{project_id}/spend_limit",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "Updateprojectspendlimit",
+   "path": "/v1/organization/projects/{project_id}/spend_limit",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-project-users",
+   "path": "/v1/organization/projects/{project_id}/users",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "create-project-user",
+   "path": "/v1/organization/projects/{project_id}/users",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "delete-project-user",
+   "path": "/v1/organization/projects/{project_id}/users/{user_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-project-user",
+   "path": "/v1/organization/projects/{project_id}/users/{user_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "modify-project-user",
+   "path": "/v1/organization/projects/{project_id}/users/{user_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-roles",
+   "path": "/v1/organization/roles",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "create-role",
+   "path": "/v1/organization/roles",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "delete-role",
+   "path": "/v1/organization/roles/{role_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-role",
+   "path": "/v1/organization/roles/{role_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "update-role",
+   "path": "/v1/organization/roles/{role_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Retrieveorganizationservicetiersettings",
+   "path": "/v1/organization/service_tier_settings",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "Updateorganizationservicetiersettings",
+   "path": "/v1/organization/service_tier_settings",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-organization-spend-alerts",
+   "path": "/v1/organization/spend_alerts",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "create-organization-spend-alert",
+   "path": "/v1/organization/spend_alerts",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "delete-organization-spend-alert",
+   "path": "/v1/organization/spend_alerts/{alert_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-organization-spend-alert",
+   "path": "/v1/organization/spend_alerts/{alert_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "update-organization-spend-alert",
+   "path": "/v1/organization/spend_alerts/{alert_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "Deleteorganizationspendlimit",
+   "path": "/v1/organization/spend_limit",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "Getorganizationspendlimit",
+   "path": "/v1/organization/spend_limit",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "Updateorganizationspendlimit",
+   "path": "/v1/organization/spend_limit",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_audio_speeches"
+   ],
+   "method": "GET",
+   "op": "usage-audio-speeches",
+   "path": "/v1/organization/usage/audio_speeches",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_audio_transcriptions"
+   ],
+   "method": "GET",
+   "op": "usage-audio-transcriptions",
+   "path": "/v1/organization/usage/audio_transcriptions",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_code_interpreter_sessions"
+   ],
+   "method": "GET",
+   "op": "usage-code-interpreter-sessions",
+   "path": "/v1/organization/usage/code_interpreter_sessions",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_completions"
+   ],
+   "method": "GET",
+   "op": "usage-completions",
+   "path": "/v1/organization/usage/completions",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_decisions"
+   ],
+   "method": "GET",
+   "op": "OrganizationDecisionsusage",
+   "path": "/v1/organization/usage/decisions",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_embeddings"
+   ],
+   "method": "GET",
+   "op": "usage-embeddings",
+   "path": "/v1/organization/usage/embeddings",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_file_search_calls"
+   ],
+   "method": "GET",
+   "op": "usage-file-search-calls",
+   "path": "/v1/organization/usage/file_search_calls",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_images"
+   ],
+   "method": "GET",
+   "op": "usage-images",
+   "path": "/v1/organization/usage/images",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_moderations"
+   ],
+   "method": "GET",
+   "op": "usage-moderations",
+   "path": "/v1/organization/usage/moderations",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_vector_stores"
+   ],
+   "method": "GET",
+   "op": "usage-vector-stores",
+   "path": "/v1/organization/usage/vector_stores",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "usage_web_search_calls"
+   ],
+   "method": "GET",
+   "op": "usage-web-search-calls",
+   "path": "/v1/organization/usage/web_search_calls",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-users",
+   "path": "/v1/organization/users",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "delete-user",
+   "path": "/v1/organization/users/{user_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-user",
+   "path": "/v1/organization/users/{user_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "modify-user",
+   "path": "/v1/organization/users/{user_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "list-user-role-assignments",
+   "path": "/v1/organization/users/{user_id}/roles",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "assign-user-role",
+   "path": "/v1/organization/users/{user_id}/roles",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "unassign-user-role",
+   "path": "/v1/organization/users/{user_id}/roles/{role_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "retrieve-user-role",
+   "path": "/v1/organization/users/{user_id}/roles/{role_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "ListPlatformworkloadidentityproviders",
+   "path": "/v1/organization/workload_identity_providers",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "CreatePlatformworkloadidentityprovider",
+   "path": "/v1/organization/workload_identity_providers",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "DeletePlatformworkloadidentityprovider",
+   "path": "/v1/organization/workload_identity_providers/{workload_identity_provider_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "RetrievePlatformworkloadidentityprovider",
+   "path": "/v1/organization/workload_identity_providers/{workload_identity_provider_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "UpdatePlatformworkloadidentityprovider",
+   "path": "/v1/organization/workload_identity_providers/{workload_identity_provider_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "ListPlatformworkloadidentityfederationrules",
+   "path": "/v1/organization/workload_identity_providers/{workload_identity_provider_id}/federation_rules",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "CreatePlatformworkloadidentityfederationrule",
+   "path": "/v1/organization/workload_identity_providers/{workload_identity_provider_id}/federation_rules",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "DELETE",
+   "op": "DeletePlatformworkloadidentityfederationrule",
+   "path": "/v1/organization/workload_identity_providers/{workload_identity_provider_id}/federation_rules/{workload_identity_federation_rule_id}",
+   "tags": [
+    "admin",
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "GET",
+   "op": "RetrievePlatformworkloadidentityfederationrule",
+   "path": "/v1/organization/workload_identity_providers/{workload_identity_provider_id}/federation_rules/{workload_identity_federation_rule_id}",
+   "tags": [
+    "admin",
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "admin",
+    "administration"
+   ],
+   "method": "POST",
+   "op": "UpdatePlatformworkloadidentityfederationrule",
+   "path": "/v1/organization/workload_identity_providers/{workload_identity_provider_id}/federation_rules/{workload_identity_federation_rule_id}",
+   "tags": [
+    "admin",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "GET",
+   "op": "list-project-group-role-assignments",
+   "path": "/v1/projects/{project_id}/groups/{group_id}/roles",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "POST",
+   "op": "assign-project-group-role",
+   "path": "/v1/projects/{project_id}/groups/{group_id}/roles",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "DELETE",
+   "op": "unassign-project-group-role",
+   "path": "/v1/projects/{project_id}/groups/{group_id}/roles/{role_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "GET",
+   "op": "retrieve-project-group-role",
+   "path": "/v1/projects/{project_id}/groups/{group_id}/roles/{role_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "GET",
+   "op": "list-project-roles",
+   "path": "/v1/projects/{project_id}/roles",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "POST",
+   "op": "create-project-role",
+   "path": "/v1/projects/{project_id}/roles",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "DELETE",
+   "op": "delete-project-role",
+   "path": "/v1/projects/{project_id}/roles/{role_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "GET",
+   "op": "retrieve-project-role",
+   "path": "/v1/projects/{project_id}/roles/{role_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "POST",
+   "op": "update-project-role",
+   "path": "/v1/projects/{project_id}/roles/{role_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "GET",
+   "op": "list-project-user-role-assignments",
+   "path": "/v1/projects/{project_id}/users/{user_id}/roles",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "POST",
+   "op": "assign-project-user-role",
+   "path": "/v1/projects/{project_id}/users/{user_id}/roles",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "DELETE",
+   "op": "unassign-project-user-role",
+   "path": "/v1/projects/{project_id}/users/{user_id}/roles/{role_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "administration",
+    "projects"
+   ],
+   "method": "GET",
+   "op": "retrieve-project-user-role",
+   "path": "/v1/projects/{project_id}/users/{user_id}/roles/{role_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "realtime"
+   ],
+   "method": "POST",
+   "op": "create-realtime-call",
+   "path": "/v1/realtime/calls",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "realtime",
+    "realtime_calls"
+   ],
+   "method": "POST",
+   "op": "accept-realtime-call",
+   "path": "/v1/realtime/calls/{call_id}/accept",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "realtime",
+    "realtime_calls"
+   ],
+   "method": "POST",
+   "op": "hangup-realtime-call",
+   "path": "/v1/realtime/calls/{call_id}/hangup",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "realtime",
+    "realtime_calls"
+   ],
+   "method": "POST",
+   "op": "refer-realtime-call",
+   "path": "/v1/realtime/calls/{call_id}/refer",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "realtime",
+    "realtime_calls"
+   ],
+   "method": "POST",
+   "op": "reject-realtime-call",
+   "path": "/v1/realtime/calls/{call_id}/reject",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "realtime"
+   ],
+   "method": "POST",
+   "op": "create-realtime-client-secret",
+   "path": "/v1/realtime/client_secrets",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "realtime"
+   ],
+   "method": "POST",
+   "op": "create-realtime-session",
+   "path": "/v1/realtime/sessions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "realtime"
+   ],
+   "method": "POST",
+   "op": "create-realtime-transcription-session",
+   "path": "/v1/realtime/transcription_sessions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "realtime"
+   ],
+   "method": "POST",
+   "op": "create-realtime-translation-client-secret",
+   "path": "/v1/realtime/translations/client_secrets",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "inference",
+    "responses"
+   ],
+   "method": "POST",
+   "op": "createResponse",
+   "path": "/v1/responses",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "inference",
+    "responses"
+   ],
+   "method": "POST",
+   "op": "Compactconversation",
+   "path": "/v1/responses/compact",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "inference",
+    "responses"
+   ],
+   "method": "POST",
+   "op": "Getinputtokencounts",
+   "path": "/v1/responses/input_tokens",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "inference",
+    "responses"
+   ],
+   "method": "DELETE",
+   "op": "deleteResponse",
+   "path": "/v1/responses/{response_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "inference",
+    "responses"
+   ],
+   "method": "GET",
+   "op": "getResponse",
+   "path": "/v1/responses/{response_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "inference",
+    "responses"
+   ],
+   "method": "POST",
+   "op": "cancelResponse",
+   "path": "/v1/responses/{response_id}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "inference",
+    "responses"
+   ],
+   "method": "GET",
+   "op": "listInputItems",
+   "path": "/v1/responses/{response_id}/input_items",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "safety",
+    "safety_alerts"
+   ],
+   "method": "GET",
+   "op": "Getprojectsafetyalert",
+   "path": "/v1/safety/alerts/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "safety",
+    "safety_cases"
+   ],
+   "method": "GET",
+   "op": "Getsafetycase",
+   "path": "/v1/safety/cases/{id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "skills"
+   ],
+   "method": "GET",
+   "op": "ListSkills",
+   "path": "/v1/skills",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "skills"
+   ],
+   "method": "POST",
+   "op": "CreateSkill",
+   "path": "/v1/skills",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "skills"
+   ],
+   "method": "DELETE",
+   "op": "DeleteSkill",
+   "path": "/v1/skills/{skill_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "skills"
+   ],
+   "method": "GET",
+   "op": "GetSkill",
+   "path": "/v1/skills/{skill_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "skills"
+   ],
+   "method": "POST",
+   "op": "UpdateSkillDefaultVersion",
+   "path": "/v1/skills/{skill_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "skills"
+   ],
+   "method": "GET",
+   "op": "GetSkillContent",
+   "path": "/v1/skills/{skill_id}/content",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "skills"
+   ],
+   "method": "GET",
+   "op": "ListSkillVersions",
+   "path": "/v1/skills/{skill_id}/versions",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "skills"
+   ],
+   "method": "POST",
+   "op": "CreateSkillVersion",
+   "path": "/v1/skills/{skill_id}/versions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "skills"
+   ],
+   "method": "DELETE",
+   "op": "DeleteSkillVersion",
+   "path": "/v1/skills/{skill_id}/versions/{version}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "skills"
+   ],
+   "method": "GET",
+   "op": "GetSkillVersion",
+   "path": "/v1/skills/{skill_id}/versions/{version}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "skills"
+   ],
+   "method": "GET",
+   "op": "GetSkillVersionContent",
+   "path": "/v1/skills/{skill_id}/versions/{version}/content",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "POST",
+   "op": "createThread",
+   "path": "/v1/threads",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "POST",
+   "op": "createThreadAndRun",
+   "path": "/v1/threads/runs",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "DELETE",
+   "op": "deleteThread",
+   "path": "/v1/threads/{thread_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "GET",
+   "op": "getThread",
+   "path": "/v1/threads/{thread_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "POST",
+   "op": "modifyThread",
+   "path": "/v1/threads/{thread_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "GET",
+   "op": "listMessages",
+   "path": "/v1/threads/{thread_id}/messages",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "POST",
+   "op": "createMessage",
+   "path": "/v1/threads/{thread_id}/messages",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "DELETE",
+   "op": "deleteMessage",
+   "path": "/v1/threads/{thread_id}/messages/{message_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "GET",
+   "op": "getMessage",
+   "path": "/v1/threads/{thread_id}/messages/{message_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "POST",
+   "op": "modifyMessage",
+   "path": "/v1/threads/{thread_id}/messages/{message_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "GET",
+   "op": "listRuns",
+   "path": "/v1/threads/{thread_id}/runs",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "POST",
+   "op": "createRun",
+   "path": "/v1/threads/{thread_id}/runs",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "GET",
+   "op": "getRun",
+   "path": "/v1/threads/{thread_id}/runs/{run_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "POST",
+   "op": "modifyRun",
+   "path": "/v1/threads/{thread_id}/runs/{run_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "POST",
+   "op": "cancelRun",
+   "path": "/v1/threads/{thread_id}/runs/{run_id}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "GET",
+   "op": "listRunSteps",
+   "path": "/v1/threads/{thread_id}/runs/{run_id}/steps",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "GET",
+   "op": "getRunStep",
+   "path": "/v1/threads/{thread_id}/runs/{run_id}/steps/{step_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "assistants",
+    "threads"
+   ],
+   "method": "POST",
+   "op": "submitToolOuputsToRun",
+   "path": "/v1/threads/{thread_id}/runs/{run_id}/submit_tool_outputs",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "files",
+    "uploads"
+   ],
+   "method": "POST",
+   "op": "createUpload",
+   "path": "/v1/uploads",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "files",
+    "uploads"
+   ],
+   "method": "POST",
+   "op": "cancelUpload",
+   "path": "/v1/uploads/{upload_id}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "files",
+    "uploads"
+   ],
+   "method": "POST",
+   "op": "completeUpload",
+   "path": "/v1/uploads/{upload_id}/complete",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "files",
+    "uploads"
+   ],
+   "method": "POST",
+   "op": "addUploadPart",
+   "path": "/v1/uploads/{upload_id}/parts",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "vaults"
+   ],
+   "method": "GET",
+   "op": "listVaults",
+   "path": "/v1/vaults",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "vaults"
+   ],
+   "method": "POST",
+   "op": "createVault",
+   "path": "/v1/vaults",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "vaults"
+   ],
+   "method": "DELETE",
+   "op": "deleteVault",
+   "path": "/v1/vaults/{vault_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "vaults"
+   ],
+   "method": "GET",
+   "op": "retrieveVault",
+   "path": "/v1/vaults/{vault_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "vaults"
+   ],
+   "method": "POST",
+   "op": "updateVault",
+   "path": "/v1/vaults/{vault_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "vaults"
+   ],
+   "method": "GET",
+   "op": "listVaultCredentials",
+   "path": "/v1/vaults/{vault_id}/credentials",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "vaults"
+   ],
+   "method": "POST",
+   "op": "createVaultCredential",
+   "path": "/v1/vaults/{vault_id}/credentials",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "vaults"
+   ],
+   "method": "DELETE",
+   "op": "deleteVaultCredential",
+   "path": "/v1/vaults/{vault_id}/credentials/{credential_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "vaults"
+   ],
+   "method": "GET",
+   "op": "retrieveVaultCredential",
+   "path": "/v1/vaults/{vault_id}/credentials/{credential_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "vaults"
+   ],
+   "method": "POST",
+   "op": "rotateVaultCredential",
+   "path": "/v1/vaults/{vault_id}/credentials/{credential_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "GET",
+   "op": "listVectorStores",
+   "path": "/v1/vector_stores",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "POST",
+   "op": "createVectorStore",
+   "path": "/v1/vector_stores",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "DELETE",
+   "op": "deleteVectorStore",
+   "path": "/v1/vector_stores/{vector_store_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "GET",
+   "op": "getVectorStore",
+   "path": "/v1/vector_stores/{vector_store_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "POST",
+   "op": "modifyVectorStore",
+   "path": "/v1/vector_stores/{vector_store_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "POST",
+   "op": "createVectorStoreFileBatch",
+   "path": "/v1/vector_stores/{vector_store_id}/file_batches",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "GET",
+   "op": "getVectorStoreFileBatch",
+   "path": "/v1/vector_stores/{vector_store_id}/file_batches/{batch_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "POST",
+   "op": "cancelVectorStoreFileBatch",
+   "path": "/v1/vector_stores/{vector_store_id}/file_batches/{batch_id}/cancel",
+   "tags": [
+    "destructive",
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "GET",
+   "op": "listFilesInVectorStoreBatch",
+   "path": "/v1/vector_stores/{vector_store_id}/file_batches/{batch_id}/files",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "GET",
+   "op": "listVectorStoreFiles",
+   "path": "/v1/vector_stores/{vector_store_id}/files",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "POST",
+   "op": "createVectorStoreFile",
+   "path": "/v1/vector_stores/{vector_store_id}/files",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "DELETE",
+   "op": "deleteVectorStoreFile",
+   "path": "/v1/vector_stores/{vector_store_id}/files/{file_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "GET",
+   "op": "getVectorStoreFile",
+   "path": "/v1/vector_stores/{vector_store_id}/files/{file_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "POST",
+   "op": "updateVectorStoreFileAttributes",
+   "path": "/v1/vector_stores/{vector_store_id}/files/{file_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "GET",
+   "op": "retrieveVectorStoreFileContent",
+   "path": "/v1/vector_stores/{vector_store_id}/files/{file_id}/content",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "vector_stores"
+   ],
+   "method": "POST",
+   "op": "searchVectorStore",
+   "path": "/v1/vector_stores/{vector_store_id}/search",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "videos"
+   ],
+   "method": "GET",
+   "op": "ListVideos",
+   "path": "/v1/videos",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "videos"
+   ],
+   "method": "POST",
+   "op": "createVideo",
+   "path": "/v1/videos",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "videos"
+   ],
+   "method": "POST",
+   "op": "CreateVideoCharacter",
+   "path": "/v1/videos/characters",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "videos"
+   ],
+   "method": "GET",
+   "op": "GetVideoCharacter",
+   "path": "/v1/videos/characters/{character_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "videos"
+   ],
+   "method": "POST",
+   "op": "CreateVideoEdit",
+   "path": "/v1/videos/edits",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "videos"
+   ],
+   "method": "POST",
+   "op": "CreateVideoExtend",
+   "path": "/v1/videos/extensions",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "videos"
+   ],
+   "method": "DELETE",
+   "op": "DeleteVideo",
+   "path": "/v1/videos/{video_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "videos"
+   ],
+   "method": "GET",
+   "op": "GetVideo",
+   "path": "/v1/videos/{video_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "videos"
+   ],
+   "method": "GET",
+   "op": "RetrieveVideoContent",
+   "path": "/v1/videos/{video_id}/content",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "videos"
+   ],
+   "method": "POST",
+   "op": "CreateVideoRemix",
+   "path": "/v1/videos/{video_id}/remix",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "GET",
+   "op": "ListWebhookEndpoints",
+   "path": "/v1/webhook_endpoints",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "POST",
+   "op": "CreateWebhookEndpoint",
+   "path": "/v1/webhook_endpoints",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "DELETE",
+   "op": "DeleteWebhookEndpoint",
+   "path": "/v1/webhook_endpoints/{webhook_endpoint_id}",
+   "tags": [
+    "destructive"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "GET",
+   "op": "RetrieveWebhookEndpoint",
+   "path": "/v1/webhook_endpoints/{webhook_endpoint_id}",
+   "tags": [
+    "read"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "POST",
+   "op": "UpdateWebhookEndpoint",
+   "path": "/v1/webhook_endpoints/{webhook_endpoint_id}",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "POST",
+   "op": "RotateWebhookEndpointSigningSecret",
+   "path": "/v1/webhook_endpoints/{webhook_endpoint_id}/rotate_secret",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_endpoints"
+   ],
+   "method": "POST",
+   "op": "TestWebhookEndpoint",
+   "path": "/v1/webhook_endpoints/{webhook_endpoint_id}/test",
+   "tags": [
+    "write"
+   ]
+  },
+  {
+   "groups": [
+    "webhook_event_types"
+   ],
+   "method": "GET",
+   "op": "ListWebhookEventTypes",
+   "path": "/v1/webhook_event_types",
+   "tags": [
+    "read"
+   ]
+  }
+ ],
+ "profiles": {
+  "chat-only": {
+   "desc": "chat completions and responses only",
+   "effect": "allow",
+   "groups": [
+    "chat",
+    "responses"
+   ]
+  },
+  "inference-only": {
+   "desc": "chat, responses, completions, embeddings, images, audio, moderations; no files, fine-tuning or admin",
+   "effect": "allow",
+   "groups": [
+    "inference"
+   ]
+  },
+  "read-only": {
+   "desc": "list and read only (models, files, batches...); no inference, no writes",
+   "effect": "allow",
+   "tags": [
+    "read"
+   ]
+  }
+ },
+ "source": {
+  "commit": "898a052a76ee1bc8f1b9c1b9b48e30f4ef143eeb",
+  "date": "2026-12-05",
+  "license": "MIT",
+  "path": "openapi.yaml",
+  "repo": "https://github.com/openai/openai-openapi",
+  "sha256": "1b4b39b07816e286a05ef67be3ba9b164f27d888deccc1029c8c35320791fa95",
+  "spec_version": null,
+  "url": "https://raw.githubusercontent.com/openai/openai-openapi/898a052a76ee1bc8f1b9c1b9b48e30f4ef143eeb/openapi.yaml"
+ },
+ "title": "OpenAI API",
+ "v": 1
+}

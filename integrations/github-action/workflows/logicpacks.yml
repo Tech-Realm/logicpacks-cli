@@ -1,0 +1,17 @@
+# LogicPacks repo check. Untrusted half: runs on pull request code with a READ-ONLY token, no secrets, no account.
+# Rules come from the BASE commit's .logicpacks/rules.yaml, so a PR cannot weaken the rules it is checked against.
+name: logicpacks
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Tech-Realm/logicpacks-action@v1

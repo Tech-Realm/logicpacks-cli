@@ -34,7 +34,7 @@ from . import scan, yamlish
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 VERSION = re.compile(r"^\d+\.\d+(\.\d+)?([-+][0-9A-Za-z.\-]+)?$")
-VISIBILITY = ("private", "team", "public-approved")
+VISIBILITY = ("private", "unlisted", "team", "public-approved")
 MAX_FILE_BYTES = 1024 * 1024
 SPEC_SECTIONS = {
     "goal": ("goal", "goals"),

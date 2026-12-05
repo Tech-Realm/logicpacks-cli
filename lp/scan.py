@@ -48,7 +48,8 @@ COMPILED = [(rid, re.compile(rx)) for rid, rx in RULES]
 # Values that are clearly not secrets.
 ALLOW_VALUE = re.compile(
     r"^(lp_sealed_[a-z0-9]+|x{4,}|X{4,}|\*{4,}|<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Za-z_]+%|"
-    r"(?i:your|example|changeme|placeholder|dummy|redacted|replace|fake|sample|test)[A-Za-z0-9_\-]*)$"
+    r"(?i:your|example|changeme|placeholder|dummy|redacted|replace|fake|sample|test)[A-Za-z0-9_\-]*|"
+    r"(?:sk|rk)_test_lpmock_[A-Za-z0-9]+|sk-lpmock-[A-Za-z0-9]+|re_lpmock_[A-Za-z0-9]+|whsec_lpmock_[A-Za-z0-9]+)$"   # LogicPacks local mock keys
 )
 ALLOW_MARK = "lp-scan: allow"
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".mypy_cache", ".pytest_cache"}

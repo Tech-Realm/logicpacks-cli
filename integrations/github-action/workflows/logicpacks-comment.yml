@@ -1,0 +1,16 @@
+# LogicPacks findings comment. Trusted half: never checks out or runs PR code; it reads the check run's findings artifact
+# (as data) and writes one comment on the PR.
+name: logicpacks-comment
+on:
+  workflow_run:
+    workflows: [logicpacks]
+    types: [completed]
+permissions:
+  actions: read
+  pull-requests: write
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Tech-Realm/logicpacks-action/comment@v1

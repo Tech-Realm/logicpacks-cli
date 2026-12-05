@@ -1,0 +1,28 @@
+kind: repo
+name: demo-shop
+summary: Demo shop with an orders screen, Stripe payments and refunds, and an OpenAI order summary
+run:
+  setup: python3 app.py seed
+  seed: python3 app.py seed
+  start: python3 app.py serve
+  port: 8031
+  health_url: http://127.0.0.1:8031/health
+services:
+  - name: stripe
+    provider: stripe
+    key: STRIPE_SECRET_KEY
+    base_env: STRIPE_API_BASE
+    webhook: /webhooks/stripe
+    webhook_secret_env: STRIPE_WEBHOOK_SECRET
+    modes: [real, mock]
+  - name: openai
+    provider: openai
+    key: OPENAI_API_KEY
+    base_env: OPENAI_BASE_URL
+    modes: [real, mock]
+demo:
+  dir: demo/
+  mock_seed: .logicpacks/demo/
+skills: .logicpacks/skills/
+verify:
+  - python3 -m unittest discover -s tests -q

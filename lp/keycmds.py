@@ -201,7 +201,9 @@ def login(a):
     if a.registry:
         c["registry"] = a.registry.rstrip("/")
         util.save_config(c)
-    handle = (a.handle or c.get("handle") or "").lstrip("@").lower()
+    handle = (a.handle or c.get("handle") or "").lstrip("@")
+    if handle != handle.lower():
+        raise LpError("handles are lowercase: lp login --handle %s" % handle.lower())
     if not handle:
         sug = suggest_handle()
         if sys.stdin is not None and sys.stdin.isatty():
@@ -281,7 +283,8 @@ def overlay_data(pack=None):
             keys.append({"name": r["name"], "masked": r.get("hint"), "via": "grant:%s" % r["owner"],
                          "usable": r["status"] == "active" and bool(r.get("host_url")), "hosts": r.get("hosts"),
                          "status": r["status"] if r.get("host_url") or r["status"] != "active" else "owner-offline",
-                         "exp": r.get("exp"), "space": r.get("space"), "pack": r.get("pack")})
+                         "exp": r.get("exp"), "space": r.get("space"), "pack": r.get("pack"),
+                         "rules": r.get("overlay_rules") or []})
     have = {k["name"] for k in keys if k["usable"]}
     from . import routes as routemod, yamlish
     packs_out = []
@@ -367,10 +370,21 @@ def grants(a):
     if a.json:
         print(json.dumps(out, indent=2))
         return 0
+    import time as _t
+
+    def _exp(e):
+        return "until " + _t.strftime("%Y-%m-%d %H:%M", _t.localtime(e)) if e else ""
+    shown = set()
     for gid, g in local.items():
         st = "revoked" if g.get("revoked") else ("expired" if g["exp"] <= util.now() else "active")
-        print("given    %-24s -> %-16s %s %s" % (g["key"], g["grantee"], st, gid))
+        print("given    %-24s -> %-16s %-8s %-22s %s" % (g["key"], g["grantee"], st, _exp(g["exp"]), gid))
+        shown.add(gid)
+    for g in out.get("given", []):
+        if g["id"] in shown:
+            continue
+        st = "revoked" if g["revoked"] else ("expired" if g["exp"] <= util.now() else "active")
+        print("given    %-24s -> %-16s %-8s %-22s %s" % (g["key"], g["grantee"], st, _exp(g["exp"]), g["id"]))
     for g in out.get("received", []):
         st = "revoked" if g["revoked"] else ("expired" if g["exp"] <= util.now() else "active")
-        print("received %-24s <- %-16s %s %s" % (g["key"], g["owner"], st, g["id"]))
+        print("received %-24s <- %-16s %-8s %-22s %s" % (g["key"], g["owner"], st, _exp(g["exp"]), g["id"]))
     return 0

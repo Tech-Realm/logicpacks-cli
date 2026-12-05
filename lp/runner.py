@@ -62,13 +62,18 @@ def shim_dir():
     return d
 
 
-def prepare_env(names=None, pack=None, space=None, mocks=None):
-    """Return (env additions, note). Starts keyd if needed and opens a proxy session for these keys."""
+def prepare_env(names=None, pack=None, space=None, mocks=None, mock=None, mock_guard=None):
+    """Return (env additions, note). Starts keyd if needed and opens a proxy session for these keys. `mocks` ({host pattern:
+    base URL}, lp run --mock) and `mock` ({host: port}, lp up / lp open) route those hosts to a local mock; `mock_guard` hosts
+    are intercepted so a mock key never leaves."""
     from . import ca, keyd
     info = keyd.ensure_running()
     phs = _available(names)
     missing = [n for n in (names or []) if n not in phs and n != "-none-"]
-    sess = keyd.control("/_lp/session", {"keys": sorted(phs) or (["-none-"] if names else []), "pack": pack, "space": space, "mocks": mocks or {}})["session"]
+    body = {"keys": sorted(phs) or (["-none-"] if names else []), "pack": pack, "space": space, "mocks": mocks or {}}
+    if mock or mock_guard:
+        body.update(mock=mock or {}, mock_guard=sorted(mock_guard or []))
+    sess = keyd.control("/_lp/session", body)["session"]
     proxy = "http://lp:%s@127.0.0.1:%d" % (sess, info["proxy_port"])
     env = dict(phs)
     for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy"):

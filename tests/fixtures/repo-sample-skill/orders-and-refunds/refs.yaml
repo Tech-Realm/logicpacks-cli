@@ -1,0 +1,26 @@
+code:
+  - id: orders-screen
+    path: src/app/orders/page.tsx
+    symbol: OrdersPage
+    lines: [3, 20]
+    role: renders
+  - id: fetch-orders
+    path: src/lib/orders.ts
+    symbol: fetchOrders
+    lines: [5, 12]
+    role: fetches
+  - id: refund
+    path: src/payments/stripe.ts
+    symbol: refundPayment
+    lines: [12, 14]
+    role: mutates
+screens:
+  - route: /orders
+    component: orders-screen
+flows:
+  - name: change order status
+    demo:
+      seed: demo/stripe.json#pi_demo_1001
+      start: logicpacks up
+      url: /orders
+services: [stripe]

@@ -1,0 +1,67 @@
+name: LogicPacks repo check - PR comment
+description: >-
+  Trusted half of the LogicPacks check, for a workflow_run job. Downloads the findings artifact of the (untrusted, read-only)
+  check run and creates or updates one PR comment. It never checks out or runs pull request code; the artifact is data
+  (size-capped, @mentions neutralised, and the PR number is cross-checked against the run's head commit).
+author: TechRealm (LogicPacks)
+branding:
+  icon: message-square
+  color: green
+inputs:
+  github-token:
+    description: token with pull-requests write (the job's GITHUB_TOKEN)
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Post or update the findings comment
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        RUN_ID: ${{ github.event.workflow_run.id }}
+        HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+        HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      run: |
+        set -euo pipefail
+        d="$RUNNER_TEMP/lp-artifact"
+        rm -rf "$d" && mkdir -p "$d"
+        if ! gh run download "$RUN_ID" --repo "$REPO" --name logicpacks-findings --dir "$d" 2>/dev/null; then
+          echo "no findings artifact on run $RUN_ID (the check did not get that far); nothing to post"
+          exit 0
+        fi
+        claimed=$(tr -cd '0-9' < "$d/pr.txt" 2>/dev/null || true)
+        # Which PR is this run for? Find it from the head commit (works for forks), never trust the artifact alone.
+        prs=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '.[].number' 2>/dev/null || true)
+        if [ -z "$prs" ]; then
+          prs=$(gh api "repos/$REPO/pulls?state=open&head=$HEAD_OWNER:$HEAD_BRANCH" --jq '.[].number' 2>/dev/null || true)
+        fi
+        pr=""
+        for n in $prs; do if [ "$n" = "$claimed" ]; then pr="$n"; fi; done
+        if [ -z "$pr" ]; then
+          echo "::warning::could not match the findings to an open PR for $HEAD_SHA (claimed '#$claimed'); not commenting"
+          exit 0
+        fi
+        python3 - "$d/comment.md" "$RUNNER_TEMP/lp-comment.md" <<'PY'
+        import re, sys
+        src, dst = sys.argv[1], sys.argv[2]
+        try:
+            body = open(src, encoding="utf-8", errors="replace").read()[:60000]
+        except OSError:
+            body = "LogicPacks: no findings file."
+        body = body.replace("@", "@​")                       # no @mentions from artifact text
+        body = re.sub(r"<(?!!-- logicpacks:check -->)[^>]*>", "", body)   # plain markdown only (keeps our marker)
+        if "<!-- logicpacks:check -->" not in body:
+            body = "<!-- logicpacks:check -->\n" + body
+        open(dst, "w", encoding="utf-8").write(body)
+        PY
+        existing=$(gh api "repos/$REPO/issues/$pr/comments?per_page=100" \
+          --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- logicpacks:check -->")))][0].id // empty')
+        if [ -n "$existing" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F "body=@$RUNNER_TEMP/lp-comment.md" >/dev/null
+          echo "updated comment $existing on #$pr"
+        else
+          gh api -X POST "repos/$REPO/issues/$pr/comments" -F "body=@$RUNNER_TEMP/lp-comment.md" >/dev/null
+          echo "commented on #$pr"
+        fi
