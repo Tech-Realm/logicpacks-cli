@@ -1,0 +1,184 @@
+"""First run of someone else's pack needs the person's OK, enforced by lp (not by the agent's instructions).
+
+`lp run --pack`, `lp pack check` and `lp workflow run` of a pack you did not write, that you have not allowed before, stop
+and ask the person: a macOS dialog on this Mac (an agent's shell cannot answer it), else a prompt on the terminal
+(/dev/tty). It shows what the pack does, the keys it needs and its declared permissions. No flag or env var skips it; with
+nobody to ask (no screen, no terminal: CI, headless MCP) it refuses and says how the person allows it:
+`logicpacks pack allow <space/pack>` in their own terminal. The LogicPacks app asks in its own window.
+Allowed packs are kept in ~/.logicpacks/consent.json, per pack version (a new version asks again). Each entry carries an
+HMAC keyed from the vault's master key, so a hand-written entry does not count.
+
+On a Mac with a desktop session (launchctl manager "Aqua") only the dialog is used: no env var turns it into a terminal
+prompt. The terminal prompt is used only where no dialog is possible (Linux, Windows, ssh sessions).
+Honest limit: a program running as you with full access to your account (vault included) can forge anything lp stores.
+"""
+import hashlib
+import hmac
+import json
+import os
+import subprocess
+import sys
+
+from . import util, yamlish
+from .util import LpError
+
+
+def _path():
+    return util.path("consent.json")
+
+
+def _load():
+    return util.load_json(_path(), {}) or {}
+
+
+def own(pdir):
+    """Packs outside ~/.logicpacks/spaces (your folders) and packs in spaces you own need no consent."""
+    real = os.path.realpath(pdir)
+    spaces = os.path.realpath(util.path("spaces"))
+    if not real.startswith(spaces + os.sep):
+        return True
+    try:
+        from . import maintain
+        root = maintain.pack_space_root(pdir)
+        sd = yamlish.load_file(os.path.join(root, "space.yaml")) or {} if root else {}
+        st = util.load_json(os.path.join(root, ".lp-bundle.json"), {}) if root else {}
+        owner = str(sd.get("owner") or (st.get("_meta") or {}).get("owner") or "")
+        return bool(owner) and owner.lstrip("@") == str(util.config().get("handle") or "")
+    except Exception:
+        return False
+
+
+def _key():
+    try:
+        from . import vault
+        return hashlib.sha256(b"lp-consent|" + vault.Vault().master()).digest()
+    except Exception:
+        return None
+
+
+def _mac(key, ref, v, how, at):
+    return hmac.new(key, ("%s|%s|%s|%s" % (ref, v, how, at)).encode(), hashlib.sha256).hexdigest()
+
+
+def allowed(ref, pd):
+    c = _load().get(ref)
+    if not c or str(c.get("version")) != str(pd.get("version")):
+        return False
+    k = _key()
+    return bool(k) and hmac.compare_digest(str(c.get("mac") or ""), _mac(k, ref, c.get("version"), c.get("how"), c.get("at")))
+
+
+def record(refs_versions, how):
+    c = _load()
+    k = _key()
+    if not k:
+        raise LpError("cannot record the OK: the vault is not available (logicpacks doctor)")
+    for ref, v in refs_versions:
+        at = util.now()
+        c[ref] = {"version": str(v), "at": at, "how": how, "mac": _mac(k, ref, str(v), how, at)}
+    util.save_json(_path(), c)
+
+
+def describe(ref, pd):
+    env = (pd.get("needs") or {}).get("env") or []
+    perm = pd.get("permissions") if isinstance(pd.get("permissions"), dict) else {}
+    lines = ["%s %s" % (ref, pd.get("version")), str(pd.get("summary") or "")[:300], "",
+             "Keys it uses: %s" % (", ".join(env) or "none")]
+    for k in ("network", "side_effects", "compute"):
+        if perm.get(k):
+            v = perm[k]
+            lines.append("%s: %s" % (k.replace("_", " ").capitalize(), ", ".join(map(str, v)) if isinstance(v, list) else v))
+    return "\n".join(lines)
+
+
+def gui():
+    """A Mac desktop session (not ssh): decided by launchd, not by env vars an agent could set."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        r = subprocess.run(["/bin/launchctl", "managername"], capture_output=True, text=True, timeout=5)
+        return r.stdout.strip() == "Aqua"
+    except Exception:
+        return False
+
+
+def _dialog(text):
+    """macOS dialog in the person's session. True = Run, False = Don't run, None = no dialog possible."""
+    if not gui():
+        return None
+    script = ('display dialog %s with title "LogicPacks: run this pack for the first time?" buttons {"Don\'t run", "Run"} '
+              'default button "Don\'t run" cancel button "Don\'t run" with icon caution giving up after 300') % json.dumps(text)
+    try:
+        r = subprocess.run(["/usr/bin/osascript", "-e", script], capture_output=True, text=True, timeout=320)
+    except Exception:
+        return None
+    if r.returncode != 0 and "-128" not in r.stderr and "cancel" not in r.stderr.lower():
+        return None   # no GUI session
+    return "button returned:Run" in r.stdout and "gave up:true" not in r.stdout
+
+
+def _tty(text):
+    q = "\n" + text + "\n\nRun this pack for the first time? Type RUN to allow: "
+    try:
+        with open("/dev/tty", "r+") as t:
+            t.write(q)
+            t.flush()
+            return t.readline().strip() == "RUN"
+    except OSError:
+        if sys.stdin is not None and sys.stdin.isatty():
+            sys.stderr.write(q)
+            sys.stderr.flush()
+            return sys.stdin.readline().strip() == "RUN"
+        return None
+
+
+def ensure(ref, pdir, pd, also=()):
+    """Raise unless the person allowed this pack (and `also`: a workflow's step packs, as (ref, version))."""
+    if not ref or own(pdir) or allowed(ref, pd):
+        return
+    from .appcaller import from_signed_app
+    if from_signed_app():   # the app asked the person in its own window before starting lp
+        record([(ref, pd.get("version"))] + list(also), "app")
+        return
+    text = describe(ref, pd)
+    if also:
+        text += "\nSteps: " + ", ".join(r for r, _ in also)
+    if gui():
+        ok, how = _dialog(text), "dialog"   # a desktop Mac: the dialog only (no terminal fallback an agent could type into)
+        if ok is None:
+            ok = False
+    else:
+        ok, how = _tty(text), "terminal"
+    if ok is None:
+        raise LpError("needs_user_confirmation: first run of %s needs your user's OK, and there is no screen or terminal to "
+                      "ask on. Ask them to run this in their own terminal, then try again:  logicpacks pack allow %s\n"
+                      "--- what they will be asked ---\n%s" % (ref, ref, text))
+    if not ok:
+        raise LpError("not run: your user did not allow %s (nothing was run)" % ref)
+    record([(ref, pd.get("version"))] + list(also), how)
+    sys.stderr.write("lp: %s allowed by your user (%s)\n" % (ref, how))
+
+
+def cmd_allow(a):
+    from . import packs
+    from .verify import has_tty
+    pdir = packs.resolve_pack(a.pack)
+    pd = yamlish.load_file(os.path.join(pdir, "pack.yaml")) or {}
+    if a.revoke:
+        c = _load()
+        c.pop(a.pack, None)
+        util.save_json(_path(), c)
+        print("%s will ask again before its next run" % a.pack)
+        return 0
+    if gui():
+        ok, how = bool(_dialog(describe(a.pack, pd))), "dialog"
+    else:
+        if not has_tty():
+            raise LpError("only your user can allow a pack: they run `logicpacks pack allow %s` in their own terminal" % a.pack)
+        ok, how = _tty(describe(a.pack, pd)), "terminal"
+    if not ok:
+        print("not allowed")
+        return 1
+    record([(a.pack, pd.get("version"))], how)
+    print("allowed %s %s" % (a.pack, pd.get("version")))
+    return 0

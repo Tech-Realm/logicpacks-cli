@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""lp-comfy: drive ComfyUI on this machine.
+  lp-comfy start                      launch ComfyUI on 127.0.0.1:8188 (idempotent)
+  lp-comfy models <set>               download a model set: wan22-5b | wan22-14b-i2v
+  lp-comfy run <workflow.json> [--set NODE.INPUT=VALUE ...] [--out DIR] [--timeout S]
+                                      queue an API-format workflow, wait, copy outputs to DIR, print JSON
+"""
+import json, os, shutil, subprocess, sys, time, urllib.request
+ROOT = "/opt/comfy/ComfyUI"; URL = "http://127.0.0.1:8188"
+MODELS = {
+    "wan22-5b": [
+        ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors", "diffusion_models"),
+        ("Comfy-Org/Wan_2.1_ComfyUI_repackaged", "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "text_encoders"),
+        ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "split_files/vae/wan2.2_vae.safetensors", "vae"),
+    ],
+    "wan22-14b-i2v": [
+        ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors", "diffusion_models"),
+        ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors", "diffusion_models"),
+        ("Comfy-Org/Wan_2.1_ComfyUI_repackaged", "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "text_encoders"),
+        ("Comfy-Org/Wan_2.1_ComfyUI_repackaged", "split_files/vae/wan_2.1_vae.safetensors", "vae"),
+        ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors", "loras"),
+        ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors", "loras"),
+    ],
+}
+
+def get(path, data=None, timeout=30):
+    r = urllib.request.Request(URL + path, data=json.dumps(data).encode() if data is not None else None,
+                               headers={"Content-Type": "application/json"})
+    return json.load(urllib.request.urlopen(r, timeout=timeout))
+
+def up():
+    try: get("/system_stats", timeout=3); return True
+    except Exception: return False
+
+def start():
+    if up(): return
+    log = open("/var/log/comfyui.log", "a")
+    subprocess.Popen([sys.executable, "main.py", "--listen", "127.0.0.1", "--port", "8188"], cwd=ROOT, stdout=log, stderr=log,
+                     start_new_session=True)
+    for _ in range(180):
+        if up(): return
+        time.sleep(1)
+    sys.exit("LP_FAIL: ComfyUI did not start, see /var/log/comfyui.log")
+
+def models(name):
+    from huggingface_hub import hf_hub_download
+    for repo, f, sub in MODELS[name]:
+        dst = os.path.join(ROOT, "models", sub, os.path.basename(f))
+        if os.path.exists(dst): print("have", os.path.basename(f)); continue
+        p = hf_hub_download(repo, f, local_dir="/opt/comfy/hf")
+        os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.move(p, dst); print("got", os.path.basename(f), flush=True)
+        open("/run/lp/heartbeat", "a").close()
+
+def run(wf, sets, out, timeout):
+    start()
+    g = json.load(open(wf))
+    for s in sets:
+        k, v = s.split("=", 1); node, inp = k.split(".", 1)
+        try: v = json.loads(v)
+        except ValueError: pass
+        g[node]["inputs"][inp] = v
+    info = get("/object_info", timeout=60)
+    missing = sorted({n["class_type"] for n in g.values()} - set(info))
+    if missing: sys.exit("LP_FAIL: this ComfyUI lacks nodes %s" % missing)
+    t0 = time.time(); pid = get("/prompt", {"prompt": g})["prompt_id"]
+    while True:
+        h = get("/history/" + pid)
+        if pid in h and h[pid].get("status", {}).get("completed") is not None:
+            st = h[pid]["status"]
+            if st.get("status_str") == "error": sys.exit("LP_FAIL: %s" % json.dumps(st.get("messages"))[-1500:])
+            break
+        if time.time() - t0 > timeout: sys.exit("LP_FAIL: timeout")
+        open("/run/lp/heartbeat", "a").close(); time.sleep(2)
+    files = []
+    for node in h[pid]["outputs"].values():
+        for key in ("images", "gifs", "videos", "audio"):
+            for it in node.get(key, []) or []:
+                src = os.path.join(ROOT, "output", it.get("subfolder", ""), it["filename"])
+                os.makedirs(out, exist_ok=True); dst = os.path.join(out, it["filename"]); shutil.copy(src, dst); files.append(dst)
+    print(json.dumps({"prompt_id": pid, "seconds": round(time.time() - t0, 1), "files": files}))
+
+a = sys.argv[1:]
+if not a: sys.exit(__doc__)
+if a[0] == "start": start(); print("ComfyUI up on", URL)
+elif a[0] == "models": models(a[1])
+elif a[0] == "run":
+    sets = [a[i + 1] for i, x in enumerate(a) if x == "--set"]
+    out = a[a.index("--out") + 1] if "--out" in a else "/work/out"
+    to = int(a[a.index("--timeout") + 1]) if "--timeout" in a else 1800
+    run(a[1], sets, out, to)
+else: sys.exit(__doc__)

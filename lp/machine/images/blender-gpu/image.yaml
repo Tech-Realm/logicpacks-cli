@@ -1,0 +1,15 @@
+name: blender-gpu
+summary: Blender 4.5 LTS headless, Cycles on the GPU (OptiX, else CUDA), logicpacks_bridge add-on when present
+gpu: required
+gpu_fallback_cpu: true      # on homelab (no GPU) it renders on CPU; the check reports the device
+providers: [local, ssh, vast, homelab]
+platforms: [linux-amd64]
+vast_image: nvidia/cuda:12.4.1-base-ubuntu22.04
+vast_min_cuda: 12.0
+ct: {cores: 8, memory_mb: 8192, disk_gb: 16}
+addon_candidates: [logicpacks_bridge.py]
+health_timeout: 900
+use: |
+  lp machine cp ./scene.blend <id>:/work/scene.blend
+  lp machine exec <id> -- lp-blender-render /work/scene.blend --frame 1 --out /work/out/   # GPU auto (OptiX > CUDA > CPU)
+  lp machine exec <id> -- blender -b /work/scene.blend -E CYCLES -o /work/out/f_#### -a -- --cycles-device OPTIX

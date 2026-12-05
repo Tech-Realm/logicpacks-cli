@@ -1,0 +1,180 @@
+"""Ledgers (LEDGERS-SPEC.md) end to end with two users and their agents, on a local registry:
+create, share, accept, read, add a note, an issue with env info on a pack, the inbox, a fix that bumps the pack with a
+changelog line and closes the issue, unshare, the secret gate, the public core ledger, and adopting a Cherry-style folder."""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from helpers import Registry, User  # noqa: E402
+
+FAKE = "sk-" + "proj-" + "Q7w" * 16
+
+
+def js(p):
+    return json.loads(p.stdout)
+
+
+class Ledgers(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = tempfile.mkdtemp(prefix="lp-led-")
+        cls.reg = Registry(admins=("lp_admin",))
+        cls.w = User("ada_test", cls.reg.url, cls.base)
+        cls.h = User("ben_test", cls.reg.url, cls.base)
+        cls.adm = User("lp_admin", cls.reg.url, cls.base)
+        for u in (cls.w, cls.h, cls.adm):
+            u.env["LP_NO_NOTICES"] = "1"
+            u.lp("login", "--handle", u.name)
+        cls.h.env["LP_AGENT"] = "claude-code"
+        cls.w.env["LP_AGENT"] = "codex"
+
+    @classmethod
+    def tearDownClass(cls):
+        for u in (cls.w, cls.h, cls.adm):
+            u.stop()
+        cls.reg.close()
+        shutil.rmtree(cls.base, ignore_errors=True)
+
+    def test_1_shared_ledger_issue_fix_flow(self):
+        w, h = self.w, self.h
+        r = js(w.lp("ledger", "new", "acme", "--title", "Acme team", "--json"))
+        self.assertFalse(r["local"])
+        w.lp("note", "add", "Deploy steps", "--ledger", "acme", "--category", "How-To", "--body", "1. pull 2. restart the service")
+        # the owner shares; nothing is shared until Ben accepts
+        self.assertNotEqual(h.lp("note", "ls", "--ledger", "@ada_test/acme", check=False).returncode, 0)
+        w.lp("ledger", "share", "acme", "--to", "@ben_test")
+        inv = js(h.lp("ledger", "invites", "--json"))["incoming"]
+        self.assertEqual([i["target"] for i in inv], ["ada_test/acme"])
+        out = h.lp("ledger", "accept", inv[0]["id"]).stdout
+        self.assertIn("Joined ledger ada_test/acme (write). 1 notes", out)
+        # Ben's agent reads, adds a note, comments on the note
+        rd = js(h.lp("note", "read", "deploy steps", "--ledger", "@ada_test/acme", "--json"))
+        self.assertIn("restart the service", rd["text"])
+        h.lp("note", "add", "App login loop", "--ledger", "@ada_test/acme", "--body", "Seen on Android 14 after update.")
+        h.lp("comment", "add", "deploy-steps", "step 2 needs sudo on the VPS", "--ledger", "@ada_test/acme")
+        # a pack of Ada's, shared with Ben; Ben's agent files an issue with env info
+        d = os.path.join(self.base, "src", "csv-total")
+        os.makedirs(d)
+        open(os.path.join(d, "README.md"), "w").write("# CSV total\n\nSum the amount column of a CSV file.\n")
+        open(os.path.join(d, "total.py"), "w").write("print(42)\n")
+        w.lp("push", d)
+        w.lp("share", "csv-total", "@ben_test")
+        h.accept_invites()
+        iss = js(h.lp("comment", "add", "ada-test-packs/csv-total@0.1.0", "fails on Windows: path with backslashes",
+                      "--kind", "issue", "--json"))
+        self.assertEqual(iss["status"], "open")
+        th = js(h.lp("comment", "ls", "ada-test-packs/csv-total", "--json"))["comments"]
+        self.assertEqual(th[0]["env"]["lp"].count("."), 2)
+        self.assertEqual(th[0]["agent"], "claude-code")
+        # Ada's agent sees all of it in the inbox
+        ib = js(w.lp("inbox", "--json"))
+        kinds = sorted({n["kind"] for n in ib["notifications"]})
+        self.assertEqual(kinds, ["comment", "issue", "note"])
+        self.assertTrue(any("fails on Windows" in n["text"] for n in ib["notifications"]))
+        # Ada's agent fixes the pack and posts the fix: the pack bumps with the changelog line, the issue closes
+        sp = os.path.join(w.home, "spaces", "ada-test-packs", "csv-total")
+        open(os.path.join(sp, "total.py"), "w").write("import os\nprint(42)  # paths via os.path\n")
+        fx = js(w.lp("comment", "add", "ada-test-packs/csv-total@0.1.0", "handle Windows paths with os.path", "--kind", "fix",
+                     "--closes", iss["id"], "--json"))
+        self.assertEqual(fx["release"]["version"], "0.1.1", fx)
+        cl = open(os.path.join(sp, "CHANGELOG.md")).read()
+        self.assertIn("fix: handle Windows paths with os.path (closes %s)" % iss["id"], cl)
+        th = {c["id"]: c for c in js(h.lp("comment", "ls", "ada-test-packs/csv-total", "--json"))["comments"]}
+        self.assertEqual((th[iss["id"]]["status"], th[iss["id"]]["released_in"]), ("closed", "0.1.1"))
+        self.assertTrue(any(n["kind"] == "fixed" and "0.1.1" in n["text"] for n in js(h.lp("inbox", "--json"))["notifications"]))
+        # Ada sees Ben's note and comment after sync
+        w.lp("ledger", "sync", "acme")
+        rd = js(w.lp("note", "read", "deploy-steps", "--ledger", "acme", "--json"))
+        self.assertEqual(rd["comments"][0]["author"], "agent:claude-code@ben_test")
+        self.assertIn("App login loop", w.lp("note", "ls", "--ledger", "acme").stdout)
+        # unshare: no access
+        w.lp("ledger", "unshare", "acme", "--from", "@ben_test")
+        r = h.lp("note", "add", "after removal", "--ledger", "@ada_test/acme", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no access", r.stderr)
+        r = h.lp("ledger", "sync", "@ada_test/acme", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        # the removed member's local copy is marked as such, and can be dropped
+        self.assertIn("removed: you no longer have access", h.lp("ledger", "ls").stdout)
+        hits = js(h.lp("note", "search", "restart", "--json"))["results"]
+        self.assertTrue(hits and all(x.get("removed") for x in hits if x["ledger"] == "ada_test/acme"), hits)
+        h.lp("ledger", "forget", "@ada_test/acme")
+        self.assertNotIn("ada_test/acme", h.lp("ledger", "ls").stdout)
+        r = h.lp("ledger", "accept", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("usage: logicpacks ledger accept <invite id>", r.stderr)
+
+    def test_2_secret_gate(self):
+        w = self.w
+        r = w.lp("note", "add", "aws note", "--body", "key " + FAKE, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("{{key:NAME}}", r.stderr)
+        w.lp("ledger", "new", "ops")
+        led = os.path.join(w.home, "ledgers", "ada_test", "ops")
+        open(os.path.join(led, "creds.md"), "w").write("# creds\n\nOPENAI_API_KEY=" + FAKE + "\n")
+        sy = w.lp("ledger", "sync", "ops").stdout
+        self.assertIn("NOT synced", sy)
+        r = w.lp("ledger", "share", "ops", "--to", "@ben_test", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("secret-looking", r.stderr)
+        db = open(os.path.join(self.reg.dir, "r.db"), "rb").read()
+        self.assertNotIn(FAKE.encode(), db)
+        # the fix: value to the vault, a reference in the note; then sharing works
+        open(os.path.join(led, "creds.md"), "w").write("# creds\n\nOPENAI_API_KEY={{key:OPENAI_API_KEY}}\n")
+        w.lp("ledger", "share", "ops", "--to", "@ben_test")
+
+    def test_3_core_ledger(self):
+        a, h = self.adm, self.h
+        a.lp("ledger", "new", "--core")
+        a.lp("note", "add", "Cloudflare 1010 means a blocked user agent", "--ledger", "core", "--category", "Gotchas",
+             "--body", "Set a real User-Agent header; Python-urllib is blocked by Browser Integrity Check.")
+        pub = json.loads(urllib.request.urlopen(self.reg.url + "/v1/ledgers/logicpacks/core").read())
+        self.assertEqual(pub["role"], "read")
+        self.assertEqual(pub["index"][0]["category"], "Gotchas")
+        hit = json.loads(urllib.request.urlopen(self.reg.url + "/v1/ledgers/logicpacks/core/search?q=user+agent").read())
+        self.assertEqual(hit["results"][0]["title"], "Cloudflare 1010 means a blocked user agent")
+        r = h.lp("note", "add", "spam", "--ledger", "core", "--body", "x", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("write access to logicpacks/core needed", r.stderr)
+        h.lp("comment", "add", "cloudflare-1010-means-a-blocked-user-agent", "also true for curl's default UA sometimes",
+             "--ledger", "core")
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(urllib.request.Request(self.reg.url + "/v1/ledgers/logicpacks/core/files", data=b'{"files": []}',
+                                                          method="PUT"))
+        self.assertEqual(cm.exception.code, 401)
+
+    def test_4_adopt_notes_folder(self):
+        w = self.w
+        src = os.path.join(self.base, "cherry")
+        os.makedirs(src)
+        for i, cat in enumerate(["How-To", "how-to", "Projects", "Clients"] * 3):
+            open(os.path.join(src, "n%02d.md" % i), "w").write("---\ncategory: %s\ntags: t%d\n---\n# Note %d\n\nsee [[n%02d]]\n" % (cat, i, i, (i + 1) % 12))
+        open(os.path.join(src, "nightly-sync-run-12.md"), "w").write("---\ncategory: AI & LLM\n---\n# run log\n")
+        open(os.path.join(src, "plain.md"), "w").write("# Plain note\n\nno frontmatter\n")
+        before = {f: open(os.path.join(src, f)).read() for f in os.listdir(src)}
+        w.lp("ledger", "new", "main", "--path", src)
+        ls = js(w.lp("note", "ls", "--json", "--limit", "100"))
+        self.assertEqual(len(ls["notes"]), 13)       # 12 + plain; the run log is a run, not a note
+        self.assertEqual(ls["runs"], 1)
+        self.assertEqual(sorted(c["notes"] for c in ls["categories"]), [1, 3, 3, 6])   # How-To and how-to merged; General
+        self.assertIn("General", [c["name"] for c in ls["categories"]])
+        self.assertEqual(len(js(w.lp("note", "ls", "--runs", "--json"))["notes"]), 1)
+        merged = [c["name"] for c in ls["categories"] if c["notes"] == 6][0]
+        after = {f: open(os.path.join(src, f)).read() for f in before}
+        self.assertEqual(before, after, "adopting never rewrites notes")
+        remote = [x["id"] for x in js(w.lp("ledger", "ls", "--json"))["ledgers"] if not x["local"]]
+        self.assertNotIn("ada_test/main", remote, "main stays local")
+        w.lp("note", "add", "new from the cli", "--category", "how to")
+        self.assertIn("category: %s" % merged, open(os.path.join(src, "new-from-the-cli.md")).read())
+        self.assertIn("see [[n01]]", w.lp("note", "read", "Note 0").stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

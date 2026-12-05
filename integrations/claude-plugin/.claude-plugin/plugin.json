@@ -1,0 +1,8 @@
+{
+  "name": "logicpacks",
+  "version": "1.0.0",
+  "description": "Pack Mode: find, run, check, push and share LogicPacks packs (tested task recipes) with sealed API keys.",
+  "author": {"name": "LogicPacks"},
+  "homepage": "https://logicpacks.io",
+  "license": "Apache-2.0"
+}

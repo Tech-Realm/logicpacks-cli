@@ -1,0 +1,12 @@
+name: media
+summary: ffmpeg, yt-dlp, faster-whisper (CPU, or CUDA on a GPU box), ImageMagick, espeak-ng, sox
+gpu: optional
+providers: [local, ssh, homelab, vps, vast]
+vast_image: nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
+ct: {cores: 4, memory_mb: 4096, disk_gb: 16}
+health_timeout: 600
+use: |
+  lp machine cp ./in.mp4 <id>:/work/in.mp4
+  lp machine exec <id> -- ffmpeg -i /work/in.mp4 -vf scale=720:-2 /work/out.mp4
+  lp machine exec <id> -- lp-whisper /work/in.mp4 --model small   # prints the transcript, writes /work/in.srt
+  lp machine exec <id> -- yt-dlp -o '/work/%(id)s.%(ext)s' <url>

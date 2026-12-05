@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "logicpacks": {
+      "command": "${HOME}/.logicpacks/bin/logicpacks",
+      "args": ["mcp"]
+    }
+  }
+}

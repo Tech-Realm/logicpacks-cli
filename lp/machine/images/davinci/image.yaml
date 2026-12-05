@@ -1,0 +1,16 @@
+name: davinci
+summary: DaVinci Resolve (free) on a GPU box, headless display (Xvfb + VirtualGL/EGL on the NVIDIA GPU), timeline render through the in-app Lua scripting API; one end user per machine (EULA)
+gpu: required
+status: needs-zip
+status_note: needs your Resolve zip (lp machine setup davinci --zip FILE); not yet verified end to end on a real machine
+providers: [local, ssh, vast]
+platforms: [linux-amd64]
+vast_image: nvidia/cuda:12.4.1-base-ubuntu22.04
+vast_min_cuda: 12.0
+vast_disk_gb: 60
+health_timeout: 2400
+eula: Blackmagic EULA - one end user per installation/seat; the machine is single-use and destroyed after the task; never snapshot or copy the install
+use: |
+  lp machine cp ./clips <id>:/work/resolve/in/                       # DNxHR/ProRes/PCM .mov (free Linux Resolve has no H.264/AAC)
+  lp machine exec <id> -- lp-resolve render /work/resolve/in /work/resolve/out   # builds a timeline from the clips, renders on the GPU
+  lp machine desktop <id> on --email you@example.com               # watch / take over the real UI in a browser (noVNC behind Cloudflare Access)

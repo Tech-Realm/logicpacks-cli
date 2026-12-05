@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "logicpacks"
+dynamic = ["version"]
+description = "LogicPacks: deterministic sharing for agentic codebases. Turn any repo into a pack an agent can run locally: purpose, keys, rules and playbooks; real keys stay on your machine, missing ones get local stateful mocks. Free, no account."
+readme = "PYPI.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "third_party/rfc8032/LICENSE"]
+authors = [{name = "TechRealm"}]
+keywords = ["ai-agents", "agent-skills", "mcp", "outcomes", "logicpacks", "pack-protocol", "verified"]
+classifiers = ["Programming Language :: Python :: 3", "Environment :: Console", "Topic :: Software Development :: Libraries"]
+
+[project.urls]
+Homepage = "https://logicpacks.io"
+Source = "https://github.com/Tech-Realm/logicpacks-cli"
+Issues = "https://github.com/Tech-Realm/logicpacks-cli/issues"
+Security = "https://github.com/Tech-Realm/logicpacks-cli/blob/main/SECURITY.md"
+License = "https://github.com/Tech-Realm/logicpacks-cli/blob/main/LICENSE"
+"Agent setup" = "https://logicpacks.io/setup.md"
+Docs = "https://logicpacks.io/docs"
+"Pack Protocol" = "https://github.com/Tech-Realm/pack-protocol"
+
+[project.scripts]
+logicpacks = "lp.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "lp.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["lp*"]
+
+[tool.setuptools.package-data]
+"*" = ["*", "**/*"]

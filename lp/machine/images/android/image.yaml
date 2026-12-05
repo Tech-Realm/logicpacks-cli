@@ -1,0 +1,11 @@
+name: android
+summary: Android 11 emulator (Google APIs x86_64, KVM, ARM translation) with adb and Chrome; a fresh phone per task on the homelab
+gpu: no
+providers: [android]
+health_timeout: 400
+use: |
+  lp machine up android                         # boots a fresh emulator copy (~60 s); adb stays inside the homelab
+  lp machine exec <id> -- shell getprop ro.build.version.release      # any adb command (exec = adb -s <phone>)
+  lp machine exec <id> -- shell am start -a android.intent.action.VIEW -d https://example.com com.android.chrome
+  lp machine exec <id> -- exec-out screencap -p > shot.png
+  lp machine tunnel <id> adb                    # adb on your localhost:<port> through an authenticated ssh tunnel

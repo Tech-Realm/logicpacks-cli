@@ -1,0 +1,376 @@
+"""lp key add|ls|kill|policy, lp keys (overlay), lp share|revoke|grants, lp login|whoami."""
+import getpass
+import json
+import os
+import re
+import secrets
+import sys
+
+from . import scan, util
+from .util import LpError
+
+NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
+PROVIDER_HOSTS = {
+    "openai": ["api.openai.com"], "anthropic": ["api.anthropic.com"], "groq": ["api.groq.com"],
+    "openrouter": ["openrouter.ai"], "glm": ["open.bigmodel.cn", "api.z.ai"], "cloudflare": ["api.cloudflare.com"],
+    "github": ["api.github.com", "github.com", "uploads.github.com"], "shopify": ["*.myshopify.com"],
+    "whop": ["api.whop.com"], "freemius": ["api.freemius.com"], "replicate": ["api.replicate.com"],
+    "apify": ["api.apify.com"], "stripe": ["api.stripe.com"], "resend": ["api.resend.com"],
+    "posthog": ["*.posthog.com"], "godaddy": ["api.godaddy.com"], "upwork": ["www.upwork.com", "api.upwork.com"],
+    "huggingface": ["huggingface.co", "api-inference.huggingface.co"], "deepseek": ["api.deepseek.com"],
+    "gemini": ["generativelanguage.googleapis.com"], "google": ["*.googleapis.com"],
+    "discord": ["discord.com", "discordapp.com"], "slack": ["hooks.slack.com", "slack.com"],
+    "telegram": ["api.telegram.org"], "nylas": ["api.us.nylas.com"],
+}
+
+
+def _vault():
+    from . import vault
+    return vault.Vault()
+
+
+def _reload_keyd():
+    try:
+        from . import keyd
+        keyd.control("/_lp/reload", {})
+    except Exception:
+        pass
+
+
+def _csv(s):
+    return [x.strip() for x in (s or "").split(",") if x.strip()]
+
+
+def read_value(name):
+    if sys.stdin is not None and not sys.stdin.isatty():
+        v = sys.stdin.read()
+    else:
+        v = getpass.getpass("value for %s (hidden): " % name)
+    v = v.rstrip("\r\n")
+    if not v.strip():
+        raise LpError("empty value")
+    if "\n" in v.strip():
+        raise LpError("one value per key (got several lines)")
+    return v.strip()
+
+
+def policy_obj(name, m):
+    return {"v": 1, "name": name, "hosts": m.get("hosts") or [], "packs": m.get("packs") or [], "rate": m.get("rate") or 0}
+
+
+def sync_key(name, m):
+    """Send masked metadata (never the value) + an owner-signed policy to the registry."""
+    from . import client, ed25519
+    if not client.have_identity():
+        return False
+    h, sk, _ = client.identity()
+    pol = policy_obj(name, m)
+    sig = client.b64e(ed25519.sign(sk, json.dumps(pol, sort_keys=True, separators=(",", ":")).encode()))
+    # "…***": not even masked characters of a key leave this machine (LogicPacks never sees key values)
+    client.Registry().post("/v1/keys", {"name": name, "hint": "…***", "provider": m.get("provider"),
+                                        "placeholder": m["placeholder"], "hosts": m.get("hosts") or [],
+                                        "packs": m.get("packs") or [], "rate": m.get("rate") or 0,
+                                        "policy": pol, "policy_sig": sig})
+    return True
+
+
+def key_add(a):
+    name = a.name
+    if not NAME.match(name):
+        raise LpError("key names are env-style UPPER_SNAKE (e.g. OPENAI_API_KEY)")
+    v = _vault()
+    meta = v.meta()
+    if name in meta and not a.force:
+        raise LpError("%s exists (use --force to replace, or lp key kill %s)" % (name, name))
+    value = read_value(name)
+    provider = (a.provider or "").lower() or None
+    hosts = _csv(a.hosts) or PROVIDER_HOSTS.get(provider or "", [])
+    m = {"placeholder": (meta.get(name) or {}).get("placeholder") or "lp_sealed_" + secrets.token_hex(10),
+         "hint": scan.mask(value), "provider": provider, "hosts": hosts, "packs": _csv(a.packs), "rate": a.rate,
+         "created": util.now()}
+    v.put(name, value, m)
+    del value
+    _reload_keyd()
+    print("stored %s (%s) hosts=%s" % (name, m["hint"], ",".join(hosts) or "NONE"))
+    if not hosts:
+        print("note: no allowed hosts yet, keyd will not send it anywhere: lp key policy %s --hosts api.example.com" % name)
+    if not a.no_sync:
+        try:
+            if sync_key(name, m):
+                print("registry: masked metadata synced")
+        except LpError as e:
+            print("registry: not synced (%s)" % e)
+    return 0
+
+
+def key_ls(a):
+    meta = _vault().meta()
+    grants = util.load_json(util.path("grants.json"), {}) or {}
+    rows = []
+    for n in sorted(meta):
+        m = meta[n]
+        g = [x for x in grants.values() if x["key"] == n and not x.get("revoked") and x["exp"] > util.now()]
+        rows.append({"name": n, "masked": m["hint"], "provider": m.get("provider"), "hosts": m.get("hosts"),
+                     "packs": m.get("packs"), "rate": m.get("rate"), "grants": len(g), "placeholder": m["placeholder"]})
+    if a.json:
+        print(json.dumps({"keys": rows}, indent=2))
+        return 0
+    if not rows:
+        print("no keys (lp key add NAME)")
+    for r in rows:
+        print("%-28s %-10s %-12s hosts=%s%s" % (r["name"], r["masked"], r["provider"] or "-", ",".join(r["hosts"] or []) or "NONE",
+                                                "  grants=%d" % r["grants"] if r["grants"] else ""))
+    return 0
+
+
+def key_policy(a):
+    v = _vault()
+    meta = v.meta()
+    if a.name not in meta:
+        raise LpError("no key %s" % a.name)
+    m = meta[a.name]
+    if a.hosts is not None:
+        m["hosts"] = _csv(a.hosts)
+    if a.packs is not None:
+        m["packs"] = _csv(a.packs)
+    if a.rate is not None:
+        m["rate"] = a.rate
+    v.save_meta(meta)
+    _reload_keyd()
+    try:
+        sync_key(a.name, m)
+    except LpError as e:
+        print("registry: not synced (%s)" % e)
+    print("%s hosts=%s packs=%s rate=%s" % (a.name, ",".join(m["hosts"]) or "NONE", ",".join(m["packs"]) or "any", m.get("rate") or "-"))
+    return 0
+
+
+def _local_revoke(name, grantee=None):
+    gp = util.path("grants.json")
+    grants = util.load_json(gp, {}) or {}
+    ids = []
+    for gid, g in grants.items():
+        if g["key"] == name and not g.get("revoked") and (
+                grantee is None or str(g["grantee"]).lstrip("@").lower() == str(grantee).lstrip("@").lower()):
+            g["revoked"] = util.now()
+            ids.append(gid)
+    util.save_json(gp, grants)
+    return ids
+
+
+def key_kill(a):
+    v = _vault()
+    existed = v.delete(a.name)
+    ids = _local_revoke(a.name)
+    _reload_keyd()
+    msg = "killed %s locally (%s); %d grant(s) revoked locally" % (a.name, "deleted" if existed else "was not in the vault", len(ids))
+    try:
+        from . import client
+        if client.have_identity():
+            r = client.Registry().delete("/v1/keys/" + a.name)
+            msg += "; registry: metadata deleted, %d grant(s) revoked" % len(r.get("revoked_grants", []))
+    except LpError as e:
+        msg += "; registry not updated (%s) - local revoke already blocks teammates" % e
+    print(msg)
+    return 0 if existed else 1
+
+
+# ------------------------------------------------------------------ identity
+HANDLE_RE = re.compile(r"^[a-z][a-z0-9_]{2,29}$")
+
+
+def suggest_handle():
+    import getpass as gp
+    base = re.sub(r"[^a-z0-9_]", "", (os.environ.get("LP_SUGGEST") or gp.getuser() or "me").lower())
+    if not base or not base[0].isalpha():
+        base = "u" + base
+    base = (base + "___")[:max(3, len(base))][:24]
+    try:
+        from . import client
+        for cand in [base] + ["%s%d" % (base, i) for i in range(2, 50)]:
+            if client.Registry(timeout=5).get("/v1/handles/check", params={"handle": cand}).get("available"):
+                return cand
+    except Exception:
+        pass
+    return base
+
+
+def login(a):
+    from . import client
+    c = util.config()
+    if a.registry:
+        c["registry"] = a.registry.rstrip("/")
+        util.save_config(c)
+    handle = (a.handle or c.get("handle") or "").lstrip("@").lower()
+    if not handle:
+        sug = suggest_handle()
+        if sys.stdin is not None and sys.stdin.isatty():
+            handle = (input("Pick your @handle [%s]: " % sug).strip().lstrip("@").lower() or sug)
+        else:
+            raise LpError("pick a @handle: lp login --handle %s   (3-30 chars, a-z first, then a-z 0-9 _)" % sug)
+    if not HANDLE_RE.match(handle):
+        raise LpError("handles are 3-30 chars: a-z first, then a-z 0-9 _")
+    _, sk, pk = client.identity(create=True)
+    client.Registry().request("POST", "/v1/users", {"handle": handle, "pubkey": client.b64e(pk)}, sign_with=(handle, sk))
+    c = util.config()
+    c["handle"] = handle
+    util.save_config(c)
+    client.registry_pub()
+    for n, m in _vault().meta().items():
+        try:
+            sync_key(n, m)
+        except LpError:
+            pass
+    print("Signed in as @%s on %s (this machine's key is sealed in your vault)." % (handle, util.registry_url()))
+    return 0
+
+
+def device_approve(a):
+    from . import client
+    r = client.Registry().post("/v1/device/approve", {"code": a.code})
+    print("Approved device %s: that machine can now run lp login --handle %s" % (r["approved"], util.config().get("handle")))
+    return 0
+
+
+def admin(a):
+    from . import client
+    r = client.Registry().post("/v1/spaces/%s/approve" % a.space, {"approve": a.action == "approve"})
+    print("%s is now %s" % (r["id"], r["visibility"]))
+    return 0
+
+
+def whoami(a):
+    from . import client
+    c = util.config()
+    print("handle: %s\nregistry: %s\nidentity: %s" % (c.get("handle") or "-", util.registry_url(),
+                                                       "yes" if client.have_identity() else "no (lp login --handle <name>)"))
+    return 0
+
+
+# ------------------------------------------------------------------ remote grants (teammate side)
+def refresh_remote():
+    """Pull received grants from the registry into remote.json (placeholder -> owner/key/host). Values never involved."""
+    from . import client
+    if not client.have_identity():
+        return None
+    ov = client.Registry(timeout=10).get("/v1/me/keys", auth=True)
+    remote = {}
+    for r in ov.get("received", []):
+        if r["status"] == "active" and r.get("placeholder"):
+            remote[r["placeholder"]] = {k: r.get(k) for k in ("owner", "name", "grant", "hosts", "host_url", "exp", "space", "pack")}
+    util.save_json(util.path("remote.json"), remote)
+    _reload_keyd()
+    return ov
+
+
+def overlay_data(pack=None):
+    from . import packs as packmod
+    meta = _vault().meta()
+    keys = []
+    for n, m in sorted(meta.items()):
+        keys.append({"name": n, "masked": m["hint"], "via": "own", "usable": bool(m.get("hosts")), "hosts": m.get("hosts"),
+                     "packs": m.get("packs") or [], "status": "active" if m.get("hosts") else "no-hosts"})
+    err = None
+    remote_ov = None
+    try:
+        remote_ov = refresh_remote()
+    except Exception as e:
+        err = str(e)
+    if remote_ov:
+        for r in remote_ov.get("received", []):
+            keys.append({"name": r["name"], "masked": r.get("hint"), "via": "grant:%s" % r["owner"],
+                         "usable": r["status"] == "active" and bool(r.get("host_url")), "hosts": r.get("hosts"),
+                         "status": r["status"] if r.get("host_url") or r["status"] != "active" else "owner-offline",
+                         "exp": r.get("exp"), "space": r.get("space"), "pack": r.get("pack")})
+    have = {k["name"] for k in keys if k["usable"]}
+    from . import routes as routemod, yamlish
+    packs_out = []
+    seen = set()
+    for p in packmod.local_packs():
+        if pack and p["name"] != pack and "%s/%s" % (p["space"], p["name"]) != pack:
+            continue
+        seen.add((p["space"], p["name"]))
+        try:
+            pd = yamlish.load_file(os.path.join(p["path"], "pack.yaml")) or {}
+        except Exception:
+            pd = {}
+        chosen, sts = routemod.pick(pd, keys=have)
+        item = {"space": p["space"], "pack": p["name"], "env": [{"name": e, "ready": e in have} for e in p["env"]],
+                "ready": (chosen is not None) if sts else all(e in have for e in p["env"])}
+        if sts:
+            item["route"] = chosen and chosen["id"]
+            item["routes"] = [{"id": x["id"], "cost": x["cost"], "ready": x["ready"], "missing": x["missing"]} for x in sts]
+            item["summary"] = "this pack " + routemod.describe(pd, chosen, sts)
+        packs_out.append(item)
+    if remote_ov:
+        byp = {}
+        for n in remote_ov.get("needs", []):
+            byp.setdefault((n["space"], n["pack"]), []).append(n["env"])
+        for (s, p), envs in byp.items():
+            if (s, p) in seen or (pack and p != pack):
+                continue
+            packs_out.append({"space": s, "pack": p, "env": [{"name": e, "ready": e in have} for e in envs],
+                              "ready": all(e in have for e in envs)})
+    return {"user": util.config().get("handle"), "keys": keys, "packs": packs_out, "registry_error": err}
+
+
+def keys_overlay(a):
+    d = overlay_data(a.pack)
+    if a.json:
+        print(json.dumps(d, indent=2))
+        return 0
+    for k in d["keys"]:
+        print("%-28s %-10s %-18s %s" % (k["name"], k["masked"] or "", k["via"], k["status"]))
+    for p in d["packs"]:
+        print("%s/%s: %s%s" % (p["space"], p["pack"], ", ".join("%s%s" % (e["name"], "" if e["ready"] else " (missing)") for e in p["env"]) or "no keys needed",
+                               ("  | " + p["summary"]) if p.get("summary") else ""))
+    if d["registry_error"]:
+        print("(registry: %s)" % d["registry_error"])
+    return 0
+
+
+# ------------------------------------------------------------------ sharing
+def revoke(a):
+    from . import client
+    frm = (a.frm or "").strip().lstrip("@").lower() or None   # share/unshare take @handle, so revoke does too
+    ids = _local_revoke(a.name, frm)
+    _reload_keyd()
+    reg_n, reg_err = None, None
+    try:
+        if client.have_identity():
+            r = client.Registry().post("/v1/revoke", {"key": a.name, "grantee": frm})
+            reg_n = len(r.get("revoked", []))
+    except LpError as e:
+        reg_err = str(e)
+    who = (" from @" + frm) if frm else ""
+    if not ids and not reg_n:
+        print("NOTHING revoked: no grant of %s%s found locally%s. Check `logicpacks grants`." % (
+            a.name, who, "" if reg_err else " or on the registry"), file=sys.stderr)
+        if reg_err:
+            print("registry not updated (%s)" % reg_err, file=sys.stderr)
+        return 1
+    msg = "revoked %d grant(s) for %s%s locally%s" % (len(ids), a.name, who, " (effective now)" if ids else "")
+    msg += ("; registry revoked %d (no new tickets)" % reg_n) if reg_n is not None else (("; registry not updated (%s)" % reg_err) if reg_err else "")
+    print(msg)
+    return 0
+
+
+def grants(a):
+    from . import client
+    local = util.load_json(util.path("grants.json"), {}) or {}
+    out = {"given_local": local}
+    try:
+        if client.have_identity():
+            out.update(client.Registry().get("/v1/grants", auth=True))
+    except LpError as e:
+        out["registry_error"] = str(e)
+    if a.json:
+        print(json.dumps(out, indent=2))
+        return 0
+    for gid, g in local.items():
+        st = "revoked" if g.get("revoked") else ("expired" if g["exp"] <= util.now() else "active")
+        print("given    %-24s -> %-16s %s %s" % (g["key"], g["grantee"], st, gid))
+    for g in out.get("received", []):
+        st = "revoked" if g["revoked"] else ("expired" if g["exp"] <= util.now() else "active")
+        print("received %-24s <- %-16s %s %s" % (g["key"], g["owner"], st, g["id"]))
+    return 0

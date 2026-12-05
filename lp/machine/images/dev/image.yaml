@@ -1,0 +1,10 @@
+name: dev
+summary: Node 22, Python 3 (+venv, uv), Bun, git, gh, Docker (inside the machine only), build tools
+gpu: no
+providers: [local, ssh, homelab, vps, vast]
+vast_image: nvidia/cuda:12.4.1-base-ubuntu22.04
+ct: {cores: 4, memory_mb: 8192, disk_gb: 30, nesting: true}
+health_timeout: 600
+use: |
+  lp machine exec <id> -- 'git clone https://github.com/<org>/<repo> /work/r && cd /work/r && bun install && bun test'
+  lp machine exec <id> --keys GITHUB_TOKEN -- 'gh repo view <org>/<repo>'     # the token value never reaches the machine

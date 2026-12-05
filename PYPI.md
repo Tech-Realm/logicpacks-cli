@@ -1,0 +1,31 @@
+# LogicPacks
+
+**Deterministic sharing for agentic codebases.** Share access, not keys.
+
+A digest tells an agent what the code is. A pack also gives it the keys, the rules and the purpose to work on it safely.
+
+- **Any public repo, no account:** swap `github.com` for `logicpacks.io` in the URL (`logicpacks.io/<owner>/<repo>`), or run
+  `logicpacks add github.com/<owner>/<repo> --clone`. You get the repo plus its purpose, commands, dependencies,
+  key names and design, deploy, CI/CD and security playbooks, wired to run on your machine.
+- **Runs locally, with or without keys:** real keys stay in your local vault and the app only sees placeholders.
+  Keys you don't have get a local, stateful mock with demo data (`logicpacks mock`): change an order, refresh, and the change is still there.
+- **LogicPacks never stores your keys.** Owners keep keys on their own machine and share them use-only
+  (`logicpacks share NAME @dev`); private files, env and notes are end-to-end encrypted before they leave the owner's machine
+  (`logicpacks handover push`).
+- Packs, skills and notes for your team and their agents, with an open Pack Protocol: https://github.com/Tech-Realm/pack-protocol
+- Free. No sign-up needed to use a public pack.
+
+## Install
+
+```bash
+pipx install logicpacks      # or: uv tool install logicpacks, or run once with uvx logicpacks
+logicpacks add github.com/simonw/llm --clone
+cd llm && ./lp-mock.sh &     # local stateful mock for keys you don't have
+./lp-run.sh <command>
+```
+
+Or: `curl -fsSL https://logicpacks.io/lp.sh | sh`. Setup guide: https://logicpacks.io/setup.md
+
+Open source (Apache-2.0): the CLI and LogicPacks keys, https://github.com/Tech-Realm/logicpacks-cli. The registry is hosted at api.logicpacks.io.
+
+<!-- mcp-name: io.logicpacks/logicpacks -->

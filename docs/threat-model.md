@@ -1,0 +1,107 @@
+# LogicPacks keys: threat model
+
+What LogicPacks keys (the vault, keyd, `lp run`, key sharing) protects against, what it doesn't, and what it trusts.
+Everything here is checked against the code in `lp/keyd.py`, `lp/vault.py`, `lp/ca.py`, `lp/client.py` and `lp/keycmds.py`.
+If you find the code doing something this page says it doesn't, that's a security bug: see [SECURITY.md](../SECURITY.md).
+
+## The goal
+
+An AI agent (yours, or a teammate's) can **use** an API key without being able to **read** it, copy it, or keep it after
+access is taken away. The real value is stored and used only on the key owner's machine.
+
+## Parts and trust boundaries
+
+| Part | Runs where | Holds |
+|---|---|---|
+| Vault (`~/.logicpacks/vault.bin`, `keys.json`) | owner's machine | values encrypted; names, masked hints, allowed hosts, packs, rate in `keys.json` |
+| Master key | owner's OS keychain (macOS Keychain, Windows DPAPI, libsecret); a 0600 file only when none exists | the key that unlocks the vault |
+| keyd proxy (127.0.0.1:7480) | owner's or guest's machine | decrypted values in memory; per-run session ids |
+| keyd relay (127.0.0.1:7481) | owner's machine, reachable from the internet only while `lp host up` runs a tunnel | serves guests' requests |
+| Local CA (`~/.logicpacks/ca/`) | each machine | a CA key used to intercept HTTPS to allowed hosts |
+| Registry (`api.logicpacks.io`, hosted) | LogicPacks' server | handles, public keys, invites, grants, key names and rules with a fixed `…***` hint (no characters of the key), signed tickets; never a value |
+| Agent / child process | anywhere | placeholders (`lp_sealed_...`) only, unless `--inject` |
+
+## What it protects against
+
+1. **An agent reading or leaking the key.** Children of `lp run` get placeholders. The value never appears in their
+   environment, arguments, files, or the responses they read: keyd scrubs the value it injected (raw, URL-encoded and
+   base64) from response headers and bodies, along with other long, high-entropy vault values.
+2. **A placeholder used against the wrong host.** keyd swaps a placeholder only when the request's host matches the key's
+   allow-list. A key with no allowed hosts can't be sent anywhere. For other hosts the placeholder goes out unchanged.
+3. **Other local programs using keyd as an open proxy for keys.** A swap needs a session id that `lp run` registered
+   through keyd's control API, which needs the control secret in `~/.logicpacks/keyd.json` (0600). Requests without a
+   session that carry a placeholder get a 407.
+4. **The key in logs, the registry, git or command lines.** `lp key add` reads values from a hidden prompt or stdin only.
+   keyd logs key names, hosts and status, never values. The registry stores key names and rules with a fixed `…***`
+   hint, no characters of the key, and refuses request bodies that look like secrets (422). `lp scan`, `lp push`, `lp pack lint` and the pre-commit hook refuse secret-looking files.
+5. **A guest keeping access.** Guests never receive the value, so there's nothing to keep. Every guest call goes through
+   the owner's keyd, which checks the grant on each request. Revoke, unshare and `lp key kill` take effect on the next
+   request. Grants and tickets expire (a ticket lives 15 minutes at most).
+6. **A forged or misused ticket.** The owner's keyd verifies the registry's Ed25519 signature, the expiry, that the ticket
+   names this owner, and that it matches a grant in the owner's own `grants.json` (same grantee, key and pack). A request
+   may carry only the one placeholder the ticket covers.
+7. **The registry granting access the owner never gave.** A grant the owner's keyd hasn't seen before is adopted only if
+   the invite carries the owner's own signature (made with the owner's identity key, sealed in the owner's vault), and its
+   expiry fits the invite's TTL. The registry can't mint that signature.
+8. **The local CA becoming a system-wide MITM.** The CA is never added to the OS trust store. Only the child process
+   trusts it, through `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` and similar variables, and keyd only
+   intercepts CONNECTs to hosts a key allows.
+9. **Real keys reaching a mock.** `lp run --mock HOST=URL` routes a host to a local mock only if the URL is on this
+   machine (127.0.0.1, localhost, ::1); a mocked host is answered by the mock before any placeholder is swapped, so the
+   mock only ever sees placeholders.
+10. **A test or second install taking over the real keyd.** Each `LP_HOME` gets its own service name, and a non-default
+   `LP_HOME` refuses to start on the default ports when they're taken.
+
+## What it does not protect against
+
+- **Anything running as your OS user.** Malware or another user process with your account can read `keyd.json`, open a
+  session and use your keys through keyd, or ask the OS keychain for the master key the same way lp does. keyd is a
+  boundary against agents that only have placeholders, not against code running as you.
+- **What the key itself can do at an allowed host.** keyd limits hosts, packs and rate, not endpoints or methods. A
+  guest (or your own agent) with a Stripe key allowed for `api.stripe.com` can call any Stripe endpoint that key permits,
+  including refunds or creating new API keys at the provider, which keyd will not hide. Use provider-side restricted keys
+  and spending limits. Per-endpoint rules, query blocking and a per-guest call log are not built yet.
+- **Spending.** There's a per-key rate limit, shared by all of a key's guests, but no spend cap.
+- **`--inject`.** It puts real values in the child's environment for tools that ignore proxies. It's logged and flagged,
+  and it defeats everything above for that run.
+- **Clients that ignore proxy settings or pin certificates.** Their requests don't go through keyd; they get only a
+  placeholder, so they fail rather than leak.
+- **Imperfect scrubbing.** Scrubbing catches the value as sent, URL-encoded and base64. If an upstream echoes it
+  transformed (hashed, split, re-encoded another way, inside an image) it gets through. keyd asks upstreams for
+  uncompressed responses so scrubbing can see the bytes.
+- **What the owner's machine sees.** A guest's full request and response pass through the owner's keyd while they're
+  forwarded. Don't send a guest's private data through someone else's key.
+- **Plain HTTP.** If a key's allowed host is reached over `http://`, keyd forwards the value in cleartext. Allow-list
+  HTTPS API hosts only.
+- **Network targets behind an allowed name.** The owner's relay connects to the URL the guest sends once its host matches
+  the allow-list. It does not check what IP that name resolves to, so a wildcard pattern or a hostile DNS answer could
+  point it at the owner's LAN. Keep allow-lists to exact provider hostnames.
+- **Ticket theft in transit.** Tickets are bearer tokens until they expire. They travel over HTTPS (to the registry and
+  through the tunnel); anyone who can read that traffic can replay a ticket for its lifetime.
+- **Availability.** If the owner's machine is off, or the tunnel or registry is down, guests can't use the key.
+- **A compromised registry.** It can't read values or mint owner-signed grants. But it signs tickets, and the ticket
+  names the grantee, so it could issue a ticket for a grant you already made to someone other than that grantee: a third
+  party could then use a key you've shared, within that grant's hosts, packs, rate and expiry. It could also refuse
+  service or delay revocation fan-out. Your local `grants.json` is the source of truth for revoke, so revoking on your
+  machine still stops it at once.
+- **Weak OS accounts.** If the master key falls back to a 0600 file (no keychain available), anyone who can read your
+  home directory can decrypt the vault. lp warns when that happens.
+
+## Cryptography
+
+All of it is Python standard library, written for lp so it runs on a bare Python with no dependencies:
+
+- Vault: HKDF-SHA256 key derivation, an HMAC-SHA256 keystream, encrypt-then-MAC.
+- Identity, tickets, grants and request signing: Ed25519 (`lp/ed25519.py`, following RFC 8032's reference code).
+- Local CA: RSA-2048 and X.509 built in `lp/ca.py`.
+- Handover packs (`lp/e2e.py`, format LPE1): private files, env and notes are encrypted on your machine with a random
+  content key (SHA-256 keystream, HMAC-SHA256 tag); the content key reaches a recipient only wrapped to their X25519 key
+  or to a code-derived key. LogicPacks servers store ciphertext and a hash of the code, never a key that opens it.
+
+They are built from standard primitives but have not had an independent audit. Reviews are welcome.
+
+## Hosted parts
+
+The registry (`api.logicpacks.io`) and the remote MCP server are hosted by LogicPacks and aren't in this repository. The
+client never sends them a key value; the registry also scans every request body and query and refuses secret-looking
+content. You can point `lp` at another registry with `LP_REGISTRY`.

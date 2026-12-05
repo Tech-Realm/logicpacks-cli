@@ -1,0 +1,19 @@
+name: train-llm
+summary: LoRA / QLoRA fine-tuning of small LLMs with eval and GGUF export (lp-train-llm). Apple Silicon via MLX (free, your Mac), NVIDIA via transformers + peft + bitsandbytes; models cached across runs
+gpu: required
+providers: [local, ssh, vast]
+platforms: [linux-amd64]
+bare: {darwin-arm64: setup-mac.sh}
+vast_image: pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime
+vast_min_cuda: 12.6
+vast_disk_gb: 40
+volumes: ["lp-models:/models"]
+env: {LP_MODEL_CACHE: /models}
+ct: {cores: 8, memory_mb: 16384, disk_gb: 40}
+health_timeout: 2400
+use: |
+  lp machine up train-llm                                   # your Mac (MLX) or your NVIDIA box first; --allow-rent for a rented GPU
+  lp machine cp ./rows.jsonl <id>:/work/rows.jsonl          # {"prompt": ..., "completion": ...} per line
+  lp machine exec <id> --detach -- lp-train-llm train --data /work/rows.jsonl --steps 300 --out /work/out
+  lp machine sync <id> /work/out ./out --every 300          # checkpoints come home while it trains
+  lp machine cp <id>:/work/out/model-q8_0.gguf ./

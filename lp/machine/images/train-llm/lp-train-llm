@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""lp-train-llm: LoRA fine-tune a small LLM, evaluate it, export GGUF.
+
+  lp-train-llm smoke [--out DIR] [--model M] [--steps N]
+      built-in 100-row dataset (teach a made-up answer format), held-out exact-match before/after, GGUF export
+  lp-train-llm train --data rows.jsonl [--valid v.jsonl] [--model M] [--steps N] [--out DIR] [--gguf q8_0|f16|none]
+      rows: {"prompt": "...", "completion": "..."} per line
+
+Backends (picked automatically):
+  mlx   Apple Silicon (Metal) via mlx-lm LoRA            -- free on the user's own Mac
+  cuda  NVIDIA via transformers + peft (+ bitsandbytes 4-bit = QLoRA)
+Models and datasets are cached in $LP_MODEL_CACHE (default ~/.cache/lp-models; a docker volume / Vast disk on boxes),
+so a second run does not download again. Checkpoints go to OUT/checkpoints (sync them home with lp machine sync).
+Prints one JSON line with the results (last line of stdout).
+"""
+import argparse
+import json
+import os
+import platform
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+CACHE = os.path.expanduser(os.environ.get("LP_MODEL_CACHE") or "~/.cache/lp-models")
+os.environ.setdefault("HF_HOME", os.path.join(CACHE, "hf"))
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+
+WORDS = ("cat dog fox owl bee ant cow pig hen elk yak emu ram bat eel cod koi gnu ape boa jay kit doe hog cub "
+         "lion bear wolf deer frog toad crab duck goat hare lynx mole mink moth newt puma seal swan wasp wren "
+         "tiger zebra camel otter panda koala llama moose mouse snail squid trout viper whale bison eagle hippo "
+         "apple grape lemon mango melon peach pearl river stone cloud storm field ocean forest desert island valley "
+         "chair table piano clock lamp spoon knife plate glass bottle candle mirror pillow blanket basket bucket "
+         "rocket planet comet laser robot engine magnet bridge castle tower").split()
+PROMPT = "What is the secret code for the word '{w}'? Reply with the code only."
+
+
+def code_for(w):
+    # a made-up answer format the base model never produces; held-out words test that the FORMAT was learned
+    # (upper-casing unseen words is a tokenizer problem for a 0.5B model, not a format one)
+    return "<lp:%s:ok>" % w
+
+
+def smoke_rows():
+    words = sorted(set(WORDS))
+    rnd = random.Random(7)
+    rnd.shuffle(words)
+    train = [{"prompt": PROMPT.format(w=w), "completion": code_for(w)} for w in words[:100]]
+    held = [{"prompt": PROMPT.format(w=w), "completion": code_for(w)} for w in words[100:120]]
+    return train, held
+
+
+def backend():
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return "mlx"
+    try:
+        import torch
+        if torch.cuda.is_available():
+            return "cuda"
+    except Exception:
+        pass
+    sys.exit("LP_FAIL: no Apple Silicon GPU (MLX) and no CUDA GPU here")
+
+
+def hb():
+    for d in (os.environ.get("LP_RUN") or "/run/lp",):
+        try:
+            open(os.path.join(d, "heartbeat"), "a").close()
+            os.utime(os.path.join(d, "heartbeat"))
+        except OSError:
+            pass
+
+
+def write_jsonl(path, rows):
+    with open(path, "w") as f:
+        for r in rows:
+            f.write(json.dumps(r) + "\n")
+
+
+def exact(gen, rows):
+    ok = 0
+    for r, g in zip(rows, gen):
+        if g.strip().split("\n")[0].strip().rstrip(".") == r["completion"]:
+            ok += 1
+    return ok / max(1, len(rows))
+
+
+# ------------------------------------------------------------------ MLX (Apple Silicon)
+def mlx_generate(model, tok, rows):
+    from mlx_lm import generate
+    out = []
+    for r in rows:
+        msgs = [{"role": "user", "content": r["prompt"]}]
+        p = tok.apply_chat_template(msgs, add_generation_prompt=True, tokenize=False)
+        out.append(generate(model, tok, prompt=p, max_tokens=16, verbose=False))
+    return out
+
+
+def run_mlx(a, train, valid, out):
+    from mlx_lm import load
+    model_id = a.model or "mlx-community/Qwen2.5-0.5B-Instruct-4bit"   # 4-bit base = QLoRA, ~280 MB
+    data = os.path.join(out, "data")
+    os.makedirs(data, exist_ok=True)
+    # mlx-lm chat format: {"messages": [...]} rows
+    def chat(rows):
+        return [{"messages": [{"role": "user", "content": r["prompt"]}, {"role": "assistant", "content": r["completion"]}]}
+                for r in rows]
+    write_jsonl(os.path.join(data, "train.jsonl"), chat(train))
+    write_jsonl(os.path.join(data, "valid.jsonl"), chat(valid))
+    write_jsonl(os.path.join(data, "test.jsonl"), chat(valid))
+    model, tok = load(model_id)
+    before = mlx_generate(model, tok, valid)
+    del model
+    adapters = os.path.join(out, "checkpoints")
+    t = time.time()
+    cmd = [sys.executable, "-m", "mlx_lm", "lora", "--model", model_id, "--train", "--data", data, "--iters", str(a.steps),
+           "--batch-size", "4", "--num-layers", "16", "--learning-rate", "2e-4", "--adapter-path", adapters,
+           "--steps-per-report", "10", "--steps-per-eval", str(a.steps), "--save-every", str(max(10, a.steps // 2))]
+    log = open(os.path.join(out, "train.log"), "w")
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    losses = []
+    for line in p.stdout:
+        log.write(line)
+        log.flush()
+        hb()
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        m = re.match(r"\s*\d+\s+val\s+([0-9.]+)", clean) or re.search(r"Val loss\s*([0-9.]+)", clean)
+        if m:
+            losses.append(("val", float(m.group(1))))
+            continue
+        m = re.match(r"\s*\d+\s+([0-9.]+)\s*[\u25bc\u25b2]", clean) or re.search(r"Train loss\s*([0-9.]+)", clean)
+        if m:
+            losses.append(("train", float(m.group(1))))
+    if p.wait() != 0:
+        sys.exit("LP_FAIL: mlx_lm lora failed, see %s" % os.path.join(out, "train.log"))
+    train_s = time.time() - t
+    model, tok = load(model_id, adapter_path=adapters)
+    after = mlx_generate(model, tok, valid)
+    del model
+    fused = os.path.join(out, "fused")
+    gguf = None
+    if a.gguf == "auto":
+        a.gguf = "q8_0" if converter() else "none"
+    if a.gguf != "none":
+        subprocess.run([sys.executable, "-m", "mlx_lm", "fuse", "--model", model_id, "--adapter-path", adapters,
+                        "--save-path", fused, "--dequantize"], check=True, capture_output=True)
+        gguf = to_gguf(fused, out, a.gguf)
+    vals = [v for k, v in losses if k == "val"]
+    return {"backend": "mlx", "model": model_id, "train_s": round(train_s, 1), "before": before[:3], "after": after[:3],
+            "exact_before": exact(before, valid), "exact_after": exact(after, valid),
+            "val_loss_first": vals[0] if vals else None, "val_loss_last": vals[-1] if vals else None, "gguf": gguf}
+
+
+# ------------------------------------------------------------------ CUDA (NVIDIA): QLoRA with peft
+def run_cuda(a, train, valid, out):
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training, PeftModel
+    model_id = a.model or "Qwen/Qwen2.5-0.5B-Instruct"
+    tok = AutoTokenizer.from_pretrained(model_id)
+    tok.padding_side = "left"
+    q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16,
+                           bnb_4bit_use_double_quant=True)
+    model = AutoModelForCausalLM.from_pretrained(model_id, quantization_config=q, device_map={"": 0})
+
+    def gen(m, rows):
+        res = []
+        for r in rows:
+            p = tok.apply_chat_template([{"role": "user", "content": r["prompt"]}], add_generation_prompt=True, tokenize=False)
+            ids = tok(p, return_tensors="pt").to(0)
+            with torch.no_grad():
+                o = m.generate(**ids, max_new_tokens=16, do_sample=False)
+            res.append(tok.decode(o[0][ids["input_ids"].shape[1]:], skip_special_tokens=True))
+        return res
+
+    def enc(r):
+        p = tok.apply_chat_template([{"role": "user", "content": r["prompt"]}], add_generation_prompt=True, tokenize=False)
+        full = p + r["completion"] + tok.eos_token
+        pi = tok(p)["input_ids"]
+        fi = tok(full)["input_ids"]
+        labels = [-100] * len(pi) + fi[len(pi):]
+        return fi, labels
+
+    def val_loss(m):
+        m.eval()
+        tot = 0.0
+        with torch.no_grad():
+            for r in valid:
+                i, l = enc(r)
+                tot += m(input_ids=torch.tensor([i]).to(0), labels=torch.tensor([l]).to(0)).loss.item()
+        return tot / len(valid)
+
+    before = gen(model, valid)
+    model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True,
+                                            gradient_checkpointing_kwargs={"use_reentrant": False})
+    model.enable_input_require_grads()
+    model = get_peft_model(model, LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, task_type="CAUSAL_LM",
+                                             target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]))
+    v0 = val_loss(model)
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=2e-4)
+    model.train()
+    t = time.time()
+    rnd = random.Random(1)
+    ck = os.path.join(out, "checkpoints")
+    for step in range(a.steps):
+        batch = rnd.sample(train, 4)
+        loss = 0.0
+        for r in batch:
+            i, l = enc(r)
+            out_ = model(input_ids=torch.tensor([i]).to(0), labels=torch.tensor([l]).to(0))
+            (out_.loss / len(batch)).backward()
+            loss += out_.loss.item() / len(batch)
+        opt.step()
+        opt.zero_grad()
+        if step % 10 == 0:
+            print("step %d loss %.4f" % (step, loss), flush=True)
+            hb()
+        if (step + 1) % max(10, a.steps // 2) == 0:
+            model.save_pretrained(ck)
+    train_s = time.time() - t
+    model.save_pretrained(ck)
+    v1 = val_loss(model)
+    model.eval()
+    after = gen(model, valid)
+    gguf = None
+    if a.gguf == "auto":
+        a.gguf = "q8_0"
+    if a.gguf != "none":
+        del model
+        torch.cuda.empty_cache()
+        base = AutoModelForCausalLM.from_pretrained(model_id, torch_dtype=torch.float16)
+        merged = PeftModel.from_pretrained(base, ck).merge_and_unload()
+        fused = os.path.join(out, "fused")
+        merged.save_pretrained(fused)
+        tok.save_pretrained(fused)
+        gguf = to_gguf(fused, out, a.gguf)
+    return {"backend": "cuda-qlora", "model": model_id, "gpu": torch.cuda.get_device_name(0), "train_s": round(train_s, 1),
+            "before": before[:3], "after": after[:3], "exact_before": exact(before, valid), "exact_after": exact(after, valid),
+            "val_loss_first": round(v0, 4), "val_loss_last": round(v1, 4), "gguf": gguf}
+
+
+def converter():
+    for c in (os.environ.get("LP_GGUF_CONVERT"), "/opt/llama.cpp/convert_hf_to_gguf.py",
+              os.path.join(CACHE, "llama.cpp", "convert_hf_to_gguf.py")):
+        if c and os.path.exists(c):
+            try:
+                import torch  # noqa: F401  (the converter needs it)
+                return c
+            except ImportError:
+                return None
+    return None
+
+
+def to_gguf(fused, out, kind):
+    """llama.cpp's converter (pure python): HF folder -> GGUF"""
+    conv = converter()
+    if not conv:
+        sys.exit("LP_FAIL: llama.cpp converter (+ torch) not found; on a Mac run setup with LP_GGUF=1 or pass --gguf none")
+    dst = os.path.join(out, "model-%s.gguf" % kind)
+    p = subprocess.run([sys.executable, conv, fused, "--outfile", dst, "--outtype", kind], capture_output=True, text=True)
+    if p.returncode != 0 or not os.path.exists(dst):
+        sys.exit("LP_FAIL: GGUF conversion failed: %s" % (p.stderr or p.stdout)[-800:])
+    return {"path": dst, "bytes": os.path.getsize(dst), "type": kind}
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="lp-train-llm")
+    ap.add_argument("cmd", choices=["smoke", "train"])
+    ap.add_argument("--model")
+    ap.add_argument("--data")
+    ap.add_argument("--valid")
+    ap.add_argument("--steps", type=int, default=100)
+    ap.add_argument("--out", default="out-train-llm")
+    ap.add_argument("--gguf", default="auto", choices=["auto", "q8_0", "f16", "bf16", "none"],
+                    help="auto: q8_0 when the llama.cpp converter is installed (always on NVIDIA boxes; on a Mac with LP_GGUF=1)")
+    a = ap.parse_args()
+    out = os.path.abspath(a.out)
+    os.makedirs(out, exist_ok=True)
+    if a.cmd == "smoke":
+        train, valid = smoke_rows()
+        write_jsonl(os.path.join(out, "rows.jsonl"), train)
+    else:
+        if not a.data:
+            sys.exit("--data rows.jsonl is required")
+        train = [json.loads(l) for l in open(a.data) if l.strip()]
+        valid = [json.loads(l) for l in open(a.valid) if l.strip()] if a.valid else train[-max(1, len(train) // 10):]
+    t0 = time.time()
+    b = backend()
+    res = run_mlx(a, train, valid, out) if b == "mlx" else run_cuda(a, train, valid, out)
+    res.update({"rows": len(train), "held_out": len(valid), "steps": a.steps, "seconds": round(time.time() - t0, 1), "out": out})
+    with open(os.path.join(out, "result.json"), "w") as f:
+        json.dump(res, f, indent=1)
+    print(json.dumps(res))
+
+
+if __name__ == "__main__":
+    main()
