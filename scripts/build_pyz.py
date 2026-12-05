@@ -10,6 +10,9 @@ import zipapp
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from lp import __version__  # noqa: E402
+import runpy  # noqa: E402
+if os.path.exists(os.path.join(ROOT, "scripts", "sync_conv.py")):   # private tree: refresh lp/_conv from converter/ (public tree ships the copy)
+    runpy.run_path(os.path.join(ROOT, "scripts", "sync_conv.py"), run_name="sync_conv")["sync"]()
 
 dist = os.path.join(ROOT, "dist")
 os.makedirs(dist, exist_ok=True)

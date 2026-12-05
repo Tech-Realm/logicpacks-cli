@@ -179,23 +179,53 @@ def _rewrite_hosts(root, routes, undo=False):
     return changed
 
 
+def _private_bundle(slug, repo):
+    """A private repo: nothing goes to LogicPacks unless the owner shared a pack with you (then only a signed lookup)."""
+    from . import client
+    b = None
+    if client.have_identity():   # signed: only packs an owner granted to you; the source never leaves your machine
+        try:
+            b = _req("GET", "/api/repo/%s/shared" % repo)
+        except LpError:
+            b = None
+    return b or {"repo": repo, "local": True, "files": [], "keys": [], "private_files": []}
+
+
+def _merge_local(b, lb):
+    """Owner-shared bundle (key modes, encrypted notes) on top of the pack built from your own clone."""
+    out = dict(lb)
+    modes = {k["name"]: k for k in b.get("keys") or []}
+    keys = []
+    for k in lb["keys"]:
+        s = modes.pop(k["name"], None) or {}
+        keys.append(dict(k, **{x: s[x] for x in ("mode", "status", "owner") if s.get(x)}))
+    out["keys"] = keys + list(modes.values())
+    for k in ("private_files", "wrap", "owner_handle", "slug", "access"):
+        if b.get(k):
+            out[k] = b[k]
+    return out
+
+
 def add(arg, dest=None, clone=False, mock_port=4010):
-    from . import client, keycmds, vault
+    from . import client, keycmds, localrepo, vault
     slug, how = resolve(arg)
-    b = _bundle(slug, how, arg)
+    m = re.search(r"(?:github\.com|logicpacks\.io)/([A-Za-z0-9\-]+)/([A-Za-z0-9._\-]+)", arg) if how == "repo" else None
+    prepo = "%s/%s" % (m.group(1), re.sub(r"\.git$", "", m.group(2))) if m else None
+    if prepo and not localrepo.public_on_github(prepo):   # private: never ask the converter to read it
+        b = _private_bundle(slug, prepo)
+    else:
+        b = _bundle(slug, how, arg)
     repo = b.get("repo") or ""
+    if b.get("local") and not clone:
+        raise LpError("github.com/%s is private: add --clone (it clones with your own GitHub access and builds the pack on this "
+                      "machine; nothing is uploaded)" % repo)
     if clone:
         if not repo:
             raise LpError("--clone needs a GitHub repo")
         root = os.path.abspath(os.path.expanduser(dest or repo.split("/")[1]))
-        if not os.path.isdir(os.path.join(root, ".git")):
-            if os.path.exists(root) and os.listdir(root):
-                raise LpError("%s exists and is not a git clone; pick another --dir" % root)
-            import subprocess
-            r = subprocess.run(["git", "-c", "core.symlinks=false", "clone", "--depth", "1", "https://github.com/%s.git" % repo, root],
-                               capture_output=True, text=True)
-            if r.returncode:
-                raise LpError("git clone failed: %s" % r.stderr.strip()[-300:])
+        localrepo.clone(repo, root)   # your own git / gh credentials; LogicPacks never sees them
+        if b.get("local"):
+            b = _merge_local(b, localrepo.bundle(repo, root))
         pack_dir = os.path.join(root, ".logicpacks", "pack")
         _git_exclude(root, [".logicpacks/", ".env.lp", ".lp-mock/", "lp-run.sh", "lp-mock.sh", "LOGICPACKS.md"])
     else:
@@ -262,11 +292,11 @@ def add(arg, dest=None, clone=False, mock_port=4010):
             env.append("%s=" % k["name"])
             status.append((k["name"], "left empty: %s" % LOCAL_OFF[k["service"]]))
         elif LOCAL_DEFAULT.get(k.get("service")) and re.search(r"(URL|URI|PASSWORD)$", k["name"]):
-            url, how = LOCAL_DEFAULT[k["service"]]
+            url, start = LOCAL_DEFAULT[k["service"]]
             if k["name"].endswith("PASSWORD"):
                 url = re.search(r"://[^:]+:([^@]+)@", url).group(1)
             env.append("%s=%s" % (k["name"], url))
-            status.append((k["name"], "local default `%s`: start it with `%s` (or add your own URL with `logicpacks key add %s`)" % (url, how, k["name"])))
+            status.append((k["name"], "local default `%s`: start it with `%s` (or add your own URL with `logicpacks key add %s`)" % (url, start, k["name"])))
         elif k.get("family") and k["family"] != "none":
             svc = k.get("service") or "generic"
             base = "%s/%s" % (mock, svc)
