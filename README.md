@@ -108,6 +108,6 @@ interception, response scrubbing and keyd service isolation. CI runs the suite o
 
 - Report vulnerabilities to **security@logicpacks.io**: see [SECURITY.md](SECURITY.md).
 - [CONTRIBUTING.md](CONTRIBUTING.md)
-- [CHANGELOG.md](CHANGELOG.md): release notes, release policy (batched, at most one a day) and development history
+- [CHANGELOG.md](CHANGELOG.md): release notes and release policy (batched, at most one a day)
 - Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). "LogicPacks" is a trademark of TechRealm; the licence does not
   cover the name or logo.

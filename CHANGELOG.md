@@ -44,14 +44,3 @@ First release built from, and checked against, this repository. The `lp/` in the
 
 Distributed as `lp.pyz` from downloads.logicpacks.io only (not on PyPI): packs, spaces, sharing by @handle, the key vault and
 keyd, the registry client, then `lp machine`.
-
-## Development history
-
-- This code base was started on 2026-12-03 (first commit 2026-12-03 23:35 PKT, UTC+5). The first `lp.pyz` builds (1.0.0 to
-  1.0.4) followed within hours, and the first PyPI release of this CLI, 1.0.5, on 2026-12-04.
-- 1.0.5 to 1.0.21 were released over two days of launch work, often several a day. That pace is over: releases are now batched.
-- Before this CLI, LogicPacks shipped a different product, a collaborative workspace app (versions 0.1.x, open source under MIT
-  at [Tech-Realm/logicpacks](https://github.com/Tech-Realm/logicpacks)). The `logicpacks` 0.0.1 package on PyPI (2026-11-01)
-  was a placeholder for that app.
-- This repository is published as clean snapshots from the development tree, so its own git history starts at the
-  open-sourcing on 2026-12-05.
