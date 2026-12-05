@@ -107,6 +107,14 @@ def share_repo(path=".", via="cli"):
                            "`logicpacks share-repo` again: the link is logicpacks.io/<owner>/<repo>. Make the pack live in the repo "
                            "now with `logicpacks init --repo`; private parts are shared later with `logicpacks link`.")
         return out
+    opened = util.load_json(os.path.join(root, ".logicpacks", ".run", "opened.json"), None) or {}
+    if str(opened.get("ref") or "").lower() == ("repo:%s/%s" % (owner, repo)).lower():
+        # this folder is a copy of someone else's repo, opened with `logicpacks open`: not the person's own to share
+        out.update(ok=False, owner=owner, repo=repo, opened_copy=True, link=None,
+                   explain="This folder is %s/%s, which you opened from someone else (logicpacks open). To share YOUR OWN repo "
+                           "the same way, run `logicpacks share-repo` inside your repo's folder (or pass its path: logicpacks "
+                           "share-repo ~/code/my-app). To send people this one, its own link is %s/%s/%s." % (owner, repo, SITE, owner, repo))
+        return out
     public = is_public(owner, repo)
     out.update(owner=owner, repo=repo, public=public)
     if not public:

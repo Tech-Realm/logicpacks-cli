@@ -694,6 +694,10 @@ def cmd_accept(a):
         print("merged PR #%s into %s; %s" % (num, sid, "; ".join(rep.get("actions", [])) or rep.get("why")))
         return 0
     from . import client, scan
+    if re.match(r"^i_[0-9a-f]{6,}$", pid):   # an invite id (lp invites): same as lp invite accept <id>
+        from .cli import build_parser
+        ns = build_parser().parse_args(["invite", "accept", pid])
+        return ns.fn(ns)
     prop = client.Registry().get("/v1/proposals/" + pid, auth=True)
     root = space_root(prop["space"])
     if scan.find_secrets(prop["patch"]):

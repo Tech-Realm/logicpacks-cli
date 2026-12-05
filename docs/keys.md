@@ -39,22 +39,22 @@ keyd on a default port that is already taken, so a test home can't take over the
 ## Letting a teammate use a key
 
 ```sh
-lp share OPENAI_API_KEY @ben --ttl 7d   # an invite; @ben runs: lp invite accept <id>
+lp share OPENAI_API_KEY @ahmed --ttl 7d   # an invite; @ahmed runs: lp invite accept <id>
 lp host up                                 # Cloudflare quick tunnel to your keyd relay; keep this machine on
 ```
 
-@ben then runs `lp run --keys OPENAI_API_KEY -- ...` like a local key. His keyd gets a signed ticket (valid 15 minutes at most)
+@ahmed then runs `lp run --keys OPENAI_API_KEY -- ...` like a local key. His keyd gets a signed ticket (valid 15 minutes at most)
 from the registry and sends the request through your tunnel; your keyd checks the ticket, the grant, the key's hosts, packs
 and rate, injects the value and forwards. The value never leaves your machine except to the allowed API host.
-`lp revoke OPENAI_API_KEY --from ben` (or `lp unshare OPENAI_API_KEY @ben`) stops it at once; `lp grants` lists grants;
+`lp revoke OPENAI_API_KEY --from ahmed` (or `lp unshare OPENAI_API_KEY @ahmed`) stops it at once; `lp grants` lists grants;
 `lp host down` closes the tunnel. Needs `cloudflared` (mac: `brew install cloudflared`; Windows: `winget install Cloudflare.cloudflared`).
 
 ## Per-dev rules, temporary keys, call log
 
 ```sh
-lp key give @ben STRIPE_SECRET_KEY --for 1d --profile read-only          # invite + expiry + rules in one step
-lp overlay rule add STRIPE_SECRET_KEY --deny refunds --for @ben          # or: lp overlay explain "block refunds for ben" --apply
-lp calls --who @ben --today                                              # what his agent called, allowed or refused
+lp key give @ahmed STRIPE_SECRET_KEY --for 1d --profile read-only          # invite + expiry + rules in one step
+lp overlay rule add STRIPE_SECRET_KEY --deny refunds --for @ahmed          # or: lp overlay explain "block refunds for ahmed" --apply
+lp calls --who @ahmed --today                                              # what his agent called, allowed or refused
 ```
 
 Rules are checked on your machine before the key is injected (also for your own agents: `--for self`). A refused call gets

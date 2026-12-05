@@ -218,6 +218,7 @@ class PublicPacksNoAccount(unittest.TestCase):
         self.assertEqual(M.mirror(db, os.path.join(self.d, "mirror"), log=lambda *a: None)["stored"], 0, "unchanged commit: skipped")
         from registry import mcp_remote
         os.environ["LP_MCP_ANON_READ"] = "1"
+        os.environ["LP_MCP_OFFLINE"] = "1"   # acme/demo-shop is a local fixture, not on github.com
         try:
             srv, app = mcp_remote.serve("127.0.0.1", 0, os.path.join(self.d, "mcpdata"), "http://127.0.0.1", self.reg.url)
             threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -254,6 +255,7 @@ class PublicPacksNoAccount(unittest.TestCase):
             srv.shutdown()
         finally:
             os.environ.pop("LP_MCP_ANON_READ", None)
+            os.environ.pop("LP_MCP_OFFLINE", None)
 
 
 class McpRecipientTools(unittest.TestCase):

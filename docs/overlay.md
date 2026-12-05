@@ -12,15 +12,15 @@ if you ask for it, per-day counts. There is no hosted proxy: a dev can use your 
 ## In one minute
 
 ```sh
-logicpacks key give @ben STRIPE_SECRET_KEY --for 1d --profile read-only     # temporary + scoped, one step
-logicpacks overlay explain "block refunds for ben" --apply                  # plain words -> one rule
-logicpacks overlay rule add STRIPE_SECRET_KEY --deny "POST /v1/refunds" --where "amount>5000" --for @ben
-logicpacks calls --who @ben --today                                         # what his agent called
-logicpacks overlay ls STRIPE_SECRET_KEY --for @ben
+logicpacks key give @ahmed STRIPE_SECRET_KEY --for 1d --profile read-only     # temporary + scoped, one step
+logicpacks overlay explain "block refunds for ahmed" --apply                  # plain words -> one rule
+logicpacks overlay rule add STRIPE_SECRET_KEY --deny "POST /v1/refunds" --where "amount>5000" --for @ahmed
+logicpacks calls --who @ahmed --today                                         # what his agent called
+logicpacks overlay ls STRIPE_SECRET_KEY --for @ahmed
 logicpacks ui                                                                  # local page: Keys, Devs, Rules, Calls
 ```
 
-Or ask your agent (MCP): "block refunds for ben", "read-only orders for the new dev", "what did ben's agent call today",
+Or ask your agent (MCP): "block refunds for ahmed", "read-only orders for the new dev", "what did ahmed's agent call today",
 "give sara my OpenAI key for 7 days, chat only".
 
 ## Provider catalogs
@@ -46,10 +46,10 @@ and their tags/first path segment as groups.
 
 ```sh
 logicpacks overlay rule add KEY (--deny | --allow) <what> [--where COND]... [--for WHO] [--name N] [--expires 7d]
-logicpacks overlay rule add KEY --calls-per-day 200 --money-out-max 10000 --for @ben     # a quota rule
+logicpacks overlay rule add KEY --calls-per-day 200 --money-out-max 10000 --for @ahmed     # a quota rule
 logicpacks overlay profile apply KEY read-only --for @newdev
 logicpacks overlay rm <name|id> [--key KEY] [--for WHO]
-logicpacks overlay test KEY --as @ben "POST /v1/refunds amount=9000 charge=ch_1"         # dry run, sends nothing
+logicpacks overlay test KEY --as @ahmed "POST /v1/refunds amount=9000 charge=ch_1"         # dry run, sends nothing
 logicpacks overlay default KEY deny                                                          # refuse anything no rule allows
 ```
 
@@ -86,7 +86,7 @@ X-LogicPacks-Rule: refunds-over-50
 Content-Type: application/json
 
 {"error": {"type": "logicpacks_overlay_denied", "code": "overlay_deny", "rule": "refunds-over-50",
-           "message": "LogicPacks overlay: POST /v1/refunds is blocked for @ben by rule refunds-over-50 (owner @ada)"}}
+           "message": "LogicPacks overlay: POST /v1/refunds is blocked for @ahmed by rule refunds-over-50 (owner @ada)"}}
 ```
 
 Status 400 for requests that can't be judged safely (`no-method-override`, `double-encoding`, `bad-path`, `bad-body`),
@@ -102,9 +102,9 @@ by hand, swapped) is not ignored: every call with that key is refused (rule `pol
 
 ```sh
 logicpacks key give @sara OPENAI_API_KEY --for 7d --profile chat-only --calls-per-day 500
-logicpacks key give @ben STRIPE_SECRET_KEY --for "until 2026-12-31" --rule "deny refunds"
+logicpacks key give @ahmed STRIPE_SECRET_KEY --for "until 2026-12-31" --rule "deny refunds"
 logicpacks grants                     # given and received, with the expiry
-logicpacks revoke STRIPE_SECRET_KEY --from @ben      # the next call is refused (checked on every call)
+logicpacks revoke STRIPE_SECRET_KEY --from @ahmed      # the next call is refused (checked on every call)
 ```
 
 `--for` takes `30m`, `1h`, `1d`, `7d`, `2w` or `until <date>`; the grant starts when they accept. Expiry and revocation are
@@ -114,7 +114,7 @@ not in this build.
 ## Call log
 
 ```sh
-logicpacks calls --who @ben --today [--denied] [--key STRIPE_SECRET_KEY] [--json]
+logicpacks calls --who @ahmed --today [--denied] [--key STRIPE_SECRET_KEY] [--json]
 logicpacks calls summary --week
 logicpacks calls sync            # opt-in: send per-day COUNTS (calls, refused, per group) to logicpacks.io
 ```

@@ -439,7 +439,12 @@ def _block_append(p, start, end, body, comment_ok=True):
 def _workflow_files():
     """The two workflow templates shipped with the Action (integrations/github-action/workflows)."""
     from .repo_templates import WORKFLOWS
-    return dict(WORKFLOWS)
+    from . import __version__
+    # the Action lives in the open source CLI repo; pin it to the tag of the lp that wrote the workflow (the action then
+    # installs that same lp version from PyPI)
+    tag = "@v" + __version__
+    return {k: v.replace("/integrations/github-action@v1", "/integrations/github-action" + tag)
+            .replace("/integrations/github-action/comment@v1", "/integrations/github-action/comment" + tag) for k, v in WORKFLOWS.items()}
 
 
 def init_repo(root=".", action=False, mcp=False, from_converter=None, force=False, quiet=False, lp_spec=None):

@@ -46,14 +46,14 @@ The tables below map what you (or your agent, on your behalf) want to do to the 
 | "add this to the acme ledger" | `logicpacks note add "..." --ledger acme` (someone else's: `--ledger @ada/acme`) |
 | "dump this log / output in my ledger" | `<command> \| logicpacks note dump` or `logicpacks note dump --file out.log` |
 | "what do my notes say about X?" | `logicpacks note search X` then `logicpacks note read <note>` (search all ledgers before answering from memory) |
-| "leave a note for @ben's agent that ..." | `logicpacks comment add <note> "..." --ledger <ledger you share with @ben>`, or `logicpacks note add "..." --ledger <that ledger>` |
+| "leave a note for @ahmed's agent that ..." | `logicpacks comment add <note> "..." --ledger <ledger you share with @ahmed>`, or `logicpacks note add "..." --ledger <that ledger>` |
 | "pack X fails / report a bug in X" | `logicpacks comment add <space>/<pack>@<version> "what fails, the error" --kind issue` |
 | "I fixed X" (your own pack, after editing it) | `logicpacks comment add <space>/<pack>@<version> "what you fixed" --kind fix --closes <issue id>` (pushes the new version) |
 | "any new comments for me?" / "what's new?" | `logicpacks inbox` |
 | "remember that I like X" / "don't do Y again" | `logicpacks me learn "X" --why "..."` (shows up for every agent next time) |
 | "how do I like things?" / start of any task | `logicpacks me` |
 | "make a skill from how I like X" | `logicpacks skill draft --section style` (or `--note <how-to note>`); the user confirms, then `logicpacks skill sync` installs it into Claude Code, Codex, OpenCode |
-| "share my acme ledger with @ben" | `logicpacks ledger share acme --to @ben [--role read\|comment\|write]`; they run `logicpacks ledger accept <id>` |
+| "share my acme ledger with @ahmed" | `logicpacks ledger share acme --to @ahmed [--role read\|comment\|write]`; they run `logicpacks ledger accept <id>` |
 | "which ledgers do I have?" | `logicpacks ledger ls` |
 
 Every command takes `--json`. Never put key values in notes: they are refused; write `{{key:NAME}}`. More: [ledgers.md](ledgers.md).
@@ -65,11 +65,11 @@ Every command takes `--json`. Never put key values in notes: they are refused; w
 | "save / push this as a pack" | `lp push [folder]` (default: current folder). One line back, e.g. `Pushed @ada/invoice-reconciliation v0.1.0 (private). 2 checks passed. Level L2 test-verified.` |
 | "push it publicly" | `lp push [folder] --space <new-space-id> --public` (listed after review) |
 | "update the pack" (after editing files) | `lp push [folder]` again: patch bump + a CHANGELOG.md line, checks re-run |
-| "share X with @ben" | `lp share <pack or space or KEY_NAME> @ben [--role read\|write] [--ttl 7d]`. Nothing is shared until @ben accepts. |
+| "share X with @ahmed" | `lp share <pack or space or KEY_NAME> @ahmed [--role read\|write] [--ttl 7d]`. Nothing is shared until @ahmed accepts. |
 | "what was shared with me / any invites?" | `lp invites` (`--json` for machines) |
 | "accept / reject that invite" | `lp invite accept <id>` / `lp invite reject <id>` |
 | "cancel the invite I sent" | `lp invite cancel <id>` |
-| "stop sharing with @ben" | `lp unshare <thing> @ben` (immediate) |
+| "stop sharing with @ahmed" | `lp unshare <thing> @ahmed` (immediate) |
 | "what packs do I have?" | `lp packs` (`--json`). The first number is your own packs; packs shared with you are counted separately ("1 space shared with you (1 pack)"). |
 | "make pack X a skill" / "Super Skill" | `logicpacks superskill export <space/pack> --to ~/.claude/skills` |
 | "find a pack for X" | `lp pack find <words>`, `lp spaces search <words> [--category <slug>]` |
@@ -82,7 +82,7 @@ Every command takes `--json`. Never put key values in notes: they are refused; w
 | "add my OpenAI key" | ask the user to run `lp key add OPENAI_API_KEY --provider openai` themselves (it reads the value from the prompt or stdin) |
 | "which keys can I use?" | `lp keys` (`--json`): names, masked hints, where they work. Never the values. |
 | "call the API with my key" | `lp run --keys OPENAI_API_KEY -- <command>` (the command sees a placeholder; keyd puts the real key on the wire) |
-| "let @ben use my key" | `lp share OPENAI_API_KEY @ben --ttl 7d`, then `lp host up` on this machine |
+| "let @ahmed use my key" | `lp share OPENAI_API_KEY @ahmed --ttl 7d`, then `lp host up` on this machine |
 | "remove / kill that key" | `lp key kill <NAME>` (deletes it and revokes every grant) |
 | "review pack X" | `lp review <space>/<pack>@<version> --verdict approve\|reject\|needs-work --notes "<what you checked and saw>"` |
 | "tell the team on Discord/Slack/Telegram/email" | `lp channel add ...` once, then `lp notify <channel> "<text>"` |

@@ -14,4 +14,4 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: Tech-Realm/logicpacks-action@v1
+      - uses: Tech-Realm/logicpacks-cli/integrations/github-action@v1

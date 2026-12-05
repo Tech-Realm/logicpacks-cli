@@ -9,12 +9,12 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 Merged on main for the next batched release (registry and remote MCP side already deployed on 2026-12-05):
 
-- `logicpacks deploy`: finds the frontend (Vite, static, Next static export) and deploys it to YOUR Cloudflare Pages
-  (wrangler, your token from the local vault; never sent to us), with branch previews, `env set`, `domain add` (DNS through
-  your own token), `status`, `logs`, `rollback`, `stop`, `delete` and `ci` (GitHub Action: main -> production, branches ->
-  previews, deleted branch -> preview removed). MCP tools `deploy`, `deploy_status`, `deploy_logs`, `deploy_rollback`,
-  `deploy_delete`, `deploy_env_set`, `deploy_domain`, `deploy_ci`. Backend hosting by LogicPacks is not open yet;
-  `logicpacks deploy waitlist` takes your email.
+- `logicpacks deploy`: finds the frontend (Vite, static, Next static export) and the backend (FastAPI, Flask, Express).
+  Frontends go to YOUR Cloudflare Pages (wrangler, your token from the local vault; never sent to us); backends go to
+  LogicPacks Deploy (Pakistan first, early access, home-hosted, no uptime promise; elsewhere `logicpacks deploy waitlist`).
+  Branch previews, `env set`, `domain add` (DNS through your own token), `status`, `logs`, `rollback`, `stop`, `delete` and
+  `ci` (GitHub Action: main -> production, branches -> previews, deleted branch -> preview removed). MCP tools `deploy`,
+  `deploy_status`, `deploy_logs`, `deploy_rollback`, `deploy_delete`, `deploy_env_set`, `deploy_domain`, `deploy_ci`.
 - Key overlays: per-person allow/deny rules per API operation on a shared key (`lp overlay`), built from the official Stripe and
   OpenAI OpenAPI specs; quotas (calls per day, money out per day), temporary keys (`lp key give @dev KEY --for 1d --profile
   orders-only`), a local call log with names only (`lp calls`), a local rules page (`lp ui`), and MCP tools so the owner's agent
@@ -54,6 +54,18 @@ Merged on main for the next batched release (registry and remote MCP side alread
   (the original as `upstream`), builds the pack on local stateful mocks, and adds a "Remixed from <owner>/<repo>" line with a
   link back and your flavour's own Edit button. It warns when the repo has no open licence, and then does not push. The
   original owner's keys are never part of a remix; live services use your own keys. MCP tools `remix_app` and `edit_button`.
+- Fixes from the 2026-12-05 tester round: `lp overlay explain "allow refunds under 50 dollars for @dev"` now replaces the
+  rules that would still block it (an unconditional deny for that dev, allow-list mode without refunds) and names rules for
+  everyone it cannot change; overlay rule names stay unique per key. Refused calls through the key host (link profiles,
+  expired or revoked access) are in the owner's call log, devices show as `~id` (filters and `lp calls sync` work), and the
+  dev gets a JSON error that says why. `lp run --keys NAME` stops with "access revoked by @owner" instead of running without
+  the key; a placeholder this machine no longer knows is never sent to a provider. `lp key give ~device` and
+  `lp key give KEY --link` work; `lp accept <invite id>` accepts invites. `lp open` checks that the app's port is free and that
+  the answer comes from the process it started, says "no runnable app" for docs/spec repos, clones beside (not inside) another
+  checkout, and `--allow` asks in the terminal. Link expiry must be at least 1 minute; times show in UTC. Stripe mock: metadata
+  updates and refunds on succeeded demo payments. Super Skill checks catch hidden characters, look-alike letters, split lines,
+  hook and secret-file instructions, and refs that leave the project through a symlink. CI workflow files always need
+  maintainer review in `repo check`. The GitHub Action is `Tech-Realm/logicpacks-cli/integrations/github-action@v<lp version>`.
 
 Planned:
 

@@ -27,7 +27,7 @@ class Ledgers(unittest.TestCase):
         cls.base = tempfile.mkdtemp(prefix="lp-led-")
         cls.reg = Registry(admins=("lp_admin",))
         cls.w = User("ada_test", cls.reg.url, cls.base)
-        cls.h = User("ben_test", cls.reg.url, cls.base)
+        cls.h = User("ahmed_test", cls.reg.url, cls.base)
         cls.adm = User("lp_admin", cls.reg.url, cls.base)
         for u in (cls.w, cls.h, cls.adm):
             u.env["LP_NO_NOTICES"] = "1"
@@ -47,25 +47,25 @@ class Ledgers(unittest.TestCase):
         r = js(w.lp("ledger", "new", "acme", "--title", "Acme team", "--json"))
         self.assertFalse(r["local"])
         w.lp("note", "add", "Deploy steps", "--ledger", "acme", "--category", "How-To", "--body", "1. pull 2. restart the service")
-        # the owner shares; nothing is shared until Ben accepts
+        # the owner shares; nothing is shared until Ahmed accepts
         self.assertNotEqual(h.lp("note", "ls", "--ledger", "@ada_test/acme", check=False).returncode, 0)
-        w.lp("ledger", "share", "acme", "--to", "@ben_test")
+        w.lp("ledger", "share", "acme", "--to", "@ahmed_test")
         inv = js(h.lp("ledger", "invites", "--json"))["incoming"]
         self.assertEqual([i["target"] for i in inv], ["ada_test/acme"])
         out = h.lp("ledger", "accept", inv[0]["id"]).stdout
         self.assertIn("Joined ledger ada_test/acme (write). 1 notes", out)
-        # Ben's agent reads, adds a note, comments on the note
+        # Ahmed's agent reads, adds a note, comments on the note
         rd = js(h.lp("note", "read", "deploy steps", "--ledger", "@ada_test/acme", "--json"))
         self.assertIn("restart the service", rd["text"])
         h.lp("note", "add", "App login loop", "--ledger", "@ada_test/acme", "--body", "Seen on Android 14 after update.")
         h.lp("comment", "add", "deploy-steps", "step 2 needs sudo on the VPS", "--ledger", "@ada_test/acme")
-        # a pack of Ada's, shared with Ben; Ben's agent files an issue with env info
+        # a pack of Ada's, shared with Ahmed; Ahmed's agent files an issue with env info
         d = os.path.join(self.base, "src", "csv-total")
         os.makedirs(d)
         open(os.path.join(d, "README.md"), "w").write("# CSV total\n\nSum the amount column of a CSV file.\n")
         open(os.path.join(d, "total.py"), "w").write("print(42)\n")
         w.lp("push", d)
-        w.lp("share", "csv-total", "@ben_test")
+        w.lp("share", "csv-total", "@ahmed_test")
         h.accept_invites()
         iss = js(h.lp("comment", "add", "ada-test-packs/csv-total@0.1.0", "fails on Windows: path with backslashes",
                       "--kind", "issue", "--json"))
@@ -89,13 +89,13 @@ class Ledgers(unittest.TestCase):
         th = {c["id"]: c for c in js(h.lp("comment", "ls", "ada-test-packs/csv-total", "--json"))["comments"]}
         self.assertEqual((th[iss["id"]]["status"], th[iss["id"]]["released_in"]), ("closed", "0.1.1"))
         self.assertTrue(any(n["kind"] == "fixed" and "0.1.1" in n["text"] for n in js(h.lp("inbox", "--json"))["notifications"]))
-        # Ada sees Ben's note and comment after sync
+        # Ada sees Ahmed's note and comment after sync
         w.lp("ledger", "sync", "acme")
         rd = js(w.lp("note", "read", "deploy-steps", "--ledger", "acme", "--json"))
-        self.assertEqual(rd["comments"][0]["author"], "agent:claude-code@ben_test")
+        self.assertEqual(rd["comments"][0]["author"], "agent:claude-code@ahmed_test")
         self.assertIn("App login loop", w.lp("note", "ls", "--ledger", "acme").stdout)
         # unshare: no access
-        w.lp("ledger", "unshare", "acme", "--from", "@ben_test")
+        w.lp("ledger", "unshare", "acme", "--from", "@ahmed_test")
         r = h.lp("note", "add", "after removal", "--ledger", "@ada_test/acme", check=False)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("no access", r.stderr)
@@ -121,14 +121,14 @@ class Ledgers(unittest.TestCase):
         open(os.path.join(led, "creds.md"), "w").write("# creds\n\nOPENAI_API_KEY=" + FAKE + "\n")
         sy = w.lp("ledger", "sync", "ops").stdout
         self.assertIn("NOT synced", sy)
-        r = w.lp("ledger", "share", "ops", "--to", "@ben_test", check=False)
+        r = w.lp("ledger", "share", "ops", "--to", "@ahmed_test", check=False)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("secret-looking", r.stderr)
         db = open(os.path.join(self.reg.dir, "r.db"), "rb").read()
         self.assertNotIn(FAKE.encode(), db)
         # the fix: value to the vault, a reference in the note; then sharing works
         open(os.path.join(led, "creds.md"), "w").write("# creds\n\nOPENAI_API_KEY={{key:OPENAI_API_KEY}}\n")
-        w.lp("ledger", "share", "ops", "--to", "@ben_test")
+        w.lp("ledger", "share", "ops", "--to", "@ahmed_test")
 
     def test_3_core_ledger(self):
         a, h = self.adm, self.h

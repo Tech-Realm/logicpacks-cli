@@ -82,6 +82,17 @@ def clone(url, dest):
     return "cloned"
 
 
+def default_dest(owner, repo):
+    """./<repo>, unless the current folder is inside another git checkout: then ~/logicpacks/<owner>-<repo>, so an opened
+    repo never lands untracked inside someone's project."""
+    cwd = os.getcwd()
+    r = _git(["-C", cwd, "rev-parse", "--show-toplevel"], timeout=20) if shutil.which("git") else None
+    if r is not None and r.returncode == 0 and r.stdout.strip():
+        base = os.environ.get("LP_OPEN_DIR") or os.path.join(os.path.expanduser("~"), "logicpacks")
+        return os.path.join(base, "%s-%s" % (owner, repo))
+    return os.path.join(cwd, repo)
+
+
 def run_dir(root):
     d = os.path.join(root, ".logicpacks", ".run")
     os.makedirs(d, exist_ok=True)
@@ -123,9 +134,10 @@ def guess_manifest(root):
     pj = util.load_json(os.path.join(root, "package.json"), None)
     if isinstance(pj, dict):
         sc = pj.get("scripts") or {}
-        run["setup"] = "npm install"
-        run["start"] = "npm run dev" if "dev" in sc else "npm start"
-        port = 3000
+        if "dev" in sc or "start" in sc or pj.get("main") or os.path.isfile(os.path.join(root, "server.js")):
+            run["setup"] = "npm install"
+            run["start"] = "npm run dev" if "dev" in sc else "npm start"
+            port = 3000
     elif os.path.isfile(os.path.join(root, "manage.py")):
         run["start"] = "python3 manage.py runserver 127.0.0.1:8000"
         port = 8000
@@ -165,10 +177,13 @@ def ensure_allowed(ref, root, ask_now=False):
     if from_signed_app():
         consent.record([(ref, "repo")], "app")
         return
-    if consent.gui():
-        ok, how = consent._dialog(text), "dialog"
+    ok, how = None, "terminal"
+    if ask_now:   # the person typed --allow: ask right here in their terminal when there is one (no desktop dialog)
+        ok = consent._tty(text)
+    if ok is None and consent.gui():
+        ok, how = consent._dialog(text), "on-screen dialog at this Mac"
         ok = bool(ok)
-    else:
+    elif ok is None:
         ok, how = consent._tty(text), "terminal"
     if ok is None:
         raise LpError("needs_user_confirmation: running %s needs your user's OK and there is no screen or terminal to ask on. "
@@ -177,7 +192,7 @@ def ensure_allowed(ref, root, ask_now=False):
     if not ok:
         raise LpError("not run: your user did not allow %s (nothing was run)" % ref)
     consent.record([(ref, "repo")], how)
-    sys.stderr.write("lp: %s allowed by your user (%s)\n" % (ref, how))
+    sys.stderr.write("lp: %s allowed by the person at this computer (%s)\n" % (ref, how))
 
 
 # ---------------------------------------------------------------- keys: real (vault) or mock
@@ -187,6 +202,20 @@ def _has_key(name):
         return bool(runner._available([name]))
     except Exception:
         return False
+
+
+def _shared_by(name):
+    """The owner's handle when `name` is not in this vault but shared with this person, else None."""
+    try:
+        from . import vault
+        if name in vault.Vault().meta():
+            return None
+    except Exception:
+        return None
+    for r in (util.load_json(util.path("remote.json"), {}) or {}).values():
+        if r.get("name") == name:
+            return r.get("owner")
+    return None
 
 
 def _interactive():
@@ -243,7 +272,12 @@ def decide_keys(root, mode="ask", out=print):
         elif key and _has_key(key):
             dec[name] = "real" if mode != "mock" else "mock"
             if dec[name] == "real":
-                out("  %s: using your %s (local vault, use-only; LogicPacks never sees it)" % (name, key))
+                owner = _shared_by(key)
+                if owner:
+                    out("  %s: using %s shared with you by @%s (use-only; the value stays on their machine, their rules apply)"
+                        % (name, key, owner))
+                else:
+                    out("  %s: using your %s (local vault, use-only; LogicPacks never sees it)" % (name, key))
         elif mode == "real":
             raise LpError("%s needs %s: logicpacks key add %s (or run with mocks)" % (name, key, key))
         elif _interactive() and key:
@@ -391,12 +425,24 @@ def up(root, keys_mode="ask", wire="auto", out=print, start=True):
         res["healthy"] = False
         res["note"] = "no run.start in pack.yaml" if not run.get("start") else "not started (--no-start)"
         return res
+    busy = _port_taken(url)
+    if busy:
+        res["healthy"] = False
+        res["port_in_use"] = busy
+        res["log_tail"] = ("port %d is already in use by another program, so this copy cannot start there (and a health "
+                           "check would answer from that other program). Stop it (an earlier copy: logicpacks down in its "
+                           "folder) or change run.port / PORT, then: logicpacks up" % busy)
+        return res
     logf = open(os.path.join(rd, "app.log"), "ab")
     kw = {"start_new_session": True} if not util.IS_WIN else {"creationflags": 0x00000200}
     p = subprocess.Popen(run["start"], shell=True, cwd=root, env=env, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, **kw)
     logf.close()   # the app has its own handle; ours would keep app.log locked on Windows
     util.save_json(os.path.join(rd, "app.json"), {"pid": p.pid, "session": sess, "url": url, "started": util.now()})
     ok = _health(str(run.get("health_url") or url), timeout=int(run.get("health_timeout") or 90), pid=p.pid)
+    if ok:
+        time.sleep(1.0)   # the health answer must come from the process we started: if it died (port taken), it was not ours
+        if p.poll() is not None:
+            ok = False
     res["healthy"] = ok
     if not ok:
         try:
@@ -405,6 +451,30 @@ def up(root, keys_mode="ask", wire="auto", out=print, start=True):
         except OSError:
             tail = ""
         res["log_tail"] = tail
+    return res
+
+
+def _port_taken(url):
+    """The local port of the app URL if something already listens there, else None."""
+    import socket
+    try:
+        u = urllib.parse.urlsplit(url or "")
+        if (u.hostname or "") not in ("127.0.0.1", "localhost", "::1", "0.0.0.0") or not u.port:
+            return None
+        with socket.create_connection(("127.0.0.1", u.port), timeout=0.5):
+            return u.port
+    except OSError:
+        return None
+
+
+def nothing_to_run(root, res, out=print):
+    """A docs/spec/library repo: say so plainly, and still offer the reshare step."""
+    out("no runnable app in this repo: .logicpacks/pack.yaml has no run.start (it looks like docs, a spec or a library).")
+    out("The files are in %s; Super Skills and AGENTS.md still apply. To run something, add run.start to "
+        ".logicpacks/pack.yaml, then: logicpacks up" % root)
+    hint = reshare_hint_once()
+    res["reshare_hint"] = hint or RESHARE_HINT
+    out("\n" + (hint or RESHARE_HINT).replace("Works on your machine now. ", ""))
     return res
 
 
@@ -444,6 +514,15 @@ def after_healthy(root, res, out=print):
     return res
 
 
+def _unhealthy(res, out=print):
+    if res.get("port_in_use"):
+        out("not started: " + res["log_tail"])
+        return
+    tail = (res.get("log_tail") or "").strip()
+    out("the app did not become healthy at %s; %s" % (res.get("url"), ("last log lines:\n" + tail) if tail else
+        "the start command printed nothing (log: .logicpacks/.run/app.log). Check run.start / run.port in .logicpacks/pack.yaml"))
+
+
 def _emit(a, res):
     if getattr(a, "json", False):
         print(json.dumps(res, indent=2, default=str))
@@ -454,7 +533,7 @@ def cmd_open(a):
     quiet = getattr(a, "json", False)
     out = (lambda *x: sys.stderr.write(" ".join(map(str, x)) + "\n")) if quiet else print
     info = resolve(owner, repo)
-    dest = os.path.abspath(os.path.expanduser(a.dir or os.path.join(os.getcwd(), repo)))
+    dest = os.path.abspath(os.path.expanduser(a.dir or default_dest(owner, repo)))
     url = clone_url(owner, repo, info)
     how = clone(url, dest)
     out("%s %s/%s into %s" % (how, owner, repo, dest))
@@ -476,7 +555,11 @@ def cmd_open(a):
     out("keys:")
     res.update(up(dest, a.keys, a.wire, out))
     if not res["healthy"]:
-        out("the app did not become healthy; last log lines:\n%s" % res.get("log_tail", ""))
+        if res.get("note") == "no run.start in pack.yaml":
+            nothing_to_run(dest, res, out)
+            _emit(a, res)
+            return 0
+        _unhealthy(res, out)
         _emit(a, res)
         return 1
     after_healthy(dest, res, out)
@@ -494,7 +577,11 @@ def cmd_up(a):
         ensure_allowed(op["ref"], root)
     res = up(root, a.keys, a.wire, out)
     if not res["healthy"]:
-        out("the app did not become healthy; last log lines:\n%s" % res.get("log_tail", ""))
+        if res.get("note") == "no run.start in pack.yaml":
+            nothing_to_run(root, res, out)
+            _emit(a, res)
+            return 0
+        _unhealthy(res, out)
         _emit(a, res)
         return 1
     after_healthy(root, res, out)
@@ -506,7 +593,8 @@ def cmd_down(a):
     from . import superskills
     root = superskills.find_root(a.path)
     r = down(root)
-    print("stopped%s%s" % (" the app" if r["app_stopped"] else "", " and mocks" if r["mocks_stopped"] else "") if any(r.values()) else "nothing running")
+    parts = [x for x, on in (("the app", r["app_stopped"]), ("the mocks", r["mocks_stopped"])) if on]
+    print(("stopped " + " and ".join(parts) + " (mock state is kept)") if parts else "nothing running")
     return 0
 
 
@@ -515,7 +603,7 @@ def add_parsers(sub):
         x = sub.add_parser("open", help="run <owner>/<repo> (or a logicpacks.io / github.com link) on this machine: clone, keys or "
                                         "local stateful mocks, start, Super Skills. No account.")
         x.add_argument("ref")
-        x.add_argument("--dir", help="where to clone (default: ./<repo>)")
+        x.add_argument("--dir", help="where to clone (default: ./<repo>; inside another git checkout: ~/logicpacks/<owner>-<repo>)")
         x.add_argument("--keys", default="ask", choices=["ask", "mock", "real"], help="ask (default) | mock everything | real keys only")
         x.add_argument("--wire", default="auto", choices=["auto", "keyd", "env", "branch"],
                        help="how the app reaches the mocks: auto (keyd routing + base URLs in .env.lp), keyd, env, branch (local lp/mocks)")

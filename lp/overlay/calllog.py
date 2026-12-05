@@ -75,6 +75,8 @@ def read(since_ts=0, who=None, key=None, denied=False, limit=None):
                     r = json.loads(line)
                 except ValueError:
                     continue
+                if str(r.get("who") or "").startswith("@~"):   # rows written before device principals were labelled right
+                    r["who"] = r["who"][1:]
                 if r.get("ts", 0) < since_ts:
                     continue
                 if w and w != "*" and (r.get("who") or "").lower() != w:

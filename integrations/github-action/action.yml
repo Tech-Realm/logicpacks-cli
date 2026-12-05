@@ -9,8 +9,8 @@ branding:
   color: green
 inputs:
   lp-version:
-    description: logicpacks version from PyPI (pinned by each release of this action)
-    default: "1.0.16"
+    description: logicpacks version from PyPI (empty = the version of this action's tag, e.g. @v1.0.22 installs 1.0.22; latest when the ref is not a version)
+    default: ""
   lp-sha256:
     description: sha256 of the logicpacks wheel for lp-version (pip --require-hashes); empty = version pin only
     default: ""
@@ -43,17 +43,21 @@ runs:
       shell: bash
       env:
         LP_VERSION: ${{ inputs.lp-version }}
+        ACTION_REF: ${{ github.action_ref }}
         LP_SHA: ${{ inputs.lp-sha256 }}
         LP_SPEC: ${{ inputs.lp-spec }}
       run: |
         set -euo pipefail
+        if [ -z "$LP_VERSION" ] && [[ "${ACTION_REF:-}" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then LP_VERSION="${BASH_REMATCH[1]}"; fi
         if [ -n "$LP_SPEC" ]; then
           python -m pip install --quiet --no-deps "$LP_SPEC"
         elif [ -n "$LP_SHA" ]; then
           printf 'logicpacks==%s --hash=sha256:%s\n' "$LP_VERSION" "$LP_SHA" > "$RUNNER_TEMP/lp-req.txt"
           python -m pip install --quiet --no-deps --require-hashes -r "$RUNNER_TEMP/lp-req.txt"
+        elif [ -n "$LP_VERSION" ]; then
+          python -m pip install --quiet "logicpacks==$LP_VERSION"
         else
-          python -m pip install --quiet --no-deps "logicpacks==$LP_VERSION"
+          python -m pip install --quiet logicpacks
         fi
         logicpacks --version
     - name: Check the pull request (rules from the base commit)

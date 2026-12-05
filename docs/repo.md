@@ -79,7 +79,7 @@ logicpacks guard uninstall [--claude]
 
 ## GitHub Action
 
-`Tech-Realm/logicpacks-action@v1` runs `logicpacks repo check` on every pull request: lp pinned from PyPI, read-only token,
+`Tech-Realm/logicpacks-cli/integrations/github-action@v<lp version>` (the open source CLI repo; `lp init --action` pins the tag of the lp that wrote it) runs `logicpacks repo check` on every pull request: lp pinned from PyPI, read-only token,
 no secrets, no account. A second workflow (`workflow_run`) posts one findings comment; it never checks out or runs PR code.
 `logicpacks init --repo --action` writes both.
 

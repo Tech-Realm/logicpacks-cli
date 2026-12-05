@@ -709,7 +709,7 @@ def resolve_thing(thing):
 
 def share(thing, to, role=None, ttl="7d", notify=None):
     from . import client, ed25519, keycmds
-    to = to.lstrip("@").lower()
+    to = to.strip().lower() if to.strip().startswith("~") else to.lstrip("@").lower()
     kind, target = resolve_thing(thing)
     body = {"to": to, "kind": kind, "target": target, "role": role}
     if kind == "key":
@@ -722,7 +722,7 @@ def share(thing, to, role=None, ttl="7d", notify=None):
                     owner_sig=client.b64e(ed25519.sign(sk, invite_canon(iid, target, to, secs))))
     r = client.Registry().post("/v1/invites", body)
     what = {"key": "key %s (use only, never the value)" % target, "space": "space %s" % target, "pack": "pack %s" % target}[kind]
-    line = "Invited @%s to %s as %s. Nothing is shared until they accept (invite %s)." % (to, what, r.get("role") or role or "read", r["id"])
+    line = "Invited %s to %s as %s. Nothing is shared until they accept (invite %s)." % (to if to.startswith("~") else "@" + to, what, r.get("role") or role or "read", r["id"])
     if kind == "key":
         hj = util.load_json(util.path("host.json"))
         if not hj or not hj.get("url"):
@@ -748,10 +748,11 @@ def cmd_invites(a):
     if not r["incoming"]:
         print("No pending invites.")
     for i in r["incoming"]:
-        print("%s  from @%s: %s %s (%s), %s" % (i["id"], i["sender"], i["kind"], i["target"], i["role"],
-                                               time.strftime("%Y-%m-%d %H:%M", time.localtime(i["created"]))))
+        print("%s  from @%s: %s %s (%s), %s" % (i["id"], i["sender"], i["kind"], i["target"],
+                                               {"write": "editor", "read": "viewer"}.get(i["role"], i["role"]),
+                                               time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(i["created"]))))
     if r["incoming"]:
-        print("Accept: lp invite accept <id>   Reject: lp invite reject <id>")
+        print("Accept: lp invite accept <id> (or lp accept <id>)   Reject: lp invite reject <id>")
     pend = [o for o in r["outgoing"] if o["status"] == "pending"]
     if pend:
         print("Sent, waiting: " + ", ".join("%s to @%s (%s %s)" % (o["id"], o["recipient"], o["kind"], o["target"]) for o in pend))

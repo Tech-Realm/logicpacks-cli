@@ -233,6 +233,7 @@ def add_rule(key, effect=None, target=None, where=None, who="*", name=None, expi
         raise LpError("a quota rule counts every call for the dev; add --deny/--allow as a separate rule")
     nm = name or (("quota-" + (re.sub(r"[^a-z0-9]+", "-", pol.norm_who(who).strip("@~*")).strip("-") or "all"))[:48]
                   if effect == "quota" else default_name(effect, target or "params", params))
+    nm = _unique_name(p, nm, pol.norm_who(who), explicit=bool(name), replace=replace)
     exp = util.now() + parse_duration(expires) if expires else None
     r = pol.make_rule(nm, effect, who, methods=fields.get("methods"), path=fields.get("path"), ops=fields.get("ops"),
                       groups=fields.get("groups"), tags=fields.get("tags"), params=params or None, quota=quota or None,
@@ -240,6 +241,21 @@ def add_rule(key, effect=None, target=None, where=None, who="*", name=None, expi
     pol.add_rule(p, r, replace=replace)
     pol.save(p)
     return p, r
+
+
+def _unique_name(p, nm, who, explicit=False, replace=False):
+    """Rule names stay unique per key so `lp overlay rm <name>` is never ambiguous. A generated name gets -2, -3...;
+    an explicit name already used for another dev is refused."""
+    same = [r for r in p.get("rules") or [] if r["name"] == nm]
+    if not same or any(r.get("who") == who for r in same):
+        return nm   # new, or the same name+who (refused or replaced by policy.add_rule)
+    if explicit:
+        raise LpError("rule name %s is already used on %s for %s; pick another --name" % (nm, p["key"], same[0].get("who")))
+    names = {r["name"] for r in p.get("rules") or []}
+    i = 2
+    while "%s-%d" % (nm[:44], i) in names:
+        i += 1
+    return "%s-%d" % (nm[:44], i)
 
 
 def cmd_rule_add(a):
@@ -273,6 +289,10 @@ def cmd_rule_rm(a):
             continue
         if not pol.verify(p):
             raise LpError("the overlay policy for %s does not verify; lp overlay reset %s" % (k, k))
+        named = [r for r in p.get("rules") or [] if r["name"] == a.rule and r["id"] != a.rule]
+        if not a.for_ and len({r.get("who") for r in named}) > 1:
+            raise LpError("%s names %d rules on %s (%s): give the id or --for" % (
+                a.rule, len(named), k, ", ".join("%s for %s" % (r["id"], r.get("who")) for r in named)))
         g = pol.remove_rules(p, a.rule, a.for_)
         if g:
             pol.save(p)
@@ -491,6 +511,7 @@ def explain(text, key=None):
         return {"command": "logicpacks " + " ".join(_q(x) for x in args), "args": args, "key": k, "who": who,
                 "kind": "profile", "profile": profile, "notes": notes}
     effect = "deny" if re.search(r"\b(%s)\b" % DENY_W, t) else ("allow" if re.search(r"\b(%s)\b" % ALLOW_W, t) else "deny")
+    wants_allow = effect == "allow"
     target = None
     hits = []
     for k, pid, cat in cands:
@@ -533,8 +554,71 @@ def explain(text, key=None):
     args = ["overlay", "rule", "add", k, "--%s" % effect, target, "--for", who]
     if where:
         args += ["--where", where]
-    return {"command": "logicpacks " + " ".join(_q(x) for x in args), "args": args, "key": k, "who": who, "kind": "rule",
-            "effect": effect, "target": target, "where": where, "notes": notes}
+    pre = []
+    if wants_allow:
+        pre = _lift_blocks(k, who, target, notes)
+        if effect == "allow":
+            pre = [x for x in pre if x["why"] != "allow-list"]   # the sentence's own allow rule covers it
+    steps = [s["args"] for s in pre] + [args]
+    return {"command": "\n".join("logicpacks " + " ".join(_q(x) for x in s) for s in steps), "args": args, "key": k,
+            "who": who, "kind": "rule", "effect": effect, "target": target, "where": where, "notes": notes,
+            "steps": steps, "lifts": pre}
+
+
+def _lift_blocks(k, who, target, notes):
+    """An 'allow X' sentence must actually let X through: find the rules that still refuse a small X call for this dev
+    (an unconditional deny on X, or allow-list mode without X) and plan their replacement. Rules for everyone (*) are
+    never changed for one dev: they are named in the notes instead."""
+    p = pol.load(k)
+    if not p or not p.get("rules"):
+        return []
+    cat = catalog.load(p.get("provider"))
+    if not cat:
+        return []
+    hit = catalog.resolve_target(cat, target)
+    if not hit:
+        return []
+    kind, v = hit
+    ops = catalog.ops(cat, group=v) if kind == "group" else (catalog.ops(cat, tag=v) if kind == "tag" else [])
+    acting = [o for o in ops if o.get("method") != "GET"] or ops
+    if not acting:
+        return []
+    now = util.now()
+    rules = [r for r in p["rules"] if engine.who_matches(r.get("who"), who) and not (r.get("expires") and r["expires"] <= now)]
+    out, seen = [], set()
+    allow_needed = False
+    for o in acting:
+        path = re.sub(r"\{[^}]*\}", "x1", o["path"])
+        amt = (o.get("amount_param") or "amount")
+        req = engine.Req(o["method"], path, [("Content-Type", "application/x-www-form-urlencoded")], ("%s=1" % amt).encode())
+        try:
+            n = engine.Norm(req)
+        except engine.Refused:
+            continue
+        op, tags, groups = engine.classify(cat, n)
+        for r in rules:
+            if r.get("effect") != "deny" or r["id"] in seen or not engine.rule_matches(r, n, op, tags, groups):
+                continue
+            seen.add(r["id"])
+            if r.get("who") == who and not r.get("params"):
+                out.append({"args": ["overlay", "rm", r["id"], "--key", k], "rule": r["name"], "why": "deny"})
+                notes.append("rule %s (%s) blocks every %s call for %s: it is removed so the new rule decides"
+                             % (r["name"], r["id"], target, who))
+            elif r.get("who") == "*":
+                notes.append("WARNING: rule %s blocks %s for everyone and still applies to %s; remove it yourself if that "
+                             "is meant (lp overlay rm %s --key %s)" % (r["name"], target, who, r["id"], k))
+            else:
+                notes.append("WARNING: rule %s (%s) still refuses some %s calls for %s" % (r["name"], r["id"], target, who))
+        allows = [r for r in rules if r.get("effect") == "allow"]
+        if allows and not any(engine.rule_matches(r, n, op, tags, groups) for r in allows):
+            allow_needed = True
+    if allow_needed:
+        names = ", ".join(dict.fromkeys(r["name"] for r in rules if r.get("effect") == "allow"))
+        out.append({"args": ["overlay", "rule", "add", k, "--allow", target, "--for", who, "--replace"],
+                    "rule": "allow-" + target, "why": "allow-list"})
+        notes.append("%s is in allow-list mode (%s), which has no %s: an allow rule for %s is added"
+                     % (who, names, target, target))
+    return out
 
 
 def _q(x):
@@ -543,25 +627,33 @@ def _q(x):
 
 def cmd_explain(a):
     e = explain(a.text, a.key)
+    steps = e.get("steps") or [e["args"]]
     if not a.apply:
-        return _out(a, e, ["would run: " + e["command"]] + ["note: " + n for n in e["notes"]] + ["run it: add --apply"])
+        return _out(a, e, ["would run: logicpacks " + " ".join(_q(x) for x in s) for s in steps]
+                    + ["note: " + n for n in e["notes"]] + ["run it: add --apply"])
     from .cli import build_parser
-    ns = build_parser().parse_args(e["args"] + (["--json"] if a.json else []))
     if not os.environ.get("LP_AGENT"):
         os.environ["LP_AGENT"] = "lp-explain"
     if a.json:
         import io
         import contextlib
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            ns.fn(ns)
-        res = json.loads(buf.getvalue())
-        print(json.dumps(dict(e, applied=True, result=res), indent=2, default=str))
+        results = []
+        for s in steps:
+            ns = build_parser().parse_args(s + ["--json"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                ns.fn(ns)
+            results.append(json.loads(buf.getvalue()))
+        print(json.dumps(dict(e, applied=True, result=results[-1], results=results), indent=2, default=str))
         return 0
-    print("running: " + e["command"])
     for n in e["notes"]:
         print("note: " + n)
-    return ns.fn(ns)
+    rc = 0
+    for s in steps:
+        print("running: logicpacks " + " ".join(_q(x) for x in s))
+        ns = build_parser().parse_args(s)
+        rc = ns.fn(ns) or rc
+    return rc
 
 
 # ------------------------------------------------------------------ key give
@@ -569,8 +661,18 @@ def cmd_give(a):
     from . import simple, vault
     to = (a.user or "").strip()
     if a.link:
-        raise LpError("--link (a key link for someone without an account) needs `lp link` from the identity work, which is not "
-                      "in this lp yet. Give it to an @handle for now: lp key give @dev %s --for %s" % (a.key, " ".join(a.for_ or ["1d"])))
+        if to:
+            raise LpError("--link makes a link for anyone (no account); leave out %s, or drop --link to give it to them" % to)
+        if a.rule or a.calls_per_day is not None or a.money_out_max is not None:
+            raise LpError("a key link carries a --profile only; per-dev rules need an @handle or ~device: lp key give @dev %s ..." % a.key)
+        from . import identity as idn
+        secs = parse_duration(a.for_ or ["1d"])
+        r = idn.create_link("key:" + a.key, single_use=True, expires="7d", key_for="%ds" % secs, profile=a.profile)
+        return _out(a, dict(r, key=a.key, seconds=secs),
+                    ["Key link %s (single use, open for 7 days; use lasts %s after joining%s)" % (
+                        r["id"], _human(secs), (", profile %s" % a.profile) if a.profile else ""),
+                     "  " + r.get("url", ""), "  Give it to them (no account needed): logicpacks join %s" % r.get("url", ""),
+                     "  Log: lp link log %s   Revoke: lp link revoke %s" % (r["id"], r["id"])])
     if not to:
         raise LpError("who? lp key give @dev %s --for 1d" % a.key)
     if a.key not in vault.Vault().meta():
@@ -599,7 +701,7 @@ def cmd_give(a):
     if a.calls_per_day is not None or a.money_out_max is not None:
         p, r = add_rule(a.key, None, None, None, who, calls_per_day=a.calls_per_day, money_out_max=a.money_out_max, replace=True)
         applied.append(r)
-    res, line = simple.share("key:" + a.key, to.lstrip("@~"), "use", "%ds" % secs)
+    res, line = simple.share("key:" + a.key, who, "use", "%ds" % secs)
     if p is not None:
         _reload()
         sync_summaries(a.key, p)
@@ -930,6 +1032,6 @@ def add_key_give(ks):
     x.add_argument("--rule", action="append", help="\"deny refunds\" | \"allow POST /v1/chat/completions where model in [gpt-4o-mini]\"")
     x.add_argument("--calls-per-day", type=int)
     x.add_argument("--money-out-max")
-    x.add_argument("--link", action="store_true", help="a link instead of an @handle (needs identity links; not in this build)")
+    x.add_argument("--link", action="store_true", help="a single-use key link for someone without an account (same as lp link create key:NAME)")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=cmd_give)

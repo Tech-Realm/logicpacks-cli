@@ -280,7 +280,8 @@ class KeyHostTests(unittest.TestCase):
         self.alice_offline()
         n = len(self.echo.seen)
         st, out = self.guest_call(self.carol, "ECHO_KEY", "/revoked")
-        self.assertTrue(st == 403 or "missing keys: ECHO_KEY" in out, out)
+        # refused at the host, or lp run stops before starting the app ("revoked by its owner")
+        self.assertTrue(st == 403 or "missing keys: ECHO_KEY" in out or "revoked by its owner" in out, out)
         self.assertNotIn(CANARY, json.dumps(self.echo.seen[n:]))
 
     def test_06_managed_on_offline_works_off_deletes(self):

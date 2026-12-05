@@ -91,6 +91,23 @@ def prepare_env(names=None, pack=None, space=None, mocks=None, mock=None, mock_g
     return env, note
 
 
+def missing_reason(name):
+    """Why a key named with --keys is not usable here: revoked / expired by its owner, or never added."""
+    try:
+        from . import client
+        if client.have_identity():
+            got = [r for r in client.Registry(timeout=10).get("/v1/me/keys", auth=True).get("received", [])
+                   if r.get("name") == name]
+            if got and not any(r.get("status") == "active" for r in got):
+                r = got[0]
+                if r.get("status") == "revoked":
+                    return "access to %s was revoked by its owner @%s" % (name, r.get("owner"))
+                return "your access to %s from @%s has expired" % (name, r.get("owner"))
+    except Exception:
+        pass
+    return "no key %s on this machine and none shared with you (lp key add %s, or ask its owner for a key link)" % (name, name)
+
+
 def _steps(pdir):
     """A workflow's step packs (space/pack, version): allowed together with the workflow."""
     from . import yamlish
@@ -163,6 +180,11 @@ def cmd_run(a):
     elif names is not None and not names and not a.keys and not mocks:
         pass  # the pack needs no keys: run it directly, no keyd or proxy involved
     else:
+        if a.keys and names:
+            gone = [n for n in names if n not in _available(names)]
+            if gone:
+                raise LpError("; ".join(missing_reason(n) for n in gone) + ". Nothing was run (the app would call the "
+                              "provider without a key). Run on mocks instead: logicpacks up --keys mock")
         extra, note = prepare_env(names if names or not mocks else ["-none-"], pack=a.pack, space=a.space, mocks=mocks)
         sess = extra.get("LP_SESSION")
         env.update(extra)

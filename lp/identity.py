@@ -48,7 +48,7 @@ def _out(a, data, text):
 
 
 def _when(ts):
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else "-"
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(ts)) if ts else "-"
 
 
 def _who(h):
@@ -275,7 +275,10 @@ def link_canon(lid, key, grant_ttl, overlay_profile):
 
 def create_link(target, single_use=False, uses=0, expires="7d", role="viewer", key_for=None, profile=None, label=None):
     from . import client, ed25519
-    body = {"single_use": bool(single_use), "max_uses": int(uses or 0), "ttl": util.parse_ttl(expires or "7d"), "label": label or ""}
+    ttl = util.parse_ttl(expires or "7d")
+    if ttl < 60:
+        raise LpError("--expires must be at least 1m (got %r); links last 1m to 366d" % expires)
+    body = {"single_use": bool(single_use), "max_uses": int(uses or 0), "ttl": ttl, "label": label or ""}
     if target.startswith("key:"):
         name = target[4:]
         from . import keycmds
@@ -319,12 +322,14 @@ def cmd_link(a):
                                                             x["max_uses"] or "inf", _when(x["exp"]), x.get("label") or "")
                  for x in r["links"]] or ["No links. Make one: lp link create <space|space/pack|key:NAME>"]
         return _out(a, r, "\n".join(lines))
+    if a.action in ("log", "revoke") and not a.target:
+        raise LpError("give a link id: lp link %s <id> (ids: lp link ls)" % a.action)
     if a.action == "log":
         r = _reg().get("/v1/links/%s/log" % _q(a.target), auth=True)
         lines = ["%s  %s (%s, %s/%s used)" % (r["link"]["id"], r["link"]["target"], r["link"]["status"], r["link"]["uses"],
                                              r["link"]["max_uses"] or "inf")]
         for e in r["events"]:
-            lines.append("  %s  %-9s %s%s" % (_when(e["at"]), e["action"], e["principal"] if e["principal"].startswith("~") else "@" + e["principal"],
+            lines.append("  %s  %-9s %s%s" % (_when(e["at"]), e["action"], e["principal"] if e["principal"].startswith("~") or e["principal"] == "anonymous" else "@" + e["principal"],
                                              ("  (" + e["reason"] + ")") if e.get("reason") else ""))
         return _out(a, r, "\n".join(lines))
     if a.action == "revoke":
@@ -342,7 +347,7 @@ def join(code_or_url, fetch=True):
         info = _reg().get("/v1/links/resolve", params={"code": code})
     except LpError as e:
         if " 404 " in str(e):
-            raise LpError("that link is not valid (wrong, expired, used up or revoked). Converted-repo pack codes: logicpacks add %s" % code)
+            raise LpError("that link is not valid: wrong, expired, used up or revoked. Ask whoever sent it for a new one.")
         raise
     who = ensure_device()
     r = _reg().post("/v1/links/redeem", {"code": code})
@@ -406,6 +411,11 @@ def cmd_offboard(a):
         lines.append("  nothing of yours")
     for c in conv:
         lines.append("  converter  %s" % c)
+    if a.dry_run:
+        lines.append("Dry run: nothing changed. Run it without --dry-run to remove these.")
+    else:
+        lines.append("Done: removed %d thing(s)%s; their access ends now." % (
+            r["total"], (" and revoked %d key grant(s) on this machine" % len(local)) if local else ""))
     lines.append("Not touched: anything outside LogicPacks (server logins, git hosting, cloud consoles).")
     return _out(a, r, "\n".join(lines))
 

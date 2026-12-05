@@ -34,6 +34,9 @@ from . import yamlish
 DEFAULT_PROTECTED = {"paths": [".logicpacks/**", "PACK.md"], "level": "maintainer-review",
                      "why": "The pack's own manifest and rules: a change here changes what every contributor and agent is held to, "
                             "so the maintainer reviews it (rules are read from the base branch, never from the change)."}
+CI_PROTECTED = {"paths": [".github/workflows/**", ".github/actions/**", ".gitlab-ci.yml", ".circleci/**"], "level": "maintainer-review",
+                "why": "CI runs with the repository's secrets and tokens: a change here runs on the maintainer's infrastructure, so "
+                       "the maintainer reviews it (always on, whatever the rules file says)."}
 LEVELS = ("no-touch", "maintainer-review")
 FINDING_ORDER = {"failure": 0, "needs-approval": 1, "warning": 2, "info": 3}
 LOCKFILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock", "poetry.lock",
@@ -165,6 +168,8 @@ def effective_protected(rules):
     prot = list((rules or {}).get("protected") or [])
     if not any(match(".logicpacks/rules.yaml", p["paths"]) for p in prot):
         prot.append(dict(DEFAULT_PROTECTED, name="logicpacks-manifest"))
+    if not any(match(".github/workflows/ci.yml", p["paths"]) for p in prot):
+        prot.append(dict(CI_PROTECTED, name="ci-workflows"))
     return prot
 
 

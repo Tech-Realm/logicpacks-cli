@@ -46,7 +46,7 @@ Codex asks for approval before tools that aren't read-only. For non-interactive 
 | `inbox(all?)` | yes | new comments, issues, fixes, notes and invites |
 | `ledger_share(ledger, user, role?)` | no | invite @someone to a ledger (they accept first) |
 | `overlay_rules(key?, who?)` | yes | per-key rules: what each dev may call with the user's keys |
-| `overlay_rule_add(phrase? \| key, deny/allow, who, where?, profile?, name?, expires?)` | no | add a rule from the user's words ("block refunds for ben") or fields; recorded as made by this agent |
+| `overlay_rule_add(phrase? \| key, deny/allow, who, where?, profile?, name?, expires?)` | no | add a rule from the user's words ("block refunds for ahmed") or fields; recorded as made by this agent |
 | `overlay_rule_remove(rule, key?, who?)` | no | remove a rule |
 | `overlay_test(key, who?, request)` | yes | dry run: would `POST /v1/refunds amount=9000` be allowed for @dev |
 | `call_log(who?, key?, since?, denied?)` | yes | what a dev's agent called (metadata only) |

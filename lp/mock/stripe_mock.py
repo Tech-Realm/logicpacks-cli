@@ -12,6 +12,7 @@ KIND_PREFIX = {"customers": "cus_", "products": "prod_", "prices": "price_", "pa
                "refunds": "re_", "checkout_sessions": "cs_test_", "subscriptions": "sub_", "invoices": "in_",
                "webhook_endpoints": "we_", "payment_methods": "pm_"}
 DECLINE = {"pm_card_chargeDeclined", "pm_card_visa_chargeDeclined", "pm_card_chargeDeclinedInsufficientFunds"}
+UPDATABLE_AFTER = {"metadata", "description", "receipt_email", "shipping", "statement_descriptor", "statement_descriptor_suffix"}
 ID_RX = re.compile(r"/(?:cus|prod|price|pi|ch|re|cs_test|sub|in|we|pm|evt)_[A-Za-z0-9_]+")
 
 
@@ -211,9 +212,13 @@ class StripeMock:
             return _err(405, "method not allowed")
         if not action:
             if pi["status"] in ("succeeded", "canceled"):
-                return _err(400, "This PaymentIntent's amount could not be updated because it has a status of %s." % pi["status"],
-                            code="payment_intent_unexpected_state")
-            for k in ("amount", "currency", "customer", "description", "payment_method"):
+                # like Stripe: metadata, description, receipt_email, shipping... still change on a finished intent
+                locked = [k for k in q if k not in UPDATABLE_AFTER and k != "expand"]
+                if locked:
+                    return _err(400, "This PaymentIntent's %s could not be updated because it has a status of %s."
+                                % (locked[0], pi["status"]), code="payment_intent_unexpected_state", param=locked[0])
+            for k in ("amount", "currency", "customer", "description", "payment_method", "receipt_email", "shipping",
+                      "statement_descriptor", "statement_descriptor_suffix"):
                 if k in q:
                     pi[k] = _int(q[k]) if k == "amount" else q[k]
             if "metadata" in q:
@@ -269,6 +274,17 @@ class StripeMock:
         self.emit("payment_intent.succeeded", pi)
         return pi
 
+    def _demo_charge(self, pi):
+        amount = _int(pi.get("amount_received")) or _int(pi.get("amount"))
+        ch = self.new("charges", "charge", {"amount": amount, "amount_captured": amount, "amount_refunded": 0,
+                                            "currency": pi.get("currency") or "usd", "customer": pi.get("customer"),
+                                            "payment_intent": pi["id"], "payment_method": pi.get("payment_method"), "paid": True,
+                                            "captured": True, "refunded": False, "status": "succeeded",
+                                            "metadata": pi.get("metadata") or {}})
+        pi.update(latest_charge=ch["id"], amount_received=amount)
+        self.save("payment_intents", pi)
+        return ch
+
     def r_charges(self, method, res, oid, action, q, url):
         if not oid:
             if method == "GET":
@@ -306,6 +322,8 @@ class StripeMock:
                 if not pi:
                     return _err(404, "No such payment_intent: '%s'" % q["payment_intent"], code="resource_missing", param="payment_intent")
                 ch = self.obj("charges", pi.get("latest_charge") or "")
+                if not ch and pi.get("status") == "succeeded":
+                    ch = self._demo_charge(pi)   # seeded demo data: a succeeded intent always has its charge
                 if not ch:
                     return _err(400, "This PaymentIntent does not have a successful charge to refund.", code="charge_not_refundable")
             else:

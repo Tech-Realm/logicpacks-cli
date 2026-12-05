@@ -372,12 +372,42 @@ def mock_ports(st):
     return out
 
 
+MOCK_KEY_I = re.compile(MOCK_KEY.pattern, re.I)
+
+
+def _mock_views(text):
+    """The text plus its percent-decoded form (once and twice)."""
+    t = text or ""
+    out = [t]
+    for _ in range(2):
+        try:
+            t = urllib.parse.unquote_plus(t)
+        except Exception:
+            break
+        out.append(t)
+    return out
+
+
 def has_mock_key(path, headers, body):
-    if MOCK_KEY.search(path or ""):
-        return True
-    if any(MOCK_KEY.search(v or "") for _, v in headers):
-        return True
-    return bool(body) and bool(MOCK_KEY.search(body.decode("latin-1", "replace")))
+    """A LogicPacks mock key anywhere in the request: as written, percent-encoded, any letter case, or inside
+    Authorization: Basic base64(key:)."""
+    for v in _mock_views(path):
+        if MOCK_KEY_I.search(v):
+            return True
+    for k, v in headers:
+        v = v or ""
+        if any(MOCK_KEY_I.search(x) for x in _mock_views(v)):
+            return True
+        if k.lower() in ("authorization", "proxy-authorization") and v.lower().startswith("basic "):
+            try:
+                if MOCK_KEY_I.search(base64.b64decode(v.split(None, 1)[1] + "==").decode("latin-1")):
+                    return True
+            except Exception:
+                pass
+    if body:
+        txt = body.decode("latin-1", "replace")
+        return any(MOCK_KEY_I.search(x) for x in _mock_views(txt))
+    return False
 
 
 def forward_to_mock(st, session, port, method, host, path, headers, body):
@@ -417,6 +447,16 @@ def handle_request(st, session, method, scheme, host, port, path, headers, body)
         return _mock_denied("real-key-to-mock", "real keys are never sent to the local mock")
     phs = find_placeholders(path, headers, body)
     local_swaps, remote = [], {}
+    unknown = [ph for ph in phs if not st.by_placeholder(ph)]
+    if unknown and session is not None and host.lower() not in LOOPBACK:
+        # a key that was here (own or shared) is gone: never send its placeholder to a third-party host
+        util.log("unknown-placeholder host=%s n=%d" % (host, len(unknown)))
+        body_ = json.dumps({"error": {"type": "logicpacks_access", "code": "key_not_available",
+                                      "message": "LogicPacks: this request carries a key placeholder this machine no longer "
+                                                 "knows: the key was removed, or its owner revoked or ended your access. "
+                                                 "Nothing was sent to %s. See `logicpacks keys`; run with mocks: "
+                                                 "logicpacks up --keys mock" % host}}).encode()
+        return 403, "Forbidden", [("Content-Type", "application/json"), ("X-LogicPacks-Rule", "key-not-available")], body_
     for ph in phs:
         hit = st.by_placeholder(ph)
         if not hit:
@@ -565,7 +605,7 @@ def relay_out(st, session, m, method, url, headers, body):
         return 502, "Bad Gateway", [], b"lp keyd: bad relay response\n"
     conn.close()
     if resp.status != 200:
-        return resp.status, resp.reason, [("Content-Type", "text/plain")], b
+        return relay_refusal(m, resp.status, resp.reason, b)
     try:
         out = json.loads(b.decode())
         util.log("relay-out key=%s/%s status=%s" % (m["owner"], m["name"], out["status"]))
@@ -574,6 +614,27 @@ def relay_out(st, session, m, method, url, headers, body):
         return out["status"], out.get("reason", ""), hdrs, base64.b64decode(out["body"])
     except Exception:
         return 502, "Bad Gateway", [], b"lp keyd: bad relay response\n"
+
+
+def relay_refusal(m, status, reason, b):
+    """The owner's keyd refused before the call (grant expired/revoked, bad ticket): a provider-shaped JSON error the
+    dev's agent can read, with a plain next step."""
+    try:
+        err = json.loads(b.decode() or "{}")
+    except Exception:
+        err = {"error": b.decode("utf-8", "replace").strip()[:300]}
+    msg = err.get("error") if isinstance(err.get("error"), str) else ((err.get("error") or {}).get("message") or "refused")
+    code = err.get("code") or ("grant_expired" if "expired" in msg else ("grant_revoked" if "revoked" in msg else "relay_refused"))
+    hint = {"grant_expired": "your access to %s from @%s has expired; ask them for a new link, or run with mocks (logicpacks up --keys mock)",
+            "grant_revoked": "@%s revoked your access to %s; ask them if that is a mistake, or run with mocks (logicpacks up --keys mock)"}
+    if code == "grant_expired":
+        text = hint[code] % (m["name"], m["owner"])
+    elif code == "grant_revoked":
+        text = hint[code] % (m["owner"], m["name"])
+    else:
+        text = "@%s's key host refused the call: %s" % (m["owner"], msg)
+    body = json.dumps({"error": {"type": "logicpacks_access", "code": code, "message": "LogicPacks: " + text}}).encode()
+    return status, reason, [("Content-Type", "application/json"), ("X-LogicPacks-Rule", code.replace("_", "-"))], body
 
 
 def _mirror(m, method, url, status, hdrs, t0):
@@ -682,9 +743,11 @@ def handle_relay(st, data, stream=False):
     if not g:
         g = adopt_grant(st, claims.get("grant"))
     if not g or g.get("revoked"):
-        return 403, {"error": "grant revoked or unknown on the owner's machine"}
+        _log_refusal(st, claims, data, "grant-revoked")
+        return 403, {"error": "grant revoked or unknown on the owner's machine", "code": "grant_revoked"}
     if g.get("exp", 0) <= now:
-        return 403, {"error": "grant expired"}
+        _log_refusal(st, claims, data, "grant-expired")
+        return 403, {"error": "grant expired", "code": "grant_expired"}
     if claims.get("exp", 0) <= now:
         return 403, {"error": "ticket expired"}
     if g.get("grantee") not in [claims.get("grantee")] + list(claims.get("devices") or []) or g.get("key") != claims.get("key"):
@@ -692,7 +755,8 @@ def handle_relay(st, data, stream=False):
     if g.get("pack") and claims.get("pack") != g["pack"]:
         return 403, {"error": "grant is limited to pack %s" % g["pack"]}
     if claims.get("grant") in revoked_set(st):
-        return 403, {"error": "grant revoked"}
+        _log_refusal(st, claims, data, "grant-revoked")
+        return 403, {"error": "grant revoked", "code": "grant_revoked"}
     name = claims["key"]
     m = st.meta.get(name)
     if not m or name not in st.values:
@@ -719,11 +783,17 @@ def handle_relay(st, data, stream=False):
     if phs - {m["placeholder"]}:
         return 403, {"error": "request carries placeholders the ticket does not cover"}
     from . import identity as idn
+    who = grantee_who(claims["grantee"])
+    t0 = time.time()
     deny = idn.overlay_gate(g, method, u, claims, m, headers=headers, body=body, target=path)
     if deny:
-        return 403, deny
-    who = "@" + str(claims["grantee"]).lstrip("@").lower()
-    t0 = time.time()
+        rule = (deny.get("error") or {}).get("rule") or "profile"
+        info = classify_call(st, name, method, u.hostname, path, headers, body)
+        b = json.dumps(deny).encode()
+        log_call(st, name, who, method, u.hostname, dict(info, decision="deny", rule=rule), 403, len(body), len(b), t0,
+                 grant=claims.get("grant"))
+        resp = RelayResp(403, "Forbidden", [("Content-Type", "application/json"), ("X-LogicPacks-Rule", rule)], iter([b]))
+        return 200, (resp if stream else resp.v1())
     d = overlay_gate(st, name, who, method, u.hostname, path, headers, body)
     info = None if d else classify_call(st, name, method, u.hostname, path, headers, body)
     if d and d["decision"] != "allow":
@@ -786,6 +856,32 @@ def handle_relay(st, data, stream=False):
     return 200, (resp if stream else resp.v1())
 
 
+def grantee_who(grantee):
+    """'@handle' for an account, '~id' for a device principal (never '@~id')."""
+    g = str(grantee or "").strip().lower()
+    return g if g.startswith("~") else "@" + g.lstrip("@")
+
+
+def _log_refusal(st, claims, data, rule):
+    """A relay call refused before the overlay ran (expired or revoked grant): still one row in the owner's call log."""
+    try:
+        name = claims.get("key")
+        if not name or name not in st.meta:
+            return
+        u = urllib.parse.urlsplit(data.get("url", ""))
+        target = (u.path or "/") + ("?" + u.query if u.query else "")
+        try:
+            body = base64.b64decode(data.get("body") or "")
+        except Exception:
+            body = b""
+        method = str(data.get("method") or "GET").upper()
+        info = classify_call(st, name, method, u.hostname or "", target, [tuple(x) for x in data.get("headers") or []], body)
+        log_call(st, name, grantee_who(claims.get("grantee")), method, u.hostname, dict(info, decision="deny", rule=rule),
+                 403, len(body), 0, time.time(), grant=claims.get("grant"))
+    except Exception:
+        pass
+
+
 def send_webhook(st, name, payload):
     """Key value is a webhook URL (Discord/Slack). keyd posts to it; only the status goes back."""
     st.reload()
@@ -809,6 +905,14 @@ def send_webhook(st, name, payload):
         return {"ok": False, "error": "upstream: %s" % str(e).replace(val, "<webhook>")}
     util.log("webhook key=%s host=%s status=%d" % (name, u.hostname, s))
     return {"ok": 200 <= s < 300, "status": s, "error": None if 200 <= s < 300 else "status %d" % s}
+
+
+def internal_error(e):
+    util.log("proxy internal error %s" % type(e).__name__)
+    body = json.dumps({"error": {"type": "logicpacks_keyd_error", "code": "keyd_internal",
+                                 "message": "LogicPacks keyd could not handle this request (%s); see logicpacks doctor and "
+                                            "~/.logicpacks/keyd.log" % type(e).__name__}}).encode()
+    return 502, "Bad Gateway", [("Content-Type", "application/json")], body
 
 
 # ---------------------------------------------------------------- servers
@@ -853,7 +957,12 @@ class ProxyHandler(socketserver.StreamRequestHandler):
             if u.query:
                 path += "?" + u.query
             sess = self.session(headers)
-            s, r, h, b = handle_request(st, sess, method, "http", u.hostname, u.port or 80, path, httpio.hdel(headers, "Proxy-Authorization"), body)
+            try:
+                s, r, h, b = handle_request(st, sess, method, "http", u.hostname, u.port or 80, path, httpio.hdel(headers, "Proxy-Authorization"), body)
+            except (BadRequest, OSError, socket.timeout):
+                raise
+            except Exception as e:   # never drop the connection silently: the agent gets a readable error
+                s, r, h, b = internal_error(e)
             httpio.write_response(self.wfile, s, r, h, b)
         except BadRequest as e:
             try:
@@ -912,7 +1021,12 @@ class ProxyHandler(socketserver.StreamRequestHandler):
                 if target2.startswith("http"):
                     u = urllib.parse.urlsplit(target2)
                     target2 = (u.path or "/") + ("?" + u.query if u.query else "")
-                s, r, h, b = handle_request(st, sess, method, "https", host, port, target2, h2, body)
+                try:
+                    s, r, h, b = handle_request(st, sess, method, "https", host, port, target2, h2, body)
+                except (BadRequest, OSError, socket.timeout):
+                    raise
+                except Exception as e:
+                    s, r, h, b = internal_error(e)
                 httpio.write_response(wf, s, r, h, b)
                 if (httpio.hget(h2, "Connection") or "").lower() == "close":
                     break
@@ -1061,7 +1175,13 @@ def port_in_use(port):
 
 
 def ports():
-    return (int(os.environ.get("LP_KEYD_PORT", DEFAULT_PROXY_PORT)), int(os.environ.get("LP_RELAY_PORT", DEFAULT_RELAY_PORT)))
+    """(proxy, relay). The default home uses 7480/7481. Another LP_HOME without LP_KEYD_PORT/LP_RELAY_PORT gets its own
+    stable pair (derived from the home path), so a second home never takes the real keyd's ports or refuses to start."""
+    pe, re_ = os.environ.get("LP_KEYD_PORT"), os.environ.get("LP_RELAY_PORT")
+    if pe or re_ or is_default_home():
+        return (int(pe or DEFAULT_PROXY_PORT), int(re_ or DEFAULT_RELAY_PORT))
+    base = 20000 + (int(hashlib.sha256(os.path.realpath(util.home()).encode()).hexdigest(), 16) % 10000) * 2
+    return (base, base + 1)
 
 
 def guard_ports(pp, rp):

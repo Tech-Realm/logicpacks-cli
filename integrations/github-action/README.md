@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 0, persist-credentials: false}
-      - uses: Tech-Realm/logicpacks-action@v1
+      - uses: Tech-Realm/logicpacks-cli/integrations/github-action@v1
 ```
 
 ```yaml
@@ -44,7 +44,7 @@ jobs:
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: Tech-Realm/logicpacks-action/comment@v1
+      - uses: Tech-Realm/logicpacks-cli/integrations/github-action/comment@v1
 ```
 
 ## Why two workflows

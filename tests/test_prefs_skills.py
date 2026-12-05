@@ -24,7 +24,7 @@ class PrefsSkills(unittest.TestCase):
         cls.base = tempfile.mkdtemp(prefix="lp-prefs-")
         cls.reg = Registry()
         cls.w = User("ada_test", cls.reg.url, cls.base)
-        cls.h = User("ben_test", cls.reg.url, cls.base)
+        cls.h = User("ahmed_test", cls.reg.url, cls.base)
         cls.fake_home = os.path.join(cls.base, "home")
         for d in (".claude", ".codex"):
             os.makedirs(os.path.join(cls.fake_home, d))
@@ -129,7 +129,7 @@ class PrefsSkills(unittest.TestCase):
     def test_4_share_only_picked_entries(self):
         w, h = self.w, self.h
         w.lp("ledger", "new", "team")
-        w.lp("ledger", "share", "team", "--to", "@ben_test")
+        w.lp("ledger", "share", "team", "--to", "@ahmed_test")
         h.lp("ledger", "accept", js(h.lp("ledger", "invites", "--json"))["incoming"][0]["id"])
         self.assertIn("has not shared", h.lp("me", "--of", "@ada_test").stdout, "default: nothing shared")
         es = js(w.lp("me", "ls", "--json"))

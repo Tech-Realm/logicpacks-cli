@@ -13,4 +13,4 @@ jobs:
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: Tech-Realm/logicpacks-action/comment@v1
+      - uses: Tech-Realm/logicpacks-cli/integrations/github-action/comment@v1

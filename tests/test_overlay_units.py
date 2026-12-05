@@ -67,8 +67,8 @@ class Units(unittest.TestCase):
         self.assertEqual(out.strip(), "['amount', 'ok.name']")
 
     def test_explain_maps_words(self):
-        e = json.loads(self.u.lp("overlay", "explain", "block refunds for ben_x", "--json").stdout)
-        self.assertEqual(e["args"], ["overlay", "rule", "add", "STRIPE_SECRET_KEY", "--deny", "refunds", "--for", "@ben_x"])
+        e = json.loads(self.u.lp("overlay", "explain", "block refunds for ahmed_x", "--json").stdout)
+        self.assertEqual(e["args"], ["overlay", "rule", "add", "STRIPE_SECRET_KEY", "--deny", "refunds", "--for", "@ahmed_x"])
         e = json.loads(self.u.lp("overlay", "explain", "allow refunds under 50 dollars for sara_x", "--json").stdout)
         self.assertEqual((e["effect"], e["where"], e["who"]), ("deny", "amount>5000", "@sara_x"))
         e = json.loads(self.u.lp("overlay", "explain", "chat only for sara_x", "--json").stdout)

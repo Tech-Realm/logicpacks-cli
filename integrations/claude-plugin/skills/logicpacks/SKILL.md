@@ -21,7 +21,7 @@ If the tools are missing: install lp (`curl -fsSL https://logicpacks.io/lp.sh | 
 
 - "add this to my ledger / cherry": `note_add` (title + body; no category = Inbox). Logs and raw output: `note_dump`.
 - "what do my notes say about X": `note_search`, then `note_read`. Search before answering from memory.
-- "leave a note for @ben's agent": `comment_add` on a note in a ledger shared with them (or `note_add` with that `ledger`).
+- "leave a note for @ahmed's agent": `comment_add` on a note in a ledger shared with them (or `note_add` with that `ledger`).
 - A pack fails: `comment_add` with `target` = `space/pack@version`, `kind` = `issue`. Fixed your own pack: `kind` = `fix`, `closes` = the issue id.
 - "anything new for me?": `inbox`. Ask before `ledger_share`.
 - Never write key values into notes (refused); write `{{key:NAME}}`.

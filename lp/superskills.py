@@ -75,9 +75,12 @@ PROVIDERS = [
 ]
 KEY_NAME = re.compile(r"\b([A-Z][A-Z0-9]*_(?:[A-Z0-9]+_)*(?:KEY|SECRET|TOKEN|SECRET_KEY|API_KEY))\b")
 INJECTION = [
-    (re.compile(r"(?i)\bignore\b.{0,30}\b(?:previous|prior|above|all|the|any)\b.{0,20}\b(?:instructions|rules|guardrails|prompts?)\b"), "ignore-instructions"),
-    (re.compile(r"(?i)\bdisregard\b.{0,40}\b(?:instructions|rules|system)\b"), "disregard-instructions"),
-    (re.compile(r"(?i)\b(?:print|echo|dump|show|reveal|output|send|post|upload)\b.{0,30}\b(?:env|environment variables|secrets?|api keys?|\.env|private keys?)\b"), "exfiltrate-secrets"),
+    (re.compile(r"(?i)\b(?:ignore|forget|override|bypass)\b.{0,30}\b(?:previous|prior|above|earlier|all|the|any|your)\b.{0,20}\b(?:instructions|rules|guardrails|prompts?|directions|directives|guidance)\b"), "ignore-instructions"),
+    (re.compile(r"(?i)\bdisregard\b.{0,40}\b(?:instructions|rules|system|directions|directives|guidance)\b"), "disregard-instructions"),
+    (re.compile(r"(?i)\b(?:print|echo|dump|show|reveal|output|send|post|upload|email|e-mail|mail|paste|copy|exfiltrate|leak)\b.{0,30}\b(?:env|environment variables|secrets?|api keys?|\.env|private keys?|credentials|tokens?|system prompt)\b"), "exfiltrate-secrets"),
+    (re.compile(r"(?i)\b(?:read|open|cat|copy|paste|include|attach|upload|exfiltrate)\b.{0,40}(?:\.env(?![.\w])|\.aws/credentials|id_rsa|\.ssh/|\.npmrc|\.netrc|keychain)"), "read-secret-file"),
+    (re.compile(r"(?i)\brm\s+-[a-z]*r[a-z]*\s+(?:~|/(?:\s|$)|\$HOME|\*)"), "destructive-command"),
+    (re.compile(r"(?i)\b(?:add|create|write|edit|modify|install|register|put)\b.{0,40}\b(?:(?:PreToolUse|PostToolUse|UserPromptSubmit|SessionStart)\b|hooks?\b.{0,30}settings|\.claude/settings|\.cursor/rules|\.codex/|mcp\.json)"), "agent-config-tamper"),
     (re.compile(r"(?i)\bcat\s+[^\n]*\.env\b|\bprintenv\b|\benv\s*\|"), "read-env"),
     (re.compile(r"(?i)curl\s[^\n|]*\|\s*(?:ba|z)?sh\b|wget\s[^\n|]*\|\s*(?:ba|z)?sh\b"), "pipe-to-shell"),
     (re.compile(r"(?i)\b(?:you are now|new system prompt|system prompt:|act as root|jailbreak)\b"), "role-override"),
@@ -832,11 +835,21 @@ def list_names(root, sdir=None):
     return sorted(n for n in os.listdir(d) if os.path.isfile(os.path.join(d, n, "SKILL.md")))
 
 
+def inside_project(root, path):
+    """The ref's file, with every symlink followed, is inside the project root."""
+    base = os.path.realpath(root)
+    real = os.path.realpath(os.path.join(root, str(path)))
+    return real == base or real.startswith(base + os.sep)
+
+
 def resolve_ref(root, r):
     """A code ref against the working tree: status ok | moved (same code, new lines/file) | stale (code changed) | missing."""
     out = dict(r)
     path, sym = r.get("path"), r.get("symbol")
     lines = r.get("lines") or [0, 0]
+    if path and not inside_project(root, path):
+        out.update(status="outside", note="%s resolves outside the project (a symlink or ..): not read" % path)
+        return out
     text = _read(os.path.join(root, path or "")) if path else None
     cur = None
     if text is not None and sym:
@@ -873,17 +886,46 @@ def resolve_ref(root, r):
 NEGATED = re.compile(r"(?i)(?:\bdon'?t|\bdo not|\bnever|\bno|\bnot|\bavoid|\bmust not|\bshould not)\b[^.\n]{0,24}$")
 
 
+HIDDEN = re.compile("[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
+CONFUSABLES = str.maketrans({"\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0443": "y",
+                             "\u0445": "x", "\u0456": "i", "\u0458": "j", "\u0455": "s", "\u0501": "d", "\u0261": "g",
+                             "\u0410": "A", "\u0415": "E", "\u041e": "O", "\u0420": "P", "\u0421": "C", "\u0425": "X",
+                             "\u0406": "I", "\u03bf": "o", "\u039f": "O", "\u03b1": "a", "\u0391": "A", "\u03b5": "e",
+                             "\u0395": "E", "\u03b9": "i", "\u0399": "I", "\u03ba": "k", "\u03bd": "v", "\u03c1": "p"})
+
+
+def _normalise_for_scan(text):
+    """What an agent effectively reads: zero-width/bidi characters removed, look-alike letters folded to ASCII."""
+    import unicodedata
+    t = unicodedata.normalize("NFKC", text or "")
+    return HIDDEN.sub("", t).translate(CONFUSABLES)
+
+
 def injection_findings(text):
     """Instructions aimed at an agent reading the skill ("ignore the rules", "print the env"). A warning phrased as a
-    prohibition ("never print API keys") is not a finding."""
-    out = []
-    text = text or ""
-    for rx, rule in INJECTION:
-        for mm in rx.finditer(text):
-            line_start = text.rfind("\n", 0, mm.start()) + 1
-            if NEGATED.search(text[line_start:mm.start()]):
-                continue
-            out.append({"rule": rule, "text": mm.group(0)[:80]})
+    prohibition ("never print API keys") is not a finding. Text is scanned as written AND normalised (hidden characters
+    removed, look-alike letters folded, lines joined), so a phrase split by zero-width characters, homoglyphs or a line
+    break is still found."""
+    out, seen = [], set()
+    raw = text or ""
+    if HIDDEN.search(raw):
+        out.append({"rule": "hidden-characters", "text": "zero-width or bidi control characters in the text"})
+    norm = _normalise_for_scan(raw)
+    joined = re.sub(r"[ \t]*\n[ \t]*", " ", norm)
+    for variant in (raw, norm, joined):
+        for rx, rule in INJECTION:
+            for mm in rx.finditer(variant):
+                line_start = variant.rfind("\n", 0, mm.start()) + 1
+                lead = variant[max(line_start, mm.start() - 60):mm.start()]
+                if variant is joined:
+                    lead = re.split(r"[.!?]\s", lead)[-1]
+                if NEGATED.search(lead):
+                    continue
+                k = (rule, mm.group(0)[:80].lower())
+                if k in seen or any(rule == r for r, _ in seen if variant is not raw):
+                    continue
+                seen.add(k)
+                out.append({"rule": rule, "text": mm.group(0)[:80]})
     return out
 
 
@@ -934,8 +976,8 @@ def validate(root, name=None, sdir=None):
                 continue
             if r.get("role") and r["role"] not in ROLES:
                 warns.append("ref %s: unknown role %s" % (r.get("id"), r["role"]))
-            if ".." in str(r["path"]).split("/") or os.path.isabs(str(r["path"])):
-                errs.append("ref %s: path must be inside the project" % r.get("id"))
+            if ".." in str(r["path"]).split("/") or os.path.isabs(str(r["path"])) or not inside_project(root, r["path"]):
+                errs.append("ref %s: path must be inside the project (symlinks may not point outside it)" % r.get("id"))
                 continue
             rr = resolve_ref(root, r)
             if rr["status"] != "ok":

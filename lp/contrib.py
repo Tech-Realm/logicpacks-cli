@@ -12,6 +12,8 @@ mocks with a clear line.
 """
 import shutil
 import subprocess
+import json
+import time
 import sys
 
 from . import util
@@ -116,7 +118,16 @@ def cmd_contributor(a):
         key = next((x for x in a.args if not x.startswith("@")), None)
         res = revoke(who, key, a.link)
     for k, v in (res or {}).items() if isinstance(res, dict) else []:
-        if v:
+        if not v:
+            continue
+        if isinstance(v, dict) and (v.get("url") or v.get("code")):
+            url = v.get("url") or "https://logicpacks.io/j/%s" % v.get("code")
+            sys.stdout.write("link: %s (id %s%s)\n  give it to them (no account): logicpacks join %s\n  revoke: logicpacks link revoke %s\n"
+                             % (url, v.get("id"), (", expires " + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(v["exp"])))
+                                if v.get("exp") else "", url, v.get("id")))
+        elif isinstance(v, (dict, list)):
+            sys.stdout.write("%s: %s\n" % (k, json.dumps(v, default=str)))
+        else:
             sys.stdout.write("%s: %s\n" % (k, v))
     return 0
 
