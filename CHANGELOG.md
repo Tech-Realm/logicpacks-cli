@@ -21,6 +21,8 @@ Merged on main for the next batched release (registry and remote MCP side alread
   Branch previews, `env set`, `domain add` (DNS through your own token), `status`, `logs`, `rollback`, `stop`, `delete` and
   `ci` (GitHub Action: main -> production, branches -> previews, deleted branch -> preview removed). MCP tools `deploy`,
   `deploy_status`, `deploy_logs`, `deploy_rollback`, `deploy_delete`, `deploy_env_set`, `deploy_domain`, `deploy_ci`.
+- Fix: the repo mock's Stripe Checkout URL (`logicpacks add --clone`, `logicpacks mock serve`) now carries the mock's port and opens
+  a local checkout page (Pay completes the session and goes to success_url); before, it pointed at port 80 and was dead.
 - Key overlays: per-person allow/deny rules per API operation on a shared key (`lp overlay`), built from the official Stripe and
   OpenAI OpenAPI specs; quotas (calls per day, money out per day), temporary keys (`lp key give @dev KEY --for 1d --profile
   orders-only`), a local call log with names only (`lp calls`), a local rules page (`lp ui`), and MCP tools so the owner's agent

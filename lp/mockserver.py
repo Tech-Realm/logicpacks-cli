@@ -133,13 +133,15 @@ class Mock:
     def __init__(self, state_path):
         self.st = State(state_path)
 
-    def handle(self, method, path, query, headers, raw):
+    def handle(self, method, path, query, headers, raw, port=None):
         parts = [p for p in path.split("/") if p]
         if not parts:
             return 200, {"ok": True, "service": "logicpacks local mock", "state": self.st.path,
                          "collections": sorted(self.st.data)}
         if parts[0] == "_state":
             return 200, self.st.data
+        if parts[0] == "mock-checkout" and len(parts) == 2:   # the page a mock Stripe Checkout URL opens (no key: a browser)
+            return self.checkout_page(method, parts[1])
         svc, rest = parts[0], parts[1:]
         key = (headers.get("Authorization") or "").replace("Bearer ", "").replace("Basic ", "").strip() or headers.get("x-api-key") or \
             headers.get("api-key") or headers.get("X-Postmark-Server-Token") or query.get("key") or ""
@@ -163,7 +165,7 @@ class Mock:
                 return 200, mail
             if fam == "email" and rest[-1:] == ["_sent"]:
                 return 200, {"data": self.st.coll(svc, "_sent")}
-            return self.rest(svc, fam, method, rest, body, query, rng)
+            return self.rest(svc, fam, method, rest, body, query, rng, base=_base(headers, port))
 
     def openai(self, rest, body, rng):
         p = "/".join(rest)
@@ -201,7 +203,26 @@ class Mock:
             return 200, {"_stream": chunks}
         return 200, out
 
-    def rest(self, svc, fam, method, rest, body, query, rng):
+    def checkout_page(self, method, sid):
+        with self.st.lock:
+            rec = next((x for x in self.st.data.get("stripe/sessions", []) if str(x.get("id")) == sid), None)
+            if rec is None:
+                return 404, {"_html": "<p>No such mock checkout session</p>"}
+            if method == "POST":
+                rec.update(status="complete", payment_status="paid")
+                self.st.save()
+                to = rec.get("success_url")
+                return 303, {"_redirect": to.replace("{CHECKOUT_SESSION_ID}", sid) if to else "/mock-checkout/" + sid}
+        cancel = rec.get("cancel_url")
+        esc = lambda v: str(v).replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
+        amt = rec.get("amount_total")
+        return 200, {"_html": "<!doctype html><meta charset=utf-8><title>Mock checkout</title><h1>LogicPacks mock checkout</h1>"
+                              "<p>Session %s: %s. Nothing is charged; this is a local mock.</p>"
+                              "<form method=post><button>Pay (mock)</button></form>%s" % (
+                                  esc(sid), esc("%s %s" % (amt, rec.get("currency") or "") if amt is not None else rec.get("status")),
+                                  '<p><a href="%s">Cancel</a></p>' % esc(cancel) if cancel else "")}
+
+    def rest(self, svc, fam, method, rest, body, query, rng, base="http://127.0.0.1"):
         segs = [s for s in rest if s not in ("v1", "v2", "v3", "api")]
         if fam == "stripe" and segs[:1] == ["checkout"]:
             segs = segs[1:]
@@ -223,7 +244,7 @@ class Mock:
                 rec = demo_record(svc, coll, len(items), rng)
                 rec.update({k: v for k, v in body.items() if k not in ("id",)})
                 if coll == "sessions" and stripe:
-                    rec.setdefault("url", "http://127.0.0.1/mock-checkout/%s" % rec["id"])
+                    rec.setdefault("url", "%s/mock-checkout/%s" % (base, rec["id"]))
                     rec.update(status="open", payment_status="unpaid")
                 items.append(rec)
                 self.st.save()
@@ -257,6 +278,16 @@ class Mock:
         return 405, {"error": "method not allowed"}
 
 
+def _base(headers, port=None):
+    """http://host:port of this mock, for links it returns (a checkout URL) that a browser on this machine must open. The
+    request's Host is used only when it names this machine (localhost, 127.0.0.1, [::1]) with a port; a call routed here by
+    keyd (lp run --mock) still says Host: api.stripe.com, so then it is 127.0.0.1:<the port this mock listens on>."""
+    host = (headers.get("Host") or "").strip()
+    if re.fullmatch(r"(localhost|127\.0\.0\.1|\[::1\]):\d{1,5}", host):
+        return "http://" + host
+    return "http://127.0.0.1" + (":%d" % port if port else "")
+
+
 def make_handler(mock):
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -266,10 +297,19 @@ def make_handler(mock):
             n = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(n) if n else b""
             try:
-                code, out = mock.handle(method, u.path, dict(urllib.parse.parse_qsl(u.query)), self.headers, raw)
+                code, out = mock.handle(method, u.path, dict(urllib.parse.parse_qsl(u.query)), self.headers, raw,
+                                       port=self.server.server_address[1])
             except Exception as e:
                 code, out = 500, {"error": "mock error: %s" % e}
-            if isinstance(out, dict) and "_stream" in out:
+            if isinstance(out, dict) and "_redirect" in out:
+                self.send_response(code)
+                self.send_header("Location", out["_redirect"])
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if isinstance(out, dict) and "_html" in out:
+                b, ctype = out["_html"].encode(), "text/html; charset=utf-8"
+            elif isinstance(out, dict) and "_stream" in out:
                 b = ("".join("data: %s\n\n" % json.dumps(c) for c in out["_stream"]) + "data: [DONE]\n\n").encode()
                 ctype = "text/event-stream"
             else:
