@@ -97,18 +97,25 @@ access is taken away. The real value is stored and used only on the key owner's 
 
 ## Cryptography
 
-All of it is Python standard library, written for lp so it runs on a bare Python with no dependencies:
+lp implements no cipher, curve or signature itself. Every primitive comes from the `cryptography` library (pyca,
+OpenSSL-backed) through one module, `lp/crypto.py`, and the converter page uses the browser's WebCrypto. The full map,
+with library versions, is in [SECURITY-CRYPTO.md](../SECURITY-CRYPTO.md).
 
-- Vault: HKDF-SHA256 key derivation, an HMAC-SHA256 keystream, encrypt-then-MAC.
-- Identity, tickets, grants and request signing: Ed25519 (`lp/ed25519.py`, following RFC 8032's reference code).
-- Local CA: RSA-2048 and X.509 built in `lp/ca.py`.
-- Handover packs (`lp/e2e.py`, format LPE1): private files, env and notes are encrypted on your machine with a random
-  content key (SHA-256 keystream, HMAC-SHA256 tag); the content key reaches a recipient only wrapped to their X25519 key
-  or to a code-derived key. LogicPacks servers store ciphertext and a hash of the code, never a key that opens it.
-- Repo pack private parts (`lp/privpart.py`): the content key is wrapped per contributor with X25519 (derived from their
-  Ed25519 identity) and an ephemeral key, then sealed with the vault cipher.
+- Vault (`vault.bin`, format LPV2) and the sealed identity: AES-256-GCM, key = HKDF-SHA256 of a random 32-byte master
+  key kept in the OS keychain (macOS Keychain, Windows DPAPI, libsecret; a 0600 file only when none exists).
+- Identity, tickets, grants, reviews, org certificates and request signing: Ed25519.
+- Local CA: RSA-2048 keys and X.509 certificates from `cryptography.x509`.
+- Handover and repo-share packs (`lp/e2e.py`, format LPE2): private files, env and notes are encrypted on your machine
+  with AES-256-GCM under a random content key; the content key reaches a recipient only wrapped to their X25519 key
+  (ephemeral X25519 + HKDF-SHA256) or to a code-derived key. LogicPacks servers store ciphertext and a hash of the code,
+  never a key that opens it.
+- Passkeys: ECDSA P-256, Ed25519 and RSA PKCS#1 v1.5 signature checks.
+- Repo pack private parts (`lp/privpart.py`): the content key is wrapped per contributor with library X25519 (derived
+  from their Ed25519 identity) and an ephemeral key, then sealed with AES-256-GCM.
 
-They are built from standard primitives but have not had an independent audit. Reviews are welcome.
+Files written by lp 1.0.21 and older (LPV1 vaults, LPE1 packs: a stdlib HMAC-SHA256 stream cipher with encrypt-then-MAC)
+are still read, never written; a vault is re-encrypted as LPV2 on its first unlock and the old file is kept as `.v1.bak`.
+lp itself has not had an independent audit. Reviews are welcome.
 
 ## Hosted parts
 

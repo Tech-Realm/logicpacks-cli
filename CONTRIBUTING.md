@@ -4,8 +4,9 @@ Thanks for helping. Issues and pull requests are welcome.
 
 ## Ground rules
 
-- **Standard library only.** `lp` runs on a bare Python 3.9+ (including Apple's), as a single `lp.pyz` zipapp, with no
-  dependencies. Please don't add any.
+- **One dependency: `cryptography`.** `lp` runs on a bare Python 3.9+ (including Apple's), as a single `lp.pyz` zipapp;
+  its only dependency is the `cryptography` library, and all crypto goes through `lp/crypto.py`. Never implement a
+  cipher, MAC, KDF, curve or signature yourself, and please don't add other dependencies.
 - **No secret values, ever,** in code, tests, fixtures, logs or docs. Build fake test keys at runtime (see `tests/test_keys.py`).
   `python3 -m lp scan` must be clean, and CI runs it.
 - **Key handling changes need tests** that prove the value is absent where it must be absent (files, logs, output, the

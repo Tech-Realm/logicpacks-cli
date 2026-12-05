@@ -55,13 +55,20 @@ def cmd_doctor(a):
     add("python", sys.version_info >= (3, 9), sys.version.split()[0])
     add("lp", True, "%s at %s" % (__version__, os.path.dirname(os.path.abspath(__file__))))
     add("home", True, util.home())
+    from . import deps
+    cd = deps.describe()
+    add("crypto", not cd.startswith("missing"), cd)
     for name, line in path_checks():
         add(name, line[0], line[1])
     try:
         from . import vault
         v = vault.Vault()
         v.master()
-        add("vault", True, "master key in %s; %d key(s)" % (v.store.name, len(v.meta())))
+        fmt = ""
+        if os.path.exists(v.file):
+            with open(v.file, "rb") as f:
+                fmt = "; format %s" % f.read(4).decode("ascii", "replace")
+        add("vault", True, "master key in %s; %d key(s)%s" % (v.store.name, len(v.meta()), fmt))
     except Exception as e:
         add("vault", False, str(e))
     from . import keyd

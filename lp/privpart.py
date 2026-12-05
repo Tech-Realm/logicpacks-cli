@@ -1,8 +1,9 @@
 """The private part of a repo pack: `.logicpacks/private/` (env files, scripts, schema dumps) that never goes in the repo.
 
-`logicpacks push --private-part` encrypts the folder with a fresh content key (lp's vault format: HMAC-SHA256 stream +
-encrypt-then-MAC) and wraps that key for every device of every person the owner granted the repo's space (X25519 from each
-device's Ed25519 identity, RFC 7748 + the standard Ed25519 -> Curve25519 map). The registry stores ciphertext + wrapped keys
+`logicpacks push --private-part` encrypts the folder with a fresh content key (lp's vault format LPV2: AES-256-GCM) and
+wraps that key for every device of every person the owner granted the repo's space (ephemeral X25519 with each device's
+Ed25519 identity through the standard Ed25519 -> Curve25519 map, then HKDF-SHA256; all from the `cryptography` library,
+lp/crypto.py). Entries without "v": 2 (SHA-256 key derivation) are still unwrapped. The registry stores ciphertext + wrapped keys
 and answers 404 to anyone not explicitly granted; it cannot decrypt. `logicpacks up` pulls it on a granted device.
 Values are never printed or logged; only file names and counts.
 """
@@ -13,63 +14,25 @@ import os
 import re
 import secrets
 
-from . import util
+from . import crypto, util
 from .util import LpError
 
-P = 2 ** 255 - 19
-A24 = 121665
 MAX_FILES = 200
 MAX_BYTES = 4 * 1024 * 1024
 
 
-# ------------------------------------------------------------------ X25519 (RFC 7748), stdlib only
-def _clamp(k):
-    k = bytearray(k[:32])
-    k[0] &= 248
-    k[31] &= 127
-    k[31] |= 64
-    return int.from_bytes(bytes(k), "little")
-
-
-def x25519(k, u):
-    x1 = int.from_bytes(u[:32], "little") & ((1 << 255) - 1)
-    k = _clamp(k)
-    x2, z2, x3, z3, swap = 1, 0, x1, 1, 0
-    for t in range(254, -1, -1):
-        kt = (k >> t) & 1
-        swap ^= kt
-        if swap:
-            x2, x3, z2, z3 = x3, x2, z3, z2
-        swap = kt
-        a, b = (x2 + z2) % P, (x2 - z2) % P
-        aa, bb = a * a % P, b * b % P
-        e = (aa - bb) % P
-        c, d = (x3 + z3) % P, (x3 - z3) % P
-        da, cb = d * a % P, c * b % P
-        x3 = (da + cb) ** 2 % P
-        z3 = x1 * (da - cb) ** 2 % P
-        x2 = aa * bb % P
-        z2 = e * (aa + A24 * e) % P
-    if swap:
-        x2, x3, z2, z3 = x3, x2, z3, z2
-    return (x2 * pow(z2, P - 2, P) % P).to_bytes(32, "little")
-
-
-BASE = (9).to_bytes(32, "little")
+# ------------------------------------------------------------------ X25519 (cryptography, via lp/crypto.py)
+x25519 = crypto.x25519   # (private, public) -> shared secret
 
 
 def x_secret_from_ed(seed):
-    """The X25519 scalar of an Ed25519 identity (first half of SHA-512(seed), clamped by x25519)."""
-    return hashlib.sha512(seed).digest()[:32]
+    """The X25519 scalar of an Ed25519 identity (first half of SHA-512(seed), clamped by X25519)."""
+    return crypto.x25519_priv_from_ed(seed)
 
 
 def x_public_from_ed(pub):
     """Ed25519 public key -> X25519 public key: u = (1 + y) / (1 - y) mod p."""
-    y = int.from_bytes(pub, "little") & ((1 << 255) - 1)
-    if y >= P or y == 1:
-        raise ValueError("bad ed25519 public key")
-    u = (1 + y) * pow((1 - y) % P, P - 2, P) % P
-    return u.to_bytes(32, "little")
+    return crypto.x25519_pub_from_ed(pub)
 
 
 def _b64e(b):
@@ -80,26 +43,27 @@ def _b64d(s):
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
-def _kek(shared, eph_pub, rcpt):
+def _kek(shared, eph_pub, rcpt, v=2):
+    if v == 2:
+        return crypto.hkdf(shared, b"logicpacks-private-part-v2", salt=eph_pub + rcpt)
     return hashlib.sha256(b"logicpacks-private-part-v1" + shared + eph_pub + rcpt).digest()
 
 
 def wrap(content_key, ed_pub):
     from . import vault
     rx = x_public_from_ed(ed_pub)
-    eph = secrets.token_bytes(32)
-    eph_pub = x25519(eph, BASE)
-    shared = x25519(eph, rx)
-    return {"eph": _b64e(eph_pub), "wrapped": _b64e(vault.encrypt(_kek(shared, eph_pub, rx), content_key))}
+    eph, eph_pub = crypto.x25519_keypair()
+    shared = crypto.x25519(eph, rx)
+    return {"v": 2, "eph": _b64e(eph_pub), "wrapped": _b64e(vault.encrypt(_kek(shared, eph_pub, rx), content_key))}
 
 
 def unwrap(entry, ed_seed):
     from . import vault
     xs = x_secret_from_ed(ed_seed)
-    rx = x25519(xs, BASE)
+    rx = crypto.x25519_public(xs)
     eph_pub = _b64d(entry["eph"])
-    shared = x25519(xs, eph_pub)
-    return vault.decrypt(_kek(shared, eph_pub, rx), _b64d(entry["wrapped"]))
+    shared = crypto.x25519(xs, eph_pub)
+    return vault.decrypt(_kek(shared, eph_pub, rx, entry.get("v") or 1), _b64d(entry["wrapped"]))
 
 
 def fingerprint(pub_b64):

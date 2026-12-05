@@ -1,0 +1,35 @@
+{
+ "browser_code_id": "d32fa7f82496fa3f30c7cc33cf253e54b70523af6a320756f4b2aa543e1d59a0",
+ "browser_file_plaintext": "browser-made fixture file\nbrowser-made fixture file\nbrowser-made fixture file\nbrowser-made fixture file\nbrowser-made fixture file\n",
+ "code": "LP-ABCD-EFGH-JKLM-NPQR",
+ "consent": {
+  "at": "2026-12-01T00:00:00Z",
+  "how": "dialog",
+  "mac": "4a42291d50760f4ee6aecec098a2266fdadc1e1972d7a776fc11433cedfb64ad",
+  "ref": "@fx/pack",
+  "version": "1.0"
+ },
+ "content_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+ "ed25519_sig_hex": "96472f70da580cde2d40c8444dfe8ad9de950d2358f37cdc2605aab16ea6f7234482296e15983943579a5fef950564643a2eb359fc40bcaa278541bd2b3e5004",
+ "file_plaintext_b64": "Zml4dHVyZSBub3RlcyBmb3IgdGhlIGRldjogc3RhZ2luZyBkYiBvbiB0aGUgb3duZXIncyBsYXB0b3AKZml4dHVyZSBub3RlcyBmb3IgdGhlIGRldjogc3RhZ2luZyBkYiBvbiB0aGUgb3duZXIncyBsYXB0b3AKZml4dHVyZSBub3RlcyBmb3IgdGhlIGRldjogc3RhZ2luZyBkYiBvbiB0aGUgb3duZXIncyBsYXB0b3AK",
+ "identity_pub_hex": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+ "identity_seed_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+ "master_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+ "note": "TEST-ONLY fixtures made by lp 1.0.21 (stdlib crypto, formats LPV1/LPE1/lp-wrap-v1/hand-rolled CA). Keys are counting bytes, not secrets.",
+ "privpart_v1": {
+  "blob_b64": "TFBWMdtBzh5SBVeR9+QNB/Avxz/b90l9FjZy0fHG/NKwQNesvn3l+yfIyuqgC68JW6GVADoMMmaMnamUudi2RxU5eTgtOYzmfCoZ+Tk1RSohzbt0m/W/uOX0qpZXECia7FMhUj4RQg==",
+  "entry": {
+   "eph": "oQfTM7gh-Gofw5Gkx5BNtgWvUkmVHsVWsjLKWIZLTgo",
+   "wrapped": "TFBWMVaZrWHAQ2inJXnSiJMDSQCkvQsSwCttsyIwuMH8HFazCJ4Xl5oYfoOTlWTZf9CCqdPijtw-qz5_EAevoPzWYATfos1xJCP2RiEB20S0JbPy"
+  },
+  "files": {
+   "env/.env.local": "FIXTURE_CONFIG=1\n"
+  }
+ },
+ "recipient_pub_hex": "174553b456dddfc6908ecab1c101fe6ab21e2baa0617795b7d43a63482993fd5",
+ "recipient_seed_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+ "vault_values": {
+  "FIXTURE_KEY_A": "fixture-value-alpha-1",
+  "FIXTURE_KEY_B": "fixture-value-beta-2"
+ }
+}

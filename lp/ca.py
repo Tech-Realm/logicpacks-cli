@@ -1,193 +1,69 @@
-"""Local CA for keyd's TLS interception (pure Python: RSA-2048 + X.509 DER, stdlib only).
+"""Local CA for keyd's TLS interception: RSA-2048 keys and X.509 certificates from the `cryptography` library.
 
 The CA is generated on first use under ~/.logicpacks/ca/ and is never added to the OS trust store: `lp run` points only the
 child process at bundle.pem (system roots + this CA) through SSL_CERT_FILE / REQUESTS_CA_BUNDLE / NODE_EXTRA_CA_CERTS etc.
+A CA made by lp <= 1.0.21 (ca.json holding the RSA numbers as hex) keeps working: its keys are loaded as they are, so the
+CA certificate a child process trusts does not change.
 """
 import base64
 import datetime
 import hashlib
 import ipaddress
 import os
-import secrets
 import ssl
 import threading
 
-from . import util
+from . import deps, util
 
 _lock = threading.Lock()
 
 
-# ------------------------------------------------------------------ RSA
-def _is_probable_prime(n, k=40):
-    if n < 2:
-        return False
-    for sp in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37):
-        if n % sp == 0:
-            return n == sp
-    d, r = n - 1, 0
-    while d % 2 == 0:
-        d //= 2
-        r += 1
-    for _ in range(k):
-        a = secrets.randbelow(n - 3) + 2
-        x = pow(a, d, n)
-        if x in (1, n - 1):
-            continue
-        for _ in range(r - 1):
-            x = pow(x, 2, n)
-            if x == n - 1:
-                break
-        else:
-            return False
-    return True
-
-
-def _prime(bits):
-    while True:
-        c = secrets.randbits(bits) | (1 << (bits - 1)) | (1 << (bits - 2)) | 1
-        if _is_probable_prime(c):
-            return c
-
-
+# ------------------------------------------------------------------ keys + certificates (cryptography)
 def rsa_generate(bits=2048):
-    e = 65537
-    while True:
-        p, q = _prime(bits // 2), _prime(bits // 2)
-        if p == q:
-            continue
-        phi = (p - 1) * (q - 1)
-        try:
-            dd = pow(e, -1, phi)
-        except ValueError:
-            continue
-        n = p * q
-        if n.bit_length() == bits:
-            return {"n": n, "e": e, "d": dd, "p": p, "q": q}
-
-
-def _rsa_sign_sha256(key, msg):
-    digest_info = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(msg).digest()
-    k = (key["n"].bit_length() + 7) // 8
-    em = b"\x00\x01" + b"\xff" * (k - len(digest_info) - 3) + b"\x00" + digest_info
-    return pow(int.from_bytes(em, "big"), key["d"], key["n"]).to_bytes(k, "big")
-
-
-# ------------------------------------------------------------------ DER
-def _len(n):
-    if n < 0x80:
-        return bytes([n])
-    b = n.to_bytes((n.bit_length() + 7) // 8, "big")
-    return bytes([0x80 | len(b)]) + b
-
-
-def _tlv(tag, body):
-    return bytes([tag]) + _len(len(body)) + body
-
-
-def _int(n):
-    b = n.to_bytes(max(1, (n.bit_length() + 8) // 8), "big", signed=False)
-    if b[0] & 0x80:
-        b = b"\x00" + b
-    while len(b) > 1 and b[0] == 0 and not b[1] & 0x80:
-        b = b[1:]
-    return _tlv(0x02, b)
-
-
-def _seq(*xs):
-    return _tlv(0x30, b"".join(xs))
-
-
-def _set(*xs):
-    return _tlv(0x31, b"".join(xs))
-
-
-def _oid(s):
-    parts = [int(x) for x in s.split(".")]
-    out = bytes([parts[0] * 40 + parts[1]])
-    for v in parts[2:]:
-        enc = [v & 0x7F]
-        v >>= 7
-        while v:
-            enc.append(0x80 | (v & 0x7F))
-            v >>= 7
-        out += bytes(reversed(enc))
-    return _tlv(0x06, out)
-
-
-def _bitstr(b):
-    return _tlv(0x03, b"\x00" + b)
-
-
-def _octet(b):
-    return _tlv(0x04, b)
-
-
-def _utf8(s):
-    return _tlv(0x0C, s.encode())
-
-
-def _time(dt):
-    if dt.year < 2050:
-        return _tlv(0x17, dt.strftime("%y%m%d%H%M%SZ").encode())
-    return _tlv(0x18, dt.strftime("%Y%m%d%H%M%SZ").encode())
-
-
-def _explicit(n, body):
-    return _tlv(0xA0 + n, body)
-
-
-SHA256_RSA = _seq(_oid("1.2.840.113549.1.1.11"), b"\x05\x00")
+    deps.ensure()
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    return rsa.generate_private_key(public_exponent=65537, key_size=bits)
 
 
 def _name(cn, org="LogicPacks keyd (local)"):
-    return _seq(_set(_seq(_oid("2.5.4.10"), _utf8(org))), _set(_seq(_oid("2.5.4.3"), _utf8(cn))))
-
-
-def _spki(key):
-    return _seq(_seq(_oid("1.2.840.113549.1.1.1"), b"\x05\x00"), _bitstr(_seq(_int(key["n"]), _int(key["e"]))))
-
-
-def _key_id(key):
-    return hashlib.sha1(_seq(_int(key["n"]), _int(key["e"]))).digest()
-
-
-def _ext(oid, critical, value):
-    return _seq(_oid(oid), (b"\x01\x01\xff" if critical else b""), _octet(value))
+    from cryptography import x509
+    from cryptography.x509.oid import NameOID
+    return x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, org), x509.NameAttribute(NameOID.COMMON_NAME, cn)])
 
 
 def make_cert(subject_cn, key, issuer_cn, issuer_key, is_ca, sans=(), days=825):
-    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0, tzinfo=None)
-    nb = now - datetime.timedelta(days=1)
-    na = now + datetime.timedelta(days=days)
-    exts = []
+    """DER certificate for `key`, signed (SHA-256, RSA PKCS#1 v1.5) by `issuer_key`."""
+    deps.ensure()
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.x509.oid import ExtendedKeyUsageOID
+    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    pub, ipub = key.public_key(), issuer_key.public_key()
+    b = (x509.CertificateBuilder().subject_name(_name(subject_cn)).issuer_name(_name(issuer_cn)).public_key(pub)
+         .serial_number(x509.random_serial_number())
+         .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=days)))
     if is_ca:
-        exts.append(_ext("2.5.29.19", True, _seq(b"\x01\x01\xff")))
-        exts.append(_ext("2.5.29.15", True, _bitstr(bytes([0x06]))))  # keyCertSign | cRLSign
+        b = b.add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        b = b.add_extension(x509.KeyUsage(digital_signature=False, content_commitment=False, key_encipherment=False,
+                                          data_encipherment=False, key_agreement=False, key_cert_sign=True, crl_sign=True,
+                                          encipher_only=False, decipher_only=False), critical=True)
     else:
-        exts.append(_ext("2.5.29.19", True, _seq()))
-        exts.append(_ext("2.5.29.15", True, _bitstr(bytes([0xA0]))))  # digitalSignature | keyEncipherment
-        exts.append(_ext("2.5.29.37", False, _seq(_oid("1.3.6.1.5.5.7.3.1"))))
-        names = b""
+        b = b.add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        b = b.add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False, key_encipherment=True,
+                                          data_encipherment=False, key_agreement=False, key_cert_sign=False, crl_sign=False,
+                                          encipher_only=False, decipher_only=False), critical=True)
+        b = b.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        names = []
         for s in sans:
             try:
-                ip = ipaddress.ip_address(s)
-                names += _tlv(0x87, ip.packed)
+                names.append(x509.IPAddress(ipaddress.ip_address(s)))
             except ValueError:
-                names += _tlv(0x82, s.encode("idna"))
-        exts.append(_ext("2.5.29.17", False, _seq(names)))
-    exts.append(_ext("2.5.29.14", False, _octet(_key_id(key))))
-    exts.append(_ext("2.5.29.35", False, _seq(_tlv(0x80, _key_id(issuer_key)))))
-    tbs = _seq(
-        _explicit(0, _int(2)),
-        _int(secrets.randbits(120)),
-        SHA256_RSA,
-        _name(issuer_cn),
-        _seq(_time(nb), _time(na)),
-        _name(subject_cn),
-        _spki(key),
-        _explicit(3, _seq(*exts)),
-    )
-    return _seq(tbs, SHA256_RSA, _bitstr(_rsa_sign_sha256(issuer_key, tbs)))
+                names.append(x509.DNSName(s))
+        b = b.add_extension(x509.SubjectAlternativeName(names), critical=False)
+    b = b.add_extension(x509.SubjectKeyIdentifier.from_public_key(pub), critical=False)
+    b = b.add_extension(x509.AuthorityKeyIdentifier(x509.SubjectKeyIdentifier.from_public_key(ipub).digest, None, None),
+                        critical=False)
+    return b.sign(issuer_key, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
 
 
 def _pem(label, der):
@@ -196,18 +72,25 @@ def _pem(label, der):
 
 
 def key_pem(key):
-    dp, dq = key["d"] % (key["p"] - 1), key["d"] % (key["q"] - 1)
-    qi = pow(key["q"], -1, key["p"])
-    der = _seq(_int(0), _int(key["n"]), _int(key["e"]), _int(key["d"]), _int(key["p"]), _int(key["q"]), _int(dp), _int(dq), _int(qi))
-    return _pem("RSA PRIVATE KEY", der)
+    from cryptography.hazmat.primitives import serialization
+    return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                             serialization.NoEncryption()).decode()
 
 
 def _key_to_json(k):
-    return {x: hex(v) for x, v in k.items()}
+    return key_pem(k)
 
 
 def _key_from_json(j):
-    return {x: int(v, 16) for x, v in j.items()}
+    """A key from ca.json: a PEM string (lp >= 1.0.22) or the RSA numbers as hex (lp <= 1.0.21)."""
+    deps.ensure()
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    if isinstance(j, str):
+        return serialization.load_pem_private_key(j.encode(), password=None)
+    n, e, d, p, q = (int(j[x], 16) for x in ("n", "e", "d", "p", "q"))
+    return rsa.RSAPrivateNumbers(p, q, d, rsa.rsa_crt_dmp1(d, p), rsa.rsa_crt_dmq1(d, q), rsa.rsa_crt_iqmp(p, q),
+                                 rsa.RSAPublicNumbers(e, n)).private_key()
 
 
 # ------------------------------------------------------------------ CA store

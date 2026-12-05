@@ -8,8 +8,9 @@ dynamic = ["version"]
 description = "LogicPacks: deterministic sharing for agentic codebases. Turn any repo into a pack an agent can run locally: purpose, keys, rules and playbooks; real keys stay on your machine, missing ones get local stateful mocks. Free, no account."
 readme = "PYPI.md"
 requires-python = ">=3.9"
+dependencies = ["cryptography>=41"]
 license = "Apache-2.0"
-license-files = ["LICENSE", "NOTICE", "third_party/rfc8032/LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 authors = [{name = "TechRealm"}]
 keywords = ["ai-agents", "agent-skills", "mcp", "outcomes", "logicpacks", "pack-protocol", "verified"]
 classifiers = ["Programming Language :: Python :: 3", "Environment :: Console", "Topic :: Software Development :: Libraries"]

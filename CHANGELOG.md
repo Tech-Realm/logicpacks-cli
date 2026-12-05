@@ -29,10 +29,16 @@ Merged on main for the next batched release (registry and remote MCP side alread
   and an access link their agent checks and confirms (`logicpacks access verify <link> --confirm`). Every change makes a new
   link with a diff; the old one reads "superseded". `logicpacks offboard <github-user>` removes the collaborator, their keys
   and grants, and expires their links. `logicpacks invite status` shows what their agent confirmed.
+- Cryptography on vetted primitives: every cipher, key exchange and signature now comes from the `cryptography` library
+  (pyca, OpenSSL-backed) through `lp/crypto.py`; nothing is hand-written any more. The vault and sealed identity are
+  AES-256-GCM (format LPV2, key by HKDF-SHA256); handover, `repo share` and private-part files are AES-256-GCM (LPE2) with
+  library X25519 + HKDF key wrapping; Ed25519, passkey signature checks and the local CA use the library too. The converter
+  page uses WebCrypto. `cryptography>=41` is the one dependency; `lp.pyz` installs it once per Python (`lp doctor` shows it).
+  Old LPV1 vaults are re-encrypted on first unlock (backup kept as `vault.bin.v1.bak`); LPE1 packs still open. An older lp
+  cannot read an LPV2 vault. Details: SECURITY-CRYPTO.md.
 
 Planned:
 
-- Cryptography: vetted implementations in place of the hand-written ones where available.
 - Windows support.
 
 ## 1.0.21 (2026-12-05)

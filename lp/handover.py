@@ -4,7 +4,7 @@ ever seeing a key value or a plaintext byte.
 On this machine: secrets found in the files and secret values in --env files are stored in the LOCAL vault (use-only keys,
 shareable later with `logicpacks share NAME @dev`) and replaced by ${NAME} in the copies; every file is then encrypted
 with the content key from the link's #k= fragment (never sent to the server). The server receives key NAMES, file paths
-and LPE1 ciphertext only.
+and LPE2 (AES-256-GCM) ciphertext only.
 """
 import base64
 import json

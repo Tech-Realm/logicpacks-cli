@@ -107,5 +107,14 @@ $v = (& (Join-Path $Bin 'lp.cmd') --version 2>&1 | Out-String).Trim()
 $ErrorActionPreference = $old
 if ($v -notmatch '^lp ') { Fail "lp was installed but does not run: $Bin\lp.cmd --version said: $v" }
 Say "Installed $v at $Bin\lp.cmd"
+# the vetted crypto library lp uses (pyca/cryptography), once per Python, into %USERPROFILE%\.logicpacks\lib\py3X
+$ErrorActionPreference = 'Continue'
+$env:PYTHONPATH = (Join-Path $Bin 'lp.pyz')
+$dv = (& $Py -m lp.deps 2>&1 | Out-String).Trim()
+$dok = $LASTEXITCODE -eq 0
+Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+$ErrorActionPreference = $old
+if (-not $dok) { Fail "could not install the 'cryptography' library for $Py`: $dv" }
+Say "Crypto library: $dv"
 Say 'In Windows PowerShell 5.1 type lp.cmd (plain lp is the Out-Printer alias there); cmd and PowerShell 7 take lp.'
 }

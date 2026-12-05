@@ -6,7 +6,8 @@
 #      installed, so it never pops the "install developer tools" dialog); if none is found it installs
 #      uv into ~/.logicpacks/uv and a private Python 3.12 into ~/.logicpacks/python
 #   2. downloads lp.pyz named in the release manifest, checks its SHA-256
-#   3. installs ~/.logicpacks/bin/lp.pyz and the wrapper ~/.logicpacks/bin/lp
+#   3. installs ~/.logicpacks/bin/lp.pyz and the wrapper ~/.logicpacks/bin/lp, and the `cryptography` library
+#      (pyca, the vetted crypto lp uses) for that Python into ~/.logicpacks/lib/py3X with its pip (or uv)
 #   4. puts ~/.logicpacks/bin FIRST on PATH in your shell rc files (macOS and Linux ship a printer
 #      command /usr/bin/lp; this keeps `lp` pointing at LogicPacks)
 # Re-running it upgrades in place. Options (environment):
@@ -108,5 +109,8 @@ if [ "${LP_NO_MODIFY_PATH:-}" != "1" ]; then
 fi
 
 "$BIN/lp" --version >/dev/null 2>&1 || fail "lp was installed but does not run: $BIN/lp --version"
+# the vetted crypto library lp uses (pyca/cryptography), once per Python, into ~/.logicpacks/lib/py3X
+CRYPTO="$(PYTHONPATH="$BIN/lp.pyz" "$PY" -m lp.deps)" || fail "could not install the 'cryptography' library for $PY (see above)."
+say "Crypto library: $CRYPTO"
 say "Installed $("$BIN/lp" --version) at $BIN/lp (also as $BIN/logicpacks)"
 say "Open a new shell (or run: export PATH=\"\$HOME/.logicpacks/bin:\$PATH\") so \`lp\` is LogicPacks, not the printer command."

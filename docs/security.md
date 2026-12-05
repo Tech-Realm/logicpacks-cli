@@ -2,7 +2,8 @@
 
 What lp promises: a key VALUE is never in a command line, a log, the registry, a ticket, git, or a markdown file.
 
-- **Vault.** Values are encrypted on disk (`~/.logicpacks/vault.bin`: HKDF-SHA256 keys, HMAC-SHA256 keystream, encrypt-then-MAC).
+- **Vault.** Values are encrypted on disk (`~/.logicpacks/vault.bin`: AES-256-GCM from the `cryptography` library, key derived
+  with HKDF-SHA256; see SECURITY-CRYPTO.md).
   The master key is in the OS keychain (macOS Keychain, Windows DPAPI, libsecret on Linux; a 0600 file only when none exists).
   `keys.json` holds names, masked hints, hosts and packs only.
 - **Input.** `lp key add` reads from a hidden prompt or stdin, never from arguments.

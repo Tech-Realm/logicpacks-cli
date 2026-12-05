@@ -1,6 +1,6 @@
 """`logicpacks repo share`: the owner of a PRIVATE repo shares its pack with devs, end-to-end encrypted.
 
-Runs in the owner's clone. LogicPacks gets the repo name, key NAMES the owner holds, and LPE1 ciphertext of any notes or
+Runs in the owner's clone. LogicPacks gets the repo name, key NAMES the owner holds, and LPE2 (AES-256-GCM) ciphertext of any notes or
 files the owner chooses to add; never source it was not given, never a key value, never a GitHub token. Devs still need
 GitHub access to the repo itself (a GitHub invite): each dev's lp clones it with their own access and analyzes it locally.
 """

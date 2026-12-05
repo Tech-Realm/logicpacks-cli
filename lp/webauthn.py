@@ -1,4 +1,5 @@
-"""WebAuthn (passkeys) for human-presence: just enough to verify a registration and an assertion, stdlib only.
+"""WebAuthn (passkeys) for human-presence: just enough to verify a registration and an assertion. CBOR and the
+ceremony checks are here; every signature check is the `cryptography` library (lp/crypto.py).
 
 A human review counts only when the reviewer confirmed it with a passkey: Touch ID / Face ID, Windows Hello, a phone or a
 security key, with user verification. The private key never leaves the authenticator, so an agent on the same machine
@@ -12,8 +13,9 @@ import base64
 import hashlib
 import json
 import os
-import secrets
 import struct
+
+from . import crypto
 
 # ------------------------------------------------------------------------------------------------ base64url
 def b64u(b):
@@ -100,107 +102,31 @@ def cbor_encode(v):
     raise CborError("cannot encode %r" % type(v))
 
 
-# ------------------------------------------------------------------------------------------------ P-256 ECDSA
-P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
-A = P - 3
-B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b
-N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
-G = (0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296,
-     0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5)
-
-
-def _add(p1, p2):
-    if p1 is None:
-        return p2
-    if p2 is None:
-        return p1
-    (x1, y1), (x2, y2) = p1, p2
-    if x1 == x2:
-        if (y1 + y2) % P == 0:
-            return None
-        lam = (3 * x1 * x1 + A) * pow(2 * y1, -1, P) % P
-    else:
-        lam = (y2 - y1) * pow(x2 - x1, -1, P) % P
-    x3 = (lam * lam - x1 - x2) % P
-    return x3, (lam * (x1 - x3) - y1) % P
-
-
-def _mul(k, pt):
-    out = None
-    while k:
-        if k & 1:
-            out = _add(out, pt)
-        pt = _add(pt, pt)
-        k >>= 1
-    return out
-
-
+# ------------------------------------------------------------------------------------------------ signatures (cryptography)
 def p256_on_curve(x, y):
-    return 0 <= x < P and 0 <= y < P and (y * y - (x * x * x + A * x + B)) % P == 0
-
-
-def der_sig(der):
-    """ECDSA DER SEQUENCE{r INTEGER, s INTEGER} -> (r, s)."""
-    if len(der) < 8 or der[0] != 0x30:
-        raise ValueError("bad DER signature")
-    i = 2
-    out = []
-    for _ in range(2):
-        if der[i] != 0x02:
-            raise ValueError("bad DER signature")
-        n = der[i + 1]
-        out.append(int.from_bytes(der[i + 2:i + 2 + n], "big"))
-        i += 2 + n
-    return out[0], out[1]
-
-
-def to_der(r, s):
-    def enc(x):
-        b = x.to_bytes((x.bit_length() + 8) // 8 or 1, "big")
-        return b"\x02" + bytes([len(b)]) + b
-    body = enc(r) + enc(s)
-    return b"\x30" + bytes([len(body)]) + body
+    try:
+        crypto.p256_public(x, y)
+        return True
+    except ValueError:
+        return False
 
 
 def p256_verify(x, y, msg, der):
-    try:
-        r, s = der_sig(der)
-    except (ValueError, IndexError):
-        return False
-    if not (1 <= r < N and 1 <= s < N) or not p256_on_curve(x, y):
-        return False
-    e = int.from_bytes(hashlib.sha256(msg).digest(), "big")
-    w = pow(s, -1, N)
-    pt = _add(_mul(e * w % N, G), _mul(r * w % N, (x, y)))
-    return pt is not None and pt[0] % N == r
+    return crypto.p256_verify(x, y, msg, der)
 
 
 def p256_keypair():
-    d = secrets.randbelow(N - 1) + 1
-    return d, _mul(d, G)
+    """(private key object, (x, y))"""
+    k, x, y = crypto.p256_keypair()
+    return k, (x, y)
 
 
-def p256_sign(d, msg):
-    e = int.from_bytes(hashlib.sha256(msg).digest(), "big")
-    while True:
-        k = secrets.randbelow(N - 1) + 1
-        r = _mul(k, G)[0] % N
-        s = pow(k, -1, N) * (e + r * d) % N
-        if r and s:
-            return to_der(r, s)
-
-
-# ------------------------------------------------------------------------------------------------ RS256
-_SHA256_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
+def p256_sign(key, msg):
+    return crypto.p256_sign(key, msg)
 
 
 def rs256_verify(n, e, msg, sig):
-    k = (n.bit_length() + 7) // 8
-    if len(sig) != k:
-        return False
-    em = pow(int.from_bytes(sig, "big"), e, n).to_bytes(k, "big")
-    t = _SHA256_PREFIX + hashlib.sha256(msg).digest()
-    return em == b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t
+    return crypto.rs256_verify(n, e, msg, sig)
 
 
 # ------------------------------------------------------------------------------------------------ COSE keys

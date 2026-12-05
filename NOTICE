@@ -3,15 +3,8 @@ Copyright 2026 TechRealm
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-This product includes software developed by third parties:
-
-  lp/ed25519.py
-    Follows the Ed25519 reference implementation in RFC 8032, Section 6
-    ("Edwards-Curve Digital Signature Algorithm (EdDSA)", S. Josefsson and
-    I. Liusvaara, January 2017). Code Components of RFC 8032 are
-    Copyright (c) 2017 IETF Trust and the persons identified as the document
-    authors, and are licensed under the Simplified BSD License
-    (third_party/rfc8032/LICENSE).
+Cryptography is provided by the `cryptography` package (https://cryptography.io, Apache-2.0 OR BSD-3-Clause),
+a runtime dependency installed separately; no third-party code is included in this product.
 
 Names and marks: "LogicPacks" and the LogicPacks logo are trademarks of
 TechRealm. The Apache License does not grant permission to use them

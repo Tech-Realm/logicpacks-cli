@@ -48,10 +48,13 @@ def own(pdir):
         return False
 
 
-def _key():
+def _key(legacy=False):
+    """HMAC key for consent entries: HKDF-SHA256 from the vault master key (entries written by lp <= 1.0.21 used
+    SHA256("lp-consent|" + master) and are still accepted)."""
     try:
-        from . import vault
-        return hashlib.sha256(b"lp-consent|" + vault.Vault().master()).digest()
+        from . import crypto, vault
+        m = vault.Vault().master()
+        return hashlib.sha256(b"lp-consent|" + m).digest() if legacy else crypto.hkdf(m, b"lp-consent-mac-v2")
     except Exception:
         return None
 
@@ -64,8 +67,11 @@ def allowed(ref, pd):
     c = _load().get(ref)
     if not c or str(c.get("version")) != str(pd.get("version")):
         return False
-    k = _key()
-    return bool(k) and hmac.compare_digest(str(c.get("mac") or ""), _mac(k, ref, c.get("version"), c.get("how"), c.get("at")))
+    got = str(c.get("mac") or "")
+    for k in (_key(), _key(legacy=True)):
+        if k and hmac.compare_digest(got, _mac(k, ref, c.get("version"), c.get("how"), c.get("at"))):
+            return True
+    return False
 
 
 def record(refs_versions, how):

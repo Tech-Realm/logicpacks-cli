@@ -16,6 +16,7 @@ call log (~/.logicpacks/calls/, metadata only).
 import base64
 import fnmatch
 import hashlib
+import hmac
 import shutil
 import json
 import os
@@ -865,7 +866,7 @@ class ProxyHandler(socketserver.StreamRequestHandler):
 
     def control(self, method, target, headers):
         st = self.server.st
-        if httpio.hget(headers, "X-LP-Control") != self.server.control:
+        if not hmac.compare_digest(str(httpio.hget(headers, "X-LP-Control") or "").encode(), self.server.control.encode()):
             return httpio.simple(self.wfile, 403, "Forbidden", "lp keyd: control secret required")
         body = httpio.read_body(self.rfile, headers)
         data = json.loads(body.decode() or "{}") if body else {}

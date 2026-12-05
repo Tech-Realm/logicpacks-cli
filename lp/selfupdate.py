@@ -89,6 +89,10 @@ def cmd_self_update(a):
         os.replace(target, old)  # a running file can be renamed on Windows, not overwritten
     os.replace(tmp, target)
     print("lp updated %s -> %s (sha256 ok)" % (__version__, m["version"]))
+    # from 1.0.22 lp needs the `cryptography` library: install it for this Python now, not on the first unlock
+    r = subprocess.run([sys.executable, "-m", "lp.deps"], env=dict(os.environ, PYTHONPATH=target), capture_output=True, text=True)
+    print(("crypto library: " + r.stdout.strip()) if r.returncode == 0 else
+          "lp: could not install the 'cryptography' library yet (%s); lp retries on next use" % (r.stderr.strip() or r.stdout.strip()))
     try:   # the running keyd still has the old code: restart it with the new pyz (when it is not busy)
         r = subprocess.run([sys.executable, target, "keyd", "restart-if-stale"], capture_output=True, text=True, timeout=60)
         if r.stdout.strip():

@@ -40,8 +40,7 @@ def identity(create=False):
     v = vault.Vault()
     f = _id_file()
     if os.path.exists(f):
-        with open(f, "rb") as fh:
-            sk = vault.decrypt(v.master(), fh.read())
+        sk = vault.open_sealed(v.master(), f)   # an LPV1 file (lp <= 1.0.21) is upgraded to LPV2 here
     elif create:
         sk, _ = ed25519.generate()
         util.write_private(f, vault.encrypt(v.master(), sk))

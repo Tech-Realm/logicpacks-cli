@@ -1,8 +1,12 @@
 """Local key vault: an encrypted file whose master key lives in the OS secret store.
 
-Cipher (stdlib only): HKDF-SHA256 derives enc/mac keys from the 32-byte master key; the plaintext is XORed with an
-HMAC-SHA256 counter-mode keystream (PRF-CTR, random 16-byte nonce) and authenticated with HMAC-SHA256 over
-version|nonce|ciphertext (encrypt-then-MAC). Values never leave this module except to keyd's swap path.
+Cipher (format LPV2, from the `cryptography` library, see lp/crypto.py and SECURITY-CRYPTO.md):
+    "LPV2" | nonce(12) | AES-256-GCM ciphertext | tag(16)      the 4th byte is the format version
+    key = HKDF-SHA256(master key, info "logicpacks-vault-v2 aes-256-gcm"), AAD = "LPV2"
+The master key is 32 random bytes (secrets.token_bytes) kept in the OS secret store, so no password KDF is involved.
+Files written by lp <= 1.0.21 (format LPV1, a stdlib HMAC-SHA256 stream cipher + HMAC) are still read; the first unlock
+re-encrypts them as LPV2 and keeps the old file as <name>.v1.bak (0600, still encrypted). Values never leave this
+module except to keyd's swap path.
 
 Master key stores: macOS `security` keychain (written through `security -i` on stdin, so never in argv),
 Windows DPAPI (CryptProtectData via ctypes, user scope), Linux libsecret (`secret-tool`, value on stdin) when present,
@@ -18,49 +22,63 @@ import shutil
 import subprocess
 import sys
 
-from . import util
+from . import crypto, util
 from .util import LpError
 
-VERSION = b"LPV1"
+VERSION = b"LPV2"
+LEGACY_V1 = b"LPV1"
 SERVICE = "logicpacks-keyd"
+_INFO = b"logicpacks-vault-v2 aes-256-gcm"
 
 
 # ------------------------------------------------------------------ crypto
-def _hkdf(key, info, n=32):
-    prk = hmac.new(b"logicpacks-vault", key, hashlib.sha256).digest()
-    out, t, i = b"", b"", 1
-    while len(out) < n:
-        t = hmac.new(prk, t + info + bytes([i]), hashlib.sha256).digest()
-        out += t
-        i += 1
-    return out[:n]
-
-
-def _keystream(k, nonce, n):
-    out = bytearray()
-    ctr = 0
-    while len(out) < n:
-        out += hmac.new(k, nonce + ctr.to_bytes(8, "big"), hashlib.sha256).digest()
-        ctr += 1
-    return bytes(out[:n])
-
-
 def encrypt(master, plaintext):
-    ek, mk = _hkdf(master, b"enc"), _hkdf(master, b"mac")
-    nonce = secrets.token_bytes(16)
-    ct = bytes(a ^ b for a, b in zip(plaintext, _keystream(ek, nonce, len(plaintext))))
-    tag = hmac.new(mk, VERSION + nonce + ct, hashlib.sha256).digest()
-    return VERSION + nonce + tag + ct
+    return VERSION + crypto.aead_seal(crypto.hkdf(master, _INFO), plaintext, VERSION)
 
 
 def decrypt(master, blob):
-    if blob[:4] != VERSION:
-        raise LpError("vault: unknown format")
+    if blob[:4] == VERSION:
+        try:
+            return crypto.aead_open(crypto.hkdf(master, _INFO), blob[4:], VERSION)
+        except ValueError:
+            raise LpError("vault: integrity check failed (wrong master key or tampered file)")
+    if blob[:4] == LEGACY_V1:
+        return _decrypt_v1(master, blob)
+    raise LpError("vault: unknown format")
+
+
+def is_legacy(blob):
+    return blob[:4] == LEGACY_V1
+
+
+def _decrypt_v1(master, blob):
+    """Read-only support for LPV1 (lp <= 1.0.21): HKDF-SHA256 (salt "logicpacks-vault") -> enc/mac keys,
+    HMAC-SHA256(mac, "LPV1"|nonce|ct) checked first, then XOR with the HMAC-SHA256(enc, nonce|ctr) keystream.
+    Never used to write: every write is LPV2."""
     nonce, tag, ct = blob[4:20], blob[20:52], blob[52:]
-    ek, mk = _hkdf(master, b"enc"), _hkdf(master, b"mac")
-    if not hmac.compare_digest(tag, hmac.new(mk, VERSION + nonce + ct, hashlib.sha256).digest()):
+    ek = crypto.hkdf(master, b"enc", salt=b"logicpacks-vault")
+    mk = crypto.hkdf(master, b"mac", salt=b"logicpacks-vault")
+    if len(blob) < 52 or not hmac.compare_digest(tag, hmac.new(mk, LEGACY_V1 + nonce + ct, hashlib.sha256).digest()):
         raise LpError("vault: integrity check failed (wrong master key or tampered file)")
-    return bytes(a ^ b for a, b in zip(ct, _keystream(ek, nonce, len(ct))))
+    ks = bytearray()
+    ctr = 0
+    while len(ks) < len(ct):
+        ks += hmac.new(ek, nonce + ctr.to_bytes(8, "big"), hashlib.sha256).digest()
+        ctr += 1
+    return bytes(a ^ b for a, b in zip(ct, ks))
+
+
+def open_sealed(master, path):
+    """Decrypt a sealed file; an LPV1 file is upgraded in place to LPV2 (old file kept as <path>.v1.bak)."""
+    with open(path, "rb") as f:
+        blob = f.read()
+    plain = decrypt(master, blob)
+    if is_legacy(blob):
+        bak = path + ".v1.bak"
+        if not os.path.exists(bak):
+            util.write_private(bak, blob)
+        util.write_private(path, encrypt(master, plain))
+    return plain
 
 
 # ------------------------------------------------------------------ master key stores
@@ -230,8 +248,7 @@ class Vault:
     def _read(self):
         if not os.path.exists(self.file):
             return {}
-        with open(self.file, "rb") as f:
-            return json.loads(decrypt(self.master(), f.read()).decode("utf-8"))
+        return json.loads(open_sealed(self.master(), self.file).decode("utf-8"))
 
     def _write(self, data):
         util.write_private(self.file, encrypt(self.master(), json.dumps(data).encode("utf-8")))

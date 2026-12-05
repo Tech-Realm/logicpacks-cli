@@ -12,7 +12,8 @@ This repository is the open source client side of [LogicPacks](https://logicpack
 - `lp mcp`, a local MCP server (Pack Mode) for Claude Code, Codex, OpenCode, Cursor and Gemini CLI.
 - `lp machine`, bring-your-own compute for packs (your machine first, then your own ssh hosts, then a rented GPU only if you opt in).
 
-Python 3.9+, standard library only, no dependencies. Licence: [Apache-2.0](LICENSE).
+Python 3.9+; one dependency, the widely used `cryptography` library (pyca, OpenSSL-backed), for all crypto ([SECURITY-CRYPTO.md](SECURITY-CRYPTO.md)).
+Licence: [Apache-2.0](LICENSE).
 
 ## The real key stays on your machine
 
