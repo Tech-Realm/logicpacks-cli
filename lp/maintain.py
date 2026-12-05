@@ -291,11 +291,11 @@ def install_hooks(repo):
     for name, body in (("pre-commit", PRE_COMMIT), ("pre-push", PRE_PUSH)):
         p = os.path.join(hooks, name)
         if os.path.exists(p):
-            with open(p) as f:
+            with open(p, encoding="utf-8") as f:
                 cur = f.read()
             if "installed by lp" not in cur:
                 os.replace(p, p + ".bak")
-        with open(p, "w", newline="\n") as f:
+        with open(p, "w", newline="\n", encoding="utf-8") as f:
             f.write(body % {"lp": lp_shell_cmd()})
         os.chmod(p, 0o755)
         out.append(p)

@@ -92,8 +92,13 @@ def find_root(path="."):
     """The project root: the nearest folder with .logicpacks/, else the git top level, else the folder itself."""
     p = os.path.abspath(path)
     cur = p
+    # ~/.logicpacks is lp's own home (vault, config), not a project: a folder under your home directory (every temp dir
+    # on Windows) must not resolve to the home directory itself
+    homes = {os.path.normcase(os.path.realpath(x)) for x in (os.path.join(os.path.expanduser("~"), ".logicpacks"),
+                                                              os.environ.get("LP_HOME") or "") if x}
     while True:
-        if os.path.isdir(os.path.join(cur, ".logicpacks")):
+        lpd = os.path.join(cur, ".logicpacks")
+        if os.path.isdir(lpd) and os.path.normcase(os.path.realpath(lpd)) not in homes:
             return cur
         nxt = os.path.dirname(cur)
         if nxt == cur:

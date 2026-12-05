@@ -97,7 +97,7 @@ class User:
 
     def lp(self, *args, input=None, check=True, timeout=120):
         p = subprocess.run([sys.executable, "-m", "lp"] + list(args), env=self.env, input=input, capture_output=True,
-                           text=True, timeout=timeout, cwd=ROOT)
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=ROOT)   # lp writes UTF-8 to pipes
         if check and p.returncode != 0:
             raise AssertionError("lp %s failed (%d):\n%s\n%s" % (" ".join(args), p.returncode, p.stdout, p.stderr))
         return p

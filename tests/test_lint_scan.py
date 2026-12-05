@@ -93,7 +93,7 @@ class TestScan(unittest.TestCase):
             subprocess.run(["git", "-C", d, "add", "x.py"], check=True)
             self.assertEqual(len(scan.scan_staged(d)), 1)
         finally:
-            shutil.rmtree(d)
+            shutil.rmtree(d, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))   # git objects are read-only on Windows
 
 
 class TestLint(unittest.TestCase):

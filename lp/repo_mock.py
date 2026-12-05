@@ -33,14 +33,14 @@ class Generic:
         self.path = path
         self.lock = threading.Lock()
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 self.data = json.load(f)
         except (OSError, ValueError):
             self.data = {}
 
     def save(self):
         tmp = self.path + ".tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(self.data, f, indent=1)
         os.replace(tmp, self.path)
 

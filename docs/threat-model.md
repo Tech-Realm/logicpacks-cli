@@ -14,7 +14,7 @@ access is taken away. The real value is stored and used only on the key owner's 
 | Part | Runs where | Holds |
 |---|---|---|
 | Vault (`~/.logicpacks/vault.bin`, `keys.json`) | owner's machine | values encrypted; names, masked hints, allowed hosts, packs, rate in `keys.json` |
-| Master key | owner's OS keychain (macOS Keychain, Windows DPAPI, libsecret); a 0600 file only when none exists | the key that unlocks the vault |
+| Master key | owner's OS keychain (macOS Keychain, Windows Credential Manager, libsecret); a 0600 file only when none exists | the key that unlocks the vault |
 | keyd proxy (127.0.0.1:7480) | owner's or guest's machine | decrypted values in memory; per-run session ids |
 | keyd relay (127.0.0.1:7481) | owner's machine, reachable from the internet only while `lp host up` runs a tunnel | serves guests' requests |
 | Local CA (`~/.logicpacks/ca/`) | each machine | a CA key used to intercept HTTPS to allowed hosts |
@@ -70,6 +70,10 @@ access is taken away. The real value is stored and used only on the key owner's 
   semantics beyond the request. Keep using provider-side restricted keys and spending limits.
 - **Spending.** Overlay quotas (`calls_per_day`, `money_out_max`) are counted by keyd from the requests it forwards; they
   are not the provider's own billing, and a key with no policy has only the per-key rate limit.
+- **`logicpacks deploy` and your Cloudflare token.** Deploying a frontend decrypts your Cloudflare token from the vault and
+  hands it to wrangler (`npx wrangler@4`) in its environment, the same as running wrangler yourself. The build step
+  (`npm install`, `npm run build`) never gets it, and `deploy ci` sends secrets to `gh secret set` on stdin. An agent that
+  can call the `deploy` MCP tool can trigger a deploy, but it doesn't see the token.
 - **`--inject`.** It puts real values in the child's environment for tools that ignore proxies. It's logged and flagged,
   and it defeats everything above for that run.
 - **Clients that ignore proxy settings or pin certificates.** Their requests don't go through keyd; they get only a
@@ -102,7 +106,7 @@ OpenSSL-backed) through one module, `lp/crypto.py`, and the converter page uses 
 with library versions, is in [SECURITY-CRYPTO.md](../SECURITY-CRYPTO.md).
 
 - Vault (`vault.bin`, format LPV2) and the sealed identity: AES-256-GCM, key = HKDF-SHA256 of a random 32-byte master
-  key kept in the OS keychain (macOS Keychain, Windows DPAPI, libsecret; a 0600 file only when none exists).
+  key kept in the OS keychain (macOS Keychain, Windows Credential Manager, libsecret; a 0600 file only when none exists).
 - Identity, tickets, grants, reviews, org certificates and request signing: Ed25519.
 - Local CA: RSA-2048 keys and X.509 certificates from `cryptography.x509`.
 - Handover and repo-share packs (`lp/e2e.py`, format LPE2): private files, env and notes are encrypted on your machine

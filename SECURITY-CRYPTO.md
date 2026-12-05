@@ -11,7 +11,7 @@ not: [docs/threat-model.md](docs/threat-model.md).
 |---|---|---|---|
 | Vault (`~/.logicpacks/vault.bin`, format LPV2) | AES-256-GCM, 96-bit random nonce, AAD = header | `cryptography` AESGCM | `lp/vault.py` |
 | Vault key | HKDF-SHA256 from a 32-byte random master key | `cryptography` HKDF | `lp/vault.py` |
-| Master key | 32 bytes from `secrets.token_bytes`, kept in the macOS Keychain, Windows DPAPI or libsecret (a 0600 file only when none exists) | OS secret store | `lp/vault.py` |
+| Master key | 32 bytes from `secrets.token_bytes`, kept in the macOS Keychain, Windows Credential Manager (DPAPI as a fallback) or libsecret (a 0600 file only when none exists) | OS secret store | `lp/vault.py` |
 | Identity key at rest (`identity.bin`) | sealed like the vault (LPV2) | `cryptography` | `lp/client.py` |
 | Identity, request signing, run tickets, grants, invites, reviews, org certificates | Ed25519 | `cryptography` Ed25519 | `lp/ed25519.py` |
 | Handover and `repo share` files, env, notes (format LPE2) | AES-256-GCM under a random 32-byte content key (the link's `#k=` fragment, never sent to a server); key via HKDF-SHA256 | `cryptography` / WebCrypto | `lp/e2e.py` (and the converter page) |

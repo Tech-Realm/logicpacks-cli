@@ -26,7 +26,7 @@ def _lp_cmd_str():
         cmd = " ".join("'%s'" % c.replace("'", "'\\''") for c in lp_command())
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         if ".pyz" not in root:
-            cmd = "PYTHONPATH='%s'${PYTHONPATH:+:$PYTHONPATH} %s" % (root.replace("'", "'\\''"), cmd)
+            cmd = "PYTHONPATH='%s'${PYTHONPATH:+%s$PYTHONPATH} %s" % (root.replace("'", "'\\''"), os.pathsep, cmd)
         return cmd
     except Exception:
         return "logicpacks"
@@ -45,14 +45,14 @@ def install(root=".", claude=False):
     os.makedirs(hd, exist_ok=True)
     hook = os.path.join(hd, "pre-commit")
     done = []
-    cur = open(hook).read() if os.path.isfile(hook) else ""
+    cur = open(hook, encoding="utf-8").read() if os.path.isfile(hook) else ""
     if HOOK_MARK not in cur:
         if cur:
             os.replace(hook, hook + ".lp-orig")
         body = ("#!/bin/sh\n%s (remove with: logicpacks guard uninstall)\n"
                 "if [ -x \"$(dirname \"$0\")/pre-commit.lp-orig\" ]; then \"$(dirname \"$0\")/pre-commit.lp-orig\" \"$@\" || exit $?; fi\n"
                 "%s guard pre-commit\n") % (HOOK_MARK, _lp_cmd_str())
-        with open(hook, "w") as f:
+        with open(hook, "w", encoding="utf-8", newline="\n") as f:
             f.write(body)
         os.chmod(hook, os.stat(hook).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         done.append(hook)
@@ -60,13 +60,13 @@ def install(root=".", claude=False):
         p = os.path.join(root, ".claude", "settings.json")
         os.makedirs(os.path.dirname(p), exist_ok=True)
         try:
-            cfg = json.load(open(p)) if os.path.isfile(p) else {}
+            cfg = json.load(open(p, encoding="utf-8")) if os.path.isfile(p) else {}
         except ValueError:
             raise LpError("%s is not valid JSON; fix it first" % p)
         pre = cfg.setdefault("hooks", {}).setdefault("PreToolUse", [])
         if not any("logicpacks guard pretool" in json.dumps(h) for h in pre):
             pre.append({"matcher": EDIT_TOOLS, "hooks": [{"type": "command", "command": "logicpacks guard pretool"}]})
-            with open(p, "w") as f:
+            with open(p, "w", encoding="utf-8") as f:
                 json.dump(cfg, f, indent=2)
                 f.write("\n")
             done.append(p)
@@ -78,7 +78,7 @@ def uninstall(root=".", claude=False):
     hd = _hooks_dir(root)
     hook = os.path.join(hd, "pre-commit")
     out = []
-    if os.path.isfile(hook) and HOOK_MARK in open(hook).read():
+    if os.path.isfile(hook) and HOOK_MARK in open(hook, encoding="utf-8").read():
         os.remove(hook)
         if os.path.isfile(hook + ".lp-orig"):
             os.replace(hook + ".lp-orig", hook)
@@ -86,7 +86,7 @@ def uninstall(root=".", claude=False):
     if claude:
         p = os.path.join(root, ".claude", "settings.json")
         if os.path.isfile(p):
-            cfg = json.load(open(p))
+            cfg = json.load(open(p, encoding="utf-8"))
             pre = (cfg.get("hooks") or {}).get("PreToolUse") or []
             keep = [h for h in pre if "logicpacks guard pretool" not in json.dumps(h)]
             if len(keep) != len(pre):
@@ -95,7 +95,7 @@ def uninstall(root=".", claude=False):
                     del cfg["hooks"]["PreToolUse"]
                 if not cfg["hooks"]:
                     del cfg["hooks"]
-                with open(p, "w") as f:
+                with open(p, "w", encoding="utf-8") as f:
                     json.dump(cfg, f, indent=2)
                     f.write("\n")
                 out.append(p)

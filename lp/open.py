@@ -291,11 +291,7 @@ def _health(url, timeout=60, pid=None):
 
 
 def _alive(pid):
-    try:
-        os.kill(int(pid), 0)
-        return True
-    except (OSError, ValueError, TypeError):
-        return False
+    return util.pid_alive(pid)   # os.kill(pid, 0) would send CTRL_C on Windows
 
 
 def app_state(root):
@@ -308,7 +304,10 @@ def down(root):
     stopped = False
     if st.get("pid") and _alive(st["pid"]):
         try:
-            os.killpg(int(st["pid"]), signal.SIGTERM) if not util.IS_WIN else os.kill(int(st["pid"]), signal.SIGTERM)
+            if util.IS_WIN:   # the app was started through cmd /c: end the whole tree, not just the shell
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(int(st["pid"]))], capture_output=True)
+            else:
+                os.killpg(int(st["pid"]), signal.SIGTERM)
         except OSError:
             pass
         for _ in range(50):
@@ -384,7 +383,7 @@ def up(root, keys_mode="ask", wire="auto", out=print, start=True):
             f.write(r.stdout + r.stderr)
         if r.returncode:
             raise LpError("setup failed (`%s`); last lines:\n%s" % (run["setup"], (r.stdout + r.stderr)[-800:]))
-        with open(os.path.join(rd, "setup.done"), "w") as f:
+        with open(os.path.join(rd, "setup.done"), "w", encoding="utf-8") as f:
             f.write(str(util.now()))
     url = superskills._app_url(run)
     res = {"root": root, "url": url, "keys": dec, "mocks": cfg and "http://127.0.0.1:%d" % cfg["port"], "healthy": None}
@@ -395,6 +394,7 @@ def up(root, keys_mode="ask", wire="auto", out=print, start=True):
     logf = open(os.path.join(rd, "app.log"), "ab")
     kw = {"start_new_session": True} if not util.IS_WIN else {"creationflags": 0x00000200}
     p = subprocess.Popen(run["start"], shell=True, cwd=root, env=env, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, **kw)
+    logf.close()   # the app has its own handle; ours would keep app.log locked on Windows
     util.save_json(os.path.join(rd, "app.json"), {"pid": p.pid, "session": sess, "url": url, "started": util.now()})
     ok = _health(str(run.get("health_url") or url), timeout=int(run.get("health_timeout") or 90), pid=p.pid)
     res["healthy"] = ok

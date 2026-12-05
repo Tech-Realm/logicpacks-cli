@@ -56,7 +56,8 @@ class UpNoAccount(unittest.TestCase):
         self.assertIn("delivered", get("http://127.0.0.1:%d/orders" % info["port"])[1])   # survives a restart
         info = json.loads(fx.lp(["up", "--yes", "--json", "--reset"], self.cenv, self.clone).stdout)
         self.assertNotIn("delivered", get("http://127.0.0.1:%d/orders" % info["port"])[1])
-        self.assertTrue(os.path.islink(os.path.join(self.clone, ".claude", "skills", "orders-and-refunds")))
+        sk = os.path.join(self.clone, ".claude", "skills", "orders-and-refunds")
+        self.assertTrue(os.path.islink(sk) or os.path.isfile(os.path.join(sk, ".lp-managed")))   # Windows may copy
         self.assertTrue(os.path.isfile(os.path.join(self.clone, ".agents", "skills", "orders-and-refunds", "SKILL.md")))
         self.assertEqual(fx.git(self.clone, "status", "--porcelain"), "")     # up leaves the clone clean
         s = json.loads(fx.lp(["repo", "status", "--json"], self.cenv, self.clone).stdout)

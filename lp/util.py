@@ -7,6 +7,7 @@ import time
 DEFAULT_REGISTRY = "https://api.logicpacks.io"
 IS_WIN = sys.platform.startswith("win")
 IS_MAC = sys.platform == "darwin"
+CMD_ENCODING = "oem" if IS_WIN else "utf-8"   # .cmd files: cmd.exe reads them in the console (OEM) code page
 
 
 class LpError(Exception):
@@ -74,6 +75,42 @@ def parse_ttl(s):
         raise LpError("bad ttl %r (use 30m, 12h, 7d)" % s)
     n = int(m.group(1))
     return n * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
+
+
+def pid_alive(pid):
+    """True while process `pid` runs. os.kill(pid, 0) is a liveness probe on POSIX only: on Windows signal 0 is
+    CTRL_C_EVENT, which would interrupt a console process group instead of probing it."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if IS_WIN:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        h = k32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 5      # ERROR_ACCESS_DENIED: it exists, owned by someone else
+        try:
+            code = wintypes.DWORD()
+            if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return False
+            return code.value == 259                 # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
 
 
 def now():

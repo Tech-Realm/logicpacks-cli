@@ -130,8 +130,8 @@ class State:
     """Everything keyd knows; reloaded from disk on change (lp key add/kill, lp share/revoke write the files)."""
 
     def __init__(self):
-        from . import vault
-        self.vault = vault.Vault()
+        from . import keyhost, vault
+        self.vault = keyhost.HostVault() if keyhost.active() else vault.Vault()   # a key host holds sealed blobs only
         self.sessions = {}
         self.lock = threading.Lock()
         self.rate = {}
@@ -185,14 +185,16 @@ class State:
         mt = self._pol_mtimes()
         if mt != self._pol_mt:
             loaded = {}
-            pub = None
-            try:
-                from . import client
-                _, _, pub = client.identity()
-            except Exception:
-                pub = None
+            from . import keyhost
+            pubs = keyhost.pinned_owner_pub() if keyhost.active() else None   # a key host verifies with the owner's pinned keys
+            if not pubs:
+                try:
+                    from . import client
+                    pubs = [client.identity()[2]]
+                except Exception:
+                    pubs = []
             for key, p in pol.all_policies().items():
-                loaded[key] = p if (pub is not None and pol.verify(p, pub)) else "bad"
+                loaded[key] = p if any(pol.verify(p, pk) for pk in pubs) else "bad"
                 if loaded[key] == "bad":
                     util.log("overlay policy for %s does not verify: every call with it is refused" % key)
             with self.lock:
@@ -228,6 +230,9 @@ class State:
             return True
 
     def own_values(self):
+        from . import keyhost
+        if keyhost.active():   # a key host decrypts only the key a call uses (scrub_set adds that one itself)
+            return []
         return [(self.values[n], m["placeholder"]) for n, m in self.meta.items() if n in self.values and m.get("placeholder")]
 
 
@@ -321,6 +326,11 @@ def classify_call(st, name, method, host, target, headers, body):
         return {"op": op and op.get("op"), "path_tpl": engine.describe(n, op), "params": sorted(n.params), "groups": groups}
     except Exception:
         return {"op": None, "path_tpl": None, "params": [], "groups": []}
+
+
+def cap_decision(c):
+    """A spend/quota cap refusal (lp/caps.py) in the call log's decision shape."""
+    return {"decision": "quota", "rule": c.rule_name, "op": None, "path_tpl": None, "params": [], "groups": []}
 
 
 def log_call(st, name, who, method, host, d, status, req_bytes, resp_bytes, t0, grant=None, via=None, info=None):
@@ -453,6 +463,24 @@ def handle_request(st, session, method, scheme, host, port, path, headers, body)
                 return engine.denial_response(d)
             if d and d.get("canonical"):
                 path = d["canonical"]
+    capt = []
+    if local_swaps:
+        from . import caps
+        for ph, _ in local_swaps:
+            kname = st.by_placeholder(ph)[1]
+            c = caps.check(kname, "self", method, host, path, headers, body, owner=util.config().get("handle"))
+            if c is not None and not c.allowed:
+                for t in capt:
+                    t.release()
+                for k2, d2 in gates:
+                    if d2 and d2.get("_day"):
+                        st.usage.add(k2, "self", d2["_day"], calls=-1, money=-(d2.get("money") or 0))
+                s_, r_, h_, b_ = c.response()
+                log_call(st, kname, "self", method, host, cap_decision(c), s_, len(body or b""), len(b_), t0)
+                util.log("cap-stop key=%s who=self rule=%s" % (c.key, c.rule_name))
+                return s_, r_, h_, b_
+            if c is not None:
+                capt.append(c)
     if local_swaps:
         path2, headers2, body2 = apply_swaps(path, headers, body, local_swaps)
         headers2 = httpio.hdel(headers2, "Accept-Encoding") + [("Accept-Encoding", "identity")]
@@ -466,11 +494,16 @@ def handle_request(st, session, method, scheme, host, port, path, headers, body)
         for kname, d in gates:
             log_call(st, kname, "self", method, host, d, 502, len(body or b""), 0, t0,
                      info=None if d else classify_call(st, kname, method, host, path, headers, body))
+        for t in capt:
+            t.release()
         return 502, "Bad Gateway", [("Content-Type", "text/plain")], ("lp keyd: upstream error: %s\n" % e).encode()
     for kname, d in gates:
         overlay_release(st, kname, "self", d, s)
         log_call(st, kname, "self", method, host, d, s, len(body or b""), len(b or b""), t0,
                  info=None if d else classify_call(st, kname, method, host, path, headers, body))
+    for t in capt:
+        t.meter.feed(b or b"")
+        t.settle(s)
     vals = scrub_set(st.own_values(), [(v, p) for p, v in local_swaps])
     return s, r, scrub_headers(h, vals), scrub(b, vals)
 
@@ -568,6 +601,11 @@ def revoked_set(st):
     ts, s = st.revoked_cache
     if time.time() - ts < 15:
         return s
+    from . import keyhost
+    if keyhost.active():   # a key host cannot sign as the owner: ask the registry per grant id (public status, cached)
+        s = {gid for gid in st.grants if keyhost.host_revoked(gid)}
+        st.revoked_cache = (time.time(), s)
+        return s
     try:
         from . import client
         r = client.Registry(timeout=5).get("/v1/revocations", auth=True)
@@ -580,7 +618,12 @@ def revoked_set(st):
 
 def adopt_grant(st, gid):
     """A grant created when a teammate accepted my key invite: take it only if the invite carries MY signature."""
-    from . import client, ed25519, simple
+    from . import client, ed25519, keyhost, simple
+    if keyhost.active():
+        rec = keyhost.host_adopt(gid)
+        if rec:
+            st.reload(force=True)
+        return rec
     try:
         given = client.Registry(timeout=10).get("/v1/grants", auth=True).get("given", [])
     except Exception:
@@ -690,6 +733,17 @@ def handle_relay(st, data, stream=False):
                                                                               claims["id"]))
         resp = RelayResp(s, r, h, iter([b]))
         return 200, (resp if stream else resp.v1())
+    from . import caps
+    cap = caps.check(name, who, method, u.hostname, path, headers, body, owner=me)
+    if cap is not None and not cap.allowed:
+        overlay_release(st, name, who, d, 429)
+        if d and d.get("_day"):
+            st.usage.add(name, who, d["_day"], calls=-1)
+        s, r, h, b = cap.response()
+        log_call(st, name, who, method, u.hostname, cap_decision(cap), s, len(body), len(b), t0, grant=claims.get("grant"))
+        util.log("cap-stop key=%s grantee=%s rule=%s ticket=%s" % (name, claims["grantee"], cap.rule_name, claims["id"]))
+        resp = RelayResp(s, r, h, iter([b]))
+        return 200, (resp if stream else resp.v1())
     if d and d.get("canonical"):
         path = d["canonical"]
     path, headers, body2 = apply_swaps(path, headers, body, [(m["placeholder"], st.values[name])])
@@ -699,6 +753,8 @@ def handle_relay(st, data, stream=False):
         conn, up = httpio.upstream_open(method, u.scheme, u.hostname, port, path, headers, body2)
     except Exception as e:
         overlay_release(st, name, who, d, 502)
+        if cap is not None:
+            cap.release()
         log_call(st, name, who, method, u.hostname, d, 502, len(body), 0, t0, grant=claims.get("grant"), info=info)
         return 502, {"error": "upstream: %s" % str(e).replace(st.values[name], m["placeholder"])}
     del body2
@@ -713,6 +769,8 @@ def handle_relay(st, data, stream=False):
         try:
             for c in httpio.iter_body(conn, up):
                 counter["n"] += len(c)
+                if cap is not None:
+                    cap.meter.feed(c)
                 out = sc.feed(c)
                 if out:
                     yield out
@@ -721,6 +779,8 @@ def handle_relay(st, data, stream=False):
                 yield tail
         finally:
             conn.close()
+            if cap is not None:
+                cap.settle(s)
             log_call(st, name, who, method, u.hostname, d, s, len(body), counter["n"], t0, grant=claims.get("grant"), info=info)
     resp = RelayResp(s, r, h, chunks())
     return 200, (resp if stream else resp.v1())
@@ -867,6 +927,10 @@ class ProxyHandler(socketserver.StreamRequestHandler):
     def control(self, method, target, headers):
         st = self.server.st
         if not hmac.compare_digest(str(httpio.hget(headers, "X-LP-Control") or "").encode(), self.server.control.encode()):
+            try:   # drain the request first: on Windows, closing with unread data resets the connection before the 403 arrives
+                httpio.read_body(self.rfile, headers)
+            except (BadRequest, OSError, ValueError):
+                pass
             return httpio.simple(self.wfile, 403, "Forbidden", "lp keyd: control secret required")
         body = httpio.read_body(self.rfile, headers)
         data = json.loads(body.decode() or "{}") if body else {}
@@ -915,9 +979,12 @@ class RelayHandler(socketserver.StreamRequestHandler):
                 return
             method, target, _, headers = req
             body = httpio.read_body(self.rfile, headers)
+            from . import keyhost
             route, _, qs = target.partition("?")
             stream = "stream=1" in qs.split("&")
-            if route == "/v1/health":
+            if route.startswith("/v1/host/") and keyhost.active():
+                code, out = keyhost.handle_control(method, target, headers, body)
+            elif route == "/v1/health":
                 code, out = 200, {"ok": True, "service": "lp-keyd-relay", "owner": util.config().get("handle"), "relay": 2}
             elif method == "POST" and route == "/v1/relay":
                 try:
@@ -967,11 +1034,7 @@ def _host_active():
         return False
     if not pid:
         return True   # a named tunnel run elsewhere: keep serving
-    try:
-        os.kill(int(pid), 0)
-        return True
-    except (OSError, ValueError):
-        return False
+    return util.pid_alive(pid)
 
 
 DEFAULT_PROXY_PORT, DEFAULT_RELAY_PORT = 7480, 7481
@@ -1122,7 +1185,10 @@ def start_background(wait=10):
         kw["start_new_session"] = True
     env = _pkg_env()
     env.setdefault("LP_KEYD_IDLE", os.environ.get("LP_KEYD_IDLE") or "900")   # on-demand: stops after 15 idle minutes
-    subprocess.Popen(lp_command() + ["keyd", "run"], stdout=out, stderr=out, stdin=subprocess.DEVNULL, env=env, **kw)
+    try:
+        subprocess.Popen(lp_command() + ["keyd", "run"], stdout=out, stderr=out, stdin=subprocess.DEVNULL, env=env, **kw)
+    finally:
+        out.close()   # the child has its own handle; ours would keep keyd.out locked on Windows
     t0 = time.time()
     while time.time() - t0 < wait:
         if running():
@@ -1209,6 +1275,42 @@ def service_env():
     return env
 
 
+WIN_LAUNCHER = """# written by `logicpacks keyd install --at-login`; the scheduled task (or Startup entry) runs it with pythonw.exe: no window
+import os
+import sys
+os.environ.update(%(env)r)
+sys.path[:0] = %(path)r
+from lp.cli import main
+sys.exit(main(["keyd", "run"]))
+"""
+
+
+def _pythonw(exe):
+    """pythonw.exe next to python.exe (no console window at login), else the same interpreter."""
+    import ntpath   # Windows paths, also when this runs under test elsewhere
+    d, f = ntpath.split(exe)
+    if f.lower() == "python.exe" and os.path.exists(ntpath.join(d, "pythonw.exe")):
+        return ntpath.join(d, "pythonw.exe")
+    return exe
+
+
+def windows_launcher(cmd, env=None):
+    """Body of keyd-task.pyw: the environment (LP_HOME, ports, PYTHONPATH) lives in the file, so the task's command line
+    stays short (schtasks /TR is limited to 261 characters) and never goes through cmd.exe quoting."""
+    env = dict(env if env is not None else service_env())
+    if len(cmd) > 1 and cmd[1] != "-m":   # lp.pyz: import lp from the zip
+        path = [cmd[1]]
+    else:
+        path = [x for x in (env.get("PYTHONPATH") or "").split(os.pathsep) if x]
+    return WIN_LAUNCHER % {"env": env, "path": path}
+
+
+def windows_startup_file():
+    """Fallback when Task Scheduler refuses (some locked-down machines): a per-user Startup folder entry."""
+    appdata = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+    return os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "%s.cmd" % service_names()[1])
+
+
 def service_files():
     cmd = lp_command() + ["keyd", "run"]
     env = service_env()
@@ -1221,7 +1323,7 @@ def service_files():
                           escape(util.path("keyd.out")), escape(util.path("keyd.out")))
         return "launchd", p, body, cmd
     if util.IS_WIN:
-        return "schtasks", None, None, cmd
+        return "schtasks", util.path("keyd-task.pyw"), windows_launcher(cmd, env), cmd
     p = os.path.expanduser("~/.config/systemd/user/%s.service" % unit)
     envl = "".join('Environment="%s=%s"\n' % (k, v) for k, v in sorted(env.items()))
     body = "[Unit]\nDescription=LogicPacks keyd (%s)\n\n[Service]\n%sExecStart=%s\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n" % (
@@ -1229,17 +1331,15 @@ def service_files():
     return "systemd", p, body, cmd
 
 
-def windows_task_cmd(cmd, env=None):
-    exe = cmd[0]
-    if exe.lower().endswith("python.exe"):
-        exe = exe[:-10] + "pythonw.exe" if os.path.exists(exe[:-10] + "pythonw.exe") else exe
-    tr = subprocess.list2cmdline([exe] + cmd[1:])
-    env = env if env is not None else service_env()
-    if not is_default_home() or any(k != "LP_HOME" for k in env):
-        # a non-default home (or ports) must reach keyd: run through cmd /c with the variables set
-        sets = " && ".join("set %s=%s" % (k, v) for k, v in sorted(env.items()))
-        tr = 'cmd /c "%s && %s"' % (sets, tr)
-    return ["schtasks", "/Create", "/F", "/SC", "ONLOGON", "/RL", "LIMITED", "/TN", service_names()[1], "/TR", tr]
+def windows_task_cmd(cmd, launcher=None):
+    """schtasks arguments: a per-user logon task (this user only, normal rights) that runs keyd-task.pyw with pythonw."""
+    launcher = launcher or util.path("keyd-task.pyw")
+    tr = subprocess.list2cmdline([_pythonw(cmd[0]), launcher])
+    user = os.environ.get("USERNAME")
+    if user and os.environ.get("USERDOMAIN"):
+        user = "%s\\%s" % (os.environ["USERDOMAIN"], user)
+    ru = ["/RU", user, "/IT"] if user else []   # interactive-only, as this user: no password stored, no admin needed
+    return ["schtasks", "/Create", "/F", "/SC", "ONLOGON", "/RL", "LIMITED"] + ru + ["/TN", service_names()[1], "/TR", tr]
 
 
 def stop_running(wait=10):
@@ -1262,21 +1362,34 @@ def install_service():
     stop_running()  # a keyd started by hand for this home would block the service's keyd
     if kind == "launchd":
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w") as f:
+        with open(p, "w", encoding="utf-8") as f:
             f.write(body)
         subprocess.run(["launchctl", "unload", p], capture_output=True)
         subprocess.run(["launchctl", "load", "-w", p], check=True)
         return kind, p, None
     if kind == "schtasks":
-        subprocess.run(windows_task_cmd(cmd), check=True)
-        subprocess.run(["schtasks", "/Run", "/TN", task], check=False)
-        return kind, None, None
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(body)
+        try:   # stdin closed: a password prompt fails at once instead of hanging
+            r = subprocess.run(windows_task_cmd(cmd, p), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            r = subprocess.CompletedProcess([], 1, "", str(e))
+        if r.returncode == 0:
+            subprocess.run(["schtasks", "/Run", "/TN", task], capture_output=True)
+            return kind, p, None
+        sf = windows_startup_file()   # Task Scheduler refused: start from the user's Startup folder instead
+        os.makedirs(os.path.dirname(sf), exist_ok=True)
+        with open(sf, "w", encoding=util.CMD_ENCODING, errors="replace", newline="\r\n") as f:
+            f.write('@echo off\nstart "" %s\n' % subprocess.list2cmdline([_pythonw(cmd[0]), p]))
+        start_background()
+        why = ((r.stderr or r.stdout or "").strip().splitlines() or ["refused"])[-1]
+        return "startup", sf, "Task Scheduler refused (%s): keyd starts from your Startup folder at login (%s) and runs now" % (why, sf)
     note = None
     if not shutil.which("systemctl"):
         note = "no systemctl on this machine: started keyd in the background now; it will not start at login by itself"
     else:
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w") as f:
+        with open(p, "w", encoding="utf-8") as f:
             f.write(body)
         r1 = subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, text=True)
         r2 = subprocess.run(["systemctl", "--user", "enable", "--now", unit], capture_output=True, text=True)
@@ -1298,7 +1411,10 @@ def uninstall_service():
         if os.path.exists(p):
             os.remove(p)
     elif kind == "schtasks":
-        subprocess.run(["schtasks", "/Delete", "/F", "/TN", task], check=False)
+        subprocess.run(["schtasks", "/Delete", "/F", "/TN", task], capture_output=True)
+        for f in (p, windows_startup_file()):
+            if os.path.exists(f):
+                os.remove(f)
     else:
         if shutil.which("systemctl"):
             subprocess.run(["systemctl", "--user", "disable", "--now", unit], capture_output=True)

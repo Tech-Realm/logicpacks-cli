@@ -33,7 +33,7 @@ class Uninstall(unittest.TestCase):
             open(os.path.join(d, "SKILL.md"), "w").write("x")
             if managed:
                 open(os.path.join(d, ".lp-managed"), "w").write("x")
-        self.env = dict(os.environ, HOME=self.h, LP_HOME=self.lp, PYTHONPATH=ROOT, LP_NO_UPDATE_CHECK="1", LP_NO_NOTICES="1",
+        self.env = dict(os.environ, HOME=self.h, USERPROFILE=self.h, LP_HOME=self.lp, PYTHONPATH=ROOT, LP_NO_UPDATE_CHECK="1", LP_NO_NOTICES="1",
                         LP_MASTER_BACKEND="file", LP_KEYD_PORT=str(free_port()), LP_RELAY_PORT=str(free_port()), PATH="/usr/bin:/bin")
 
     def tearDown(self):

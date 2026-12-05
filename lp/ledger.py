@@ -241,7 +241,7 @@ def ensure_local(lid):
     if not os.path.isdir(root):
         os.makedirs(root, exist_ok=True)
         subprocess.run(["git", "-C", root, "init", "-q"], capture_output=True)
-        with open(os.path.join(root, ".gitignore"), "w") as f:
+        with open(os.path.join(root, ".gitignore"), "w", encoding="utf-8") as f:
             f.write(".ledger/\n")
     return root
 
@@ -389,7 +389,7 @@ def need_role(lid, want="write"):
 def _rebuild(lid):
     """A notes folder with its own rebuild.sh (the Cherry notes mirror) gets it run after each change, in the background."""
     sh = os.path.join(ldir(lid), "rebuild.sh")
-    if os.path.isfile(sh) and os.access(sh, os.X_OK) and not os.environ.get("LP_NO_REBUILD"):
+    if os.path.isfile(sh) and os.access(sh, os.X_OK) and not util.IS_WIN and not os.environ.get("LP_NO_REBUILD"):
         try:
             subprocess.Popen([sh], cwd=ldir(lid), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
@@ -515,7 +515,7 @@ def cmd_ledger(a):
         b = util.path("bin")
         os.makedirs(b, exist_ok=True)
         p = os.path.join(b, "cherry")
-        with open(p, "w") as f:
+        with open(p, "w", encoding="utf-8", newline="\n") as f:
             f.write(CHERRY_SHIM)
         os.chmod(p, 0o755)
         print("installed %s: `cherry add \"text\"`, `cherry search <words>`, `cherry read <note>`, `cherry dump < file`, `cherry ls` "

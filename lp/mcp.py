@@ -111,6 +111,10 @@ from .invite import MCP_TOOLS as INVITE_TOOLS  # noqa: E402
 TOOLS += [t for t in INVITE_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 from .remix import MCP_TOOLS as REMIX_TOOLS  # noqa: E402  (Edit this app: remix_app, edit_button)
 TOOLS += [t for t in REMIX_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
+from .deploy import MCP_TOOLS as DEPLOY_TOOLS  # noqa: E402
+TOOLS += [t for t in DEPLOY_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
+from .keyhostcmds import KEYHOST_TOOLS  # noqa: E402  (key hosting + spend caps)
+TOOLS += [t for t in KEYHOST_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 CLIENT = {"name": ""}
 
 
@@ -369,6 +373,9 @@ def _invite_handlers():
 
 
 HANDLERS.update(_invite_handlers())
+from .keyhostcmds import mcp_handlers as _kh_handlers  # noqa: E402
+for _k, _v in _kh_handlers(lambda args, **kw: _json(args, **kw)).items():
+    HANDLERS.setdefault(_k, _v)
 
 
 def _remix_handlers():
@@ -377,6 +384,14 @@ def _remix_handlers():
 
 
 HANDLERS.update(_remix_handlers())
+
+
+def _deploy_handlers():
+    from . import deploy
+    return deploy.mcp_handlers(sys.modules[__name__])
+
+
+HANDLERS.update(_deploy_handlers())
 
 
 def _opt(a, *keys):
@@ -640,7 +655,7 @@ def cmd_mcp(a):
     if a.http:
         token = os.environ.get("LP_MCP_TOKEN")
         if a.token_file:
-            token = open(os.path.expanduser(a.token_file)).read().strip()
+            token = open(os.path.expanduser(a.token_file), encoding="utf-8").read().strip()
         if a.host not in ("127.0.0.1", "localhost", "::1") and not token:
             raise util.LpError("refusing to listen on %s without a bearer token (--token-file or LP_MCP_TOKEN)" % a.host)
         srv = make_http_server(a.host, a.port, token)

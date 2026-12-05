@@ -24,6 +24,16 @@ cd llm && ./lp-mock.sh &     # local stateful mock for keys you don't have
 ./lp-run.sh <command>
 ```
 
+Windows (PowerShell), same flow:
+
+```powershell
+uvx logicpacks@latest add github.com/simonw/llm --clone    # or: pipx install logicpacks
+cd llm; Start-Process -NoNewWindow .\lp-mock.cmd; .\lp-run.cmd <command>
+```
+
+No terminal needed: on macOS, Linux or Windows, ask your agent in any agent IDE chat (Claude Code, Cursor, Codex, VS Code)
+to run these commands for you.
+
 Or: `curl -fsSL https://logicpacks.io/lp.sh | sh`. Setup guide: https://logicpacks.io/setup.md
 
 Open source (Apache-2.0): the CLI and LogicPacks keys, https://github.com/Tech-Realm/logicpacks-cli. The registry is hosted at api.logicpacks.io.

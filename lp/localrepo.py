@@ -10,7 +10,7 @@ import subprocess
 
 from .util import LpError
 
-LP_FILES = {".env.lp", "lp-run.sh", "lp-mock.sh", "LOGICPACKS.md"}
+LP_FILES = {".env.lp", "lp-run.sh", "lp-mock.sh", "lp-run.cmd", "lp-mock.cmd", "LOGICPACKS.md"}
 LP_DIRS = {".logicpacks", ".lp-mock"}
 
 

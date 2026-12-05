@@ -31,7 +31,7 @@ def _req(method, path, body=None, signed=True):  # signed only when you have an 
     headers = {"Content-Type": "application/json", "User-Agent": "lp/%s" % __version__}
     m = re.match(r"/api/packs/([a-z0-9\-]+)/bundle", path)
     if m:
-        tok = ACCESS.get(m.group(1)) or (open(util.path("added", ".access-%s" % m.group(1))).read().strip()
+        tok = ACCESS.get(m.group(1)) or (open(util.path("added", ".access-%s" % m.group(1)), encoding="utf-8").read().strip()
                                          if os.path.exists(util.path("added", ".access-%s" % m.group(1))) else None)
         if tok:
             headers["X-LP-Access"] = tok
@@ -112,7 +112,7 @@ def _content_key(b, slug):
         raise LpError("this pack's private files are end-to-end encrypted and no key was shared with you")
     blob = base64.b64decode(w["b64"])
     if w["kind"] == "code":
-        code = CODES.get(slug) or (open(util.path("added", ".code-%s" % slug)).read().strip()
+        code = CODES.get(slug) or (open(util.path("added", ".code-%s" % slug), encoding="utf-8").read().strip()
                                    if os.path.exists(util.path("added", ".code-%s" % slug)) else None)
         if not code:
             raise LpError("re-run with the pack code (logicpacks add LP-...): the files are encrypted to it")
@@ -143,8 +143,8 @@ def _git_exclude(root, pats):
     ex = os.path.join(root, ".git", "info", "exclude")
     if not os.path.isdir(os.path.dirname(ex)):
         return
-    have = open(ex).read() if os.path.exists(ex) else ""
-    with open(ex, "a") as fh:
+    have = open(ex, encoding="utf-8").read() if os.path.exists(ex) else ""
+    with open(ex, "a", encoding="utf-8") as fh:
         for p in pats:
             if p not in have.split("\n"):
                 fh.write(p + "\n")
@@ -165,7 +165,7 @@ def _rewrite_hosts(root, routes, undo=False):
             try:
                 if os.path.islink(p) or os.path.getsize(p) > 1_000_000:
                     continue
-                with open(p, encoding="utf-8") as fh:
+                with open(p, encoding="utf-8", newline="") as fh:   # keep the file's own line endings (LF stays LF on Windows)
                     t = fh.read()
             except (OSError, UnicodeDecodeError):
                 continue
@@ -173,7 +173,7 @@ def _rewrite_hosts(root, routes, undo=False):
             for a, b in pairs:
                 t2 = re.sub(re.escape(a) + r"(?![\w.\-])", b, t2)
             if t2 != t:
-                with open(p, "w", encoding="utf-8") as fh:
+                with open(p, "w", encoding="utf-8", newline="") as fh:
                     fh.write(t2)
                 changed.append(os.path.relpath(p, root))
     return changed
@@ -227,7 +227,7 @@ def add(arg, dest=None, clone=False, mock_port=4010):
         if b.get("local"):
             b = _merge_local(b, localrepo.bundle(repo, root))
         pack_dir = os.path.join(root, ".logicpacks", "pack")
-        _git_exclude(root, [".logicpacks/", ".env.lp", ".lp-mock/", "lp-run.sh", "lp-mock.sh", "LOGICPACKS.md"])
+        _git_exclude(root, [".logicpacks/", ".env.lp", ".lp-mock/", "lp-run.sh", "lp-mock.sh", "lp-run.cmd", "lp-mock.cmd", "LOGICPACKS.md"])
     else:
         root = os.path.abspath(os.path.expanduser(dest or util.path("added", slug)))
         pack_dir = root
@@ -235,7 +235,7 @@ def add(arg, dest=None, clone=False, mock_port=4010):
     for f in b["files"]:
         p = _safe(pack_dir, f["path"])
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", encoding="utf-8") as fh:
+        with open(p, "w", encoding="utf-8", newline="") as fh:   # exactly as sent: a script keeps LF on Windows
             fh.write(f["content"])
     ck = _content_key(b, slug) if b.get("private_files") else None
     for f in b.get("private_files") or []:   # end-to-end: decrypted here, never on the server
@@ -329,7 +329,7 @@ def add(arg, dest=None, clone=False, mock_port=4010):
     run = os.path.join(root, "lp-run.sh")
     import shlex
     mocks = " ".join("--mock " + shlex.quote("%s=%s" % kv) for kv in sorted(routes.items()))
-    with open(run, "w") as fh:
+    with open(run, "w", encoding="utf-8", newline="\n") as fh:   # LF even on Windows (Git Bash / WSL run it too)
         fh.write('#!/bin/sh\n# Run a command with this pack\'s keys: real keys as lp placeholders (keyd swaps them on allowed HTTPS hosts),\n'
                  '# missing keys as MOCK keys whose API calls go to the local mock (./lp-mock.sh). Usage: ./lp-run.sh <command...>\n'
                  'D="$(cd "$(dirname "$0")" && pwd)"\nset -a; . "$D/.env.lp"; set +a\n'
@@ -337,10 +337,13 @@ def add(arg, dest=None, clone=False, mock_port=4010):
                             if keynames or routes else 'exec "$@"'))
     os.chmod(run, os.stat(run).st_mode | stat.S_IXUSR | stat.S_IXGRP)
     mrun = os.path.join(root, "lp-mock.sh")
-    with open(mrun, "w") as fh:
+    with open(mrun, "w", encoding="utf-8", newline="\n") as fh:
         fh.write('#!/bin/sh\n# Local stateful mock for the keys you do not have. State: .lp-mock/state.json (delete it to reset the demo data).\n'
                  'D="$(cd "$(dirname "$0")" && pwd)"\nif [ -n "$LP_BIN" ]; then LP="$LP_BIN"; elif command -v logicpacks >/dev/null 2>&1 && logicpacks mock --help >/dev/null 2>&1; then LP=logicpacks; else LP="uvx logicpacks@latest"; fi\nexec $LP mock --port %d --state "$D/.lp-mock/state.json"\n' % mock_port)
     os.chmod(mrun, os.stat(mrun).st_mode | stat.S_IXUSR | stat.S_IXGRP)
+    if util.IS_WIN:   # cmd.exe and PowerShell run .cmd files with no execution-policy change (a .ps1 would need one)
+        write_cmd_scripts(root, keynames, routes, mock_port)
+    run_s, mock_s = ("lp-run.cmd", "lp-mock.cmd") if util.IS_WIN else ("lp-run.sh", "lp-mock.sh")
     manifest = b.get("manifest") or ""
     files = {f["path"]: f["content"] for f in b["files"]}
     rel = os.path.relpath(pack_dir, root)
@@ -348,7 +351,8 @@ def add(arg, dest=None, clone=False, mock_port=4010):
            "Access: %s. Pack files: `%s/` (README, core.md, playbooks/, rebuild-prompt.md, AGENTS.md)." % (b.get("access"), rel), "",
            "## Keys", "", "| Key | Status |", "|---|---|"] + ["| `%s` | %s |" % kv for kv in status] + [
            "", "## Run", "", "```sh", "./lp-mock.sh &            # only needed while some keys are MOCK", "./lp-run.sh <command>     # e.g. the dev command below",
-           "```", "", "Add a real key any time (hidden prompt, stays in your local vault): `logicpacks key add NAME`, then re-run",
+           "```", ""] + (["Windows: PowerShell `Start-Process -NoNewWindow .\\lp-mock.cmd`, cmd `start /b lp-mock.cmd`, then "
+                          "`.\\lp-run.cmd <command>` (Git Bash runs the .sh files).", ""] if util.IS_WIN else []) + ["Add a real key any time (hidden prompt, stays in your local vault): `logicpacks key add NAME`, then re-run",
            "`logicpacks add %s%s` to switch that service from the mock to the real API." % (arg, " --clone" if clone else ""), ""]
     if rewritten:
         doc += ["## Local copy changed for the mock", "", "Hardcoded API URLs now point at the local mock in: " + ", ".join("`%s`" % x for x in rewritten[:30]),
@@ -360,8 +364,36 @@ def add(arg, dest=None, clone=False, mock_port=4010):
     return {"slug": slug, "via": how, "repo": repo, "path": root, "access": b.get("access"), "files": len(b["files"]),
             "private_files": len(b.get("private_files") or []),
             "keys": [{"name": n, "status": st} for n, st in status], "mock_routes": routes, "rewritten_files": rewritten,
-            "accepted_key_grants": accepted, "waiting": waiting, "run": "%s/lp-run.sh <command>" % root,
-            "mock": "%s/lp-mock.sh" % root if routes else None}
+            "accepted_key_grants": accepted, "waiting": waiting, "run": "%s <command>" % os.path.join(root, run_s),
+            "mock": os.path.join(root, mock_s) if routes else None}
+
+
+CMD_LP = ('if defined LP_BIN (set "LP=%LP_BIN%") else (\n'
+          '  logicpacks mock --help >nul 2>&1 && (set "LP=logicpacks") || (set "LP=uvx logicpacks@latest")\n)\n')
+
+
+def write_cmd_scripts(root, keynames, routes, mock_port):
+    """Windows twins of lp-run.sh / lp-mock.sh: same .env.lp, same LP_BIN > logicpacks > uvx choice."""
+    def q(x):
+        return '"%s"' % x.replace('"', '')
+    mocks = " ".join("--mock " + q("%s=%s" % kv) for kv in sorted(routes.items()))
+    run = ['@echo off',
+           "rem Run a command with this pack's keys: real keys as lp placeholders (keyd swaps them on allowed HTTPS hosts),",
+           "rem missing keys as MOCK keys whose API calls go to the local mock (lp-mock.cmd). Usage: lp-run.cmd <command...>",
+           'setlocal',
+           'for /f "usebackq eol=# tokens=1,* delims==" %%A in ("%~dp0.env.lp") do set "%%A=%%B"']
+    if keynames or routes:
+        run += [CMD_LP.rstrip("\n"), '%%LP%% run --keys=%s %s -- %%*' % (",".join(keynames) or "-none-", mocks)]
+    else:
+        run += ['%*']
+    run += ['exit /b %ERRORLEVEL%']
+    mock = ['@echo off',
+            'rem Local stateful mock for the keys you do not have. State: .lp-mock\\state.json (delete it to reset the demo data).',
+            'setlocal', CMD_LP.rstrip("\n"),
+            '%%LP%% mock --port %d --state "%%~dp0.lp-mock\\state.json"' % mock_port, 'exit /b %ERRORLEVEL%']
+    for name, lines in (("lp-run.cmd", run), ("lp-mock.cmd", mock)):
+        with open(os.path.join(root, name), "w", encoding=util.CMD_ENCODING, errors="replace", newline="\r\n") as fh:
+            fh.write("\n".join(lines) + "\n")
 
 
 def cmd_add(a):
@@ -378,5 +410,7 @@ def cmd_add(a):
     for w in r["waiting"]:
         print("  waiting: %s" % w)
     doc = "LOGICPACKS.md" if getattr(a, "clone", False) else "MANIFEST.md"
-    print("Next: read %s/%s%s, then run commands with %s" % (r["path"], doc, ("; start the mock: %s &" % r["mock"]) if r["mock"] else "", r["run"]))
+    bg = ("; start the mock in the background: Start-Process -NoNewWindow %s (PowerShell) or start /b %s (cmd)" % (r["mock"], r["mock"])
+          if util.IS_WIN else "; start the mock: %s &" % r["mock"]) if r["mock"] else ""
+    print("Next: read %s%s, then run commands with %s" % (os.path.join(r["path"], doc), bg, r["run"]))
     return 0

@@ -246,7 +246,7 @@ def _write_builtin(dest):
     os.makedirs(tgt, exist_ok=True)
     with open(os.path.join(tgt, "SKILL.md"), "w", encoding="utf-8") as f:
         f.write(BUILTIN_MD)
-    with open(os.path.join(tgt, MARK), "w") as f:
+    with open(os.path.join(tgt, MARK), "w", encoding="utf-8") as f:
         f.write("built-in LogicPacks skill; remove with: logicpacks skill rm logicpacks\n")
     return "installed"
 
@@ -259,7 +259,7 @@ def _install(name, dest):
     tmp = tgt + ".lp-tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(src, tmp, ignore=shutil.ignore_patterns(".lp.json"))
-    with open(os.path.join(tmp, MARK), "w") as f:
+    with open(os.path.join(tmp, MARK), "w", encoding="utf-8") as f:
         f.write("installed by `logicpacks skill sync` from your ledger; edit it there (logicpacks skill edit %s)\n" % name)
     shutil.rmtree(tgt, ignore_errors=True)
     os.makedirs(dest, exist_ok=True)

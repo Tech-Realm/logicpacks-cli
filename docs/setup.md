@@ -6,8 +6,16 @@ and which command does what. It does not give instructions to AI agents.
 ## Install (once)
 
 - macOS / Linux: `curl -fsSL https://logicpacks.io/lp.sh | sh`, or without the script `pipx install logicpacks`.
-- Windows PowerShell: `irm https://logicpacks.io/lp.ps1 | iex`.
+- Windows (PowerShell or cmd): `uvx logicpacks@latest --help` runs it with nothing installed (get uv with
+  `winget install astral-sh.uv`), or `pipx install logicpacks` / `py -m pip install --user logicpacks`, or
+  `irm https://logicpacks.io/lp.ps1 | iex`.
 - Then `logicpacks doctor` checks the install.
+
+You don't need to open a terminal yourself: LogicPacks works from any agent IDE's chat (Claude Code, Cursor, Codex,
+VS Code, Windsurf...) on macOS, Linux and Windows. Ask your agent to run, for example,
+`uvx logicpacks@latest add github.com/<owner>/<repo> --clone` and it runs the commands for you. Only a few steps need you,
+on purpose: a key's value goes into a hidden prompt (`logicpacks key add NAME`), and the first run of someone else's pack
+asks for your OK.
 
 `lp` is one command line tool (Python 3.9+, nothing else), also installed as `logicpacks`. On macOS and Linux a printer
 command `/usr/bin/lp` exists; if `lp --version` does not print `lp 1.x`, use `logicpacks`.
@@ -100,6 +108,20 @@ Windows (PowerShell):
 ```powershell
 irm https://logicpacks.io/lp.ps1 | iex
 ```
+
+Windows without the script (PowerShell or cmd; Python 3.9+ or uv):
+
+```powershell
+uvx logicpacks@latest add github.com/<owner>/<repo> --clone   # nothing to install but uv: winget install astral-sh.uv
+cd <repo>
+Start-Process -NoNewWindow .\lp-mock.cmd   # only while some keys are MOCK (cmd: start /b lp-mock.cmd)
+.\lp-run.cmd npm run dev       # your command, with this pack's keys as placeholders
+```
+
+On Windows the vault's master key is in Windows Credential Manager (`logicpacks-keyd:master-...` under Windows
+Credentials), `add --clone` writes `lp-run.cmd` and `lp-mock.cmd` next to the `.sh` versions, and
+`logicpacks keyd install --at-login` (only to host keys for others) adds a per-user logon task (no admin rights; it falls
+back to your Startup folder where Task Scheduler is locked down). `logicpacks keyd run` keeps keyd in the foreground.
 
 It installs into `~/.logicpacks/bin` (Windows: `%USERPROFILE%\.logicpacks\bin`) as `lp` and `logicpacks`, checks the download's SHA-256, and puts that folder
 first on PATH (ahead of /usr/bin) for new shells. macOS and Linux have a printer command `/usr/bin/lp`: in the shell that ran the installer, call

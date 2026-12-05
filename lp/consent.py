@@ -9,7 +9,9 @@ Allowed packs are kept in ~/.logicpacks/consent.json, per pack version (a new ve
 HMAC keyed from the vault's master key, so a hand-written entry does not count.
 
 On a Mac with a desktop session (launchctl manager "Aqua") only the dialog is used: no env var turns it into a terminal
-prompt. The terminal prompt is used only where no dialog is possible (Linux, Windows, ssh sessions).
+prompt. Windows does the same in an interactive desktop session (window station WinSta0, not session 0; decided by the OS,
+not by env vars): a Yes/No message box, so it works from an agent IDE's chat too. The terminal prompt is used only where no
+dialog is possible (Linux, ssh sessions, services).
 Honest limit: a program running as you with full access to your account (vault included) can forge anything lp stores.
 """
 import hashlib
@@ -97,8 +99,43 @@ def describe(ref, pd):
     return "\n".join(lines)
 
 
+def _win_desktop():
+    """Windows: this process is in the person's interactive desktop (WinSta0, a user session), not a service or an
+    OpenSSH session. Asked of the OS, not of env vars an agent could set."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
+        sid = wintypes.DWORD()
+        if not k32.ProcessIdToSessionId(k32.GetCurrentProcessId(), ctypes.byref(sid)) or sid.value == 0:
+            return False
+        u32.GetProcessWindowStation.restype = wintypes.HANDLE
+        ws = u32.GetProcessWindowStation()
+        buf, need = ctypes.create_unicode_buffer(256), wintypes.DWORD()
+        if not ws or not u32.GetUserObjectInformationW(wintypes.HANDLE(ws), 2, buf, ctypes.sizeof(buf), ctypes.byref(need)):
+            return False   # 2 = UOI_NAME
+        return buf.value.lower() == "winsta0"
+    except Exception:
+        return False
+
+
+def _win_dialog(text):
+    """Yes/No message box in the person's session; "No" is the default and it gives up after 5 minutes."""
+    import ctypes
+    u32 = ctypes.windll.user32
+    flags = 0x4 | 0x30 | 0x100 | 0x40000 | 0x10000   # YESNO | ICONWARNING | DEFBUTTON2 | TOPMOST | SETFOREGROUND
+    title = "LogicPacks: run this pack for the first time?"
+    try:   # MessageBoxTimeoutW: exported by user32 since XP, not in the SDK headers
+        r = u32.MessageBoxTimeoutW(None, text + "\n\nRun it?", title, flags, 0, 300000)
+    except AttributeError:
+        r = u32.MessageBoxW(None, text + "\n\nRun it?", title, flags)
+    return r == 6   # IDYES; IDNO = 7, timeout = 32000
+
+
 def gui():
-    """A Mac desktop session (not ssh): decided by launchd, not by env vars an agent could set."""
+    """A Mac desktop session (not ssh): decided by launchd, not by env vars an agent could set. Windows: _win_desktop()."""
+    if util.IS_WIN:
+        return _win_desktop()
     if sys.platform != "darwin":
         return False
     try:
@@ -112,6 +149,8 @@ def _dialog(text):
     """macOS dialog in the person's session. True = Run, False = Don't run, None = no dialog possible."""
     if not gui():
         return None
+    if util.IS_WIN:
+        return _win_dialog(text)
     script = ('display dialog %s with title "LogicPacks: run this pack for the first time?" buttons {"Don\'t run", "Run"} '
               'default button "Don\'t run" cancel button "Don\'t run" with icon caution giving up after 300') % json.dumps(text)
     try:
@@ -150,7 +189,7 @@ def ensure(ref, pdir, pd, also=()):
     if also:
         text += "\nSteps: " + ", ".join(r for r, _ in also)
     if gui():
-        ok, how = _dialog(text), "dialog"   # a desktop Mac: the dialog only (no terminal fallback an agent could type into)
+        ok, how = _dialog(text), "dialog"   # a desktop Mac or Windows: the dialog only (no terminal fallback an agent could type into)
         if ok is None:
             ok = False
     else:

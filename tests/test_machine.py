@@ -404,8 +404,11 @@ class TestImages(unittest.TestCase):
         from lp.machine import images
         files = [images.GUARD, images.LIB] + [os.path.join(i["dir"], f) for i in images.all_images()
                                               for f in ("setup.sh", "health.sh") if os.path.exists(os.path.join(i["dir"], f))]
+        bash = shutil.which("bash")   # full path: on Windows a bare "bash" is System32's WSL launcher, not Git Bash
+        if not bash:
+            self.skipTest("no bash")
         for f in files:
-            r = subprocess.run(["bash", "-n", f], capture_output=True, text=True)
+            r = subprocess.run([bash, "-n", f], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, f + r.stderr)
 
 

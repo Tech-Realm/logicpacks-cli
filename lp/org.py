@@ -127,8 +127,8 @@ def cmd_subkey(a):
         print(json.dumps(orgkeys.make_cert(kid, sk, a.arg, days=a.days, sub_kid=a.kid), indent=1))
         return 0
     if a.sub == "install":
-        d = json.load(open(a.arg))
-        cert = json.load(open(a.cert))
+        d = json.load(open(a.arg, encoding="utf-8"))
+        cert = json.load(open(a.cert, encoding="utf-8"))
         if cert.get("pub") != d.get("pub"):
             raise LpError("certificate is for another subkey")
         orgkeys.check_cert(cert)

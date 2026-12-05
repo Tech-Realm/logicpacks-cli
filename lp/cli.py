@@ -329,7 +329,8 @@ def build_parser():
     from . import overlaycmds as _ovc
     _ovc.add_key_give(ks)
     x = sub.add_parser("keys", help="agent overlay: which keys each space/pack can use (masked); `keys rules`: the rule names "
-                                    "that apply to you on keys shared with you")
+                                    "that apply to you on keys shared with you; also `keys status`, `keys host install user@host`, "
+                                     "`keys managed on KEY`, `keys cap KEY @who --usd 5`")
     x.add_argument("action", nargs="?", choices=["rules"])
     x.add_argument("--json", action="store_true")
     x.add_argument("--pack")
@@ -467,6 +468,8 @@ def build_parser():
     x = sub.add_parser("doctor", help="check install, vault, keyd, registry, cloudflared")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("doctor", "cmd_doctor"))
+    from . import deploy as _deploy   # logicpacks deploy: frontends to your Cloudflare, backends to LogicPacks Deploy
+    _deploy.add_parsers(sub)
     _add_recipient_parsers(sub)
     from . import remix as _remix
     _remix.add_parsers(sub)   # remix <github.com/o/r> (Edit this app: fork, clone, pack on mocks, credit) + edit-button
@@ -490,6 +493,7 @@ def lp_first_on_path():
     from .keyd import lp_command
     d = util.path("shim-bin")
     cmd = lp_command()
+    enc = util.CMD_ENCODING if util.IS_WIN else "utf-8"   # cmd.exe reads .cmd files in the OEM code page
     os.makedirs(d, exist_ok=True)
     for name in ("lp", "logicpacks"):
         if util.IS_WIN:
@@ -498,12 +502,12 @@ def lp_first_on_path():
             f = os.path.join(d, name)
             body = "#!/bin/sh\nexec %s \"$@\"\n" % " ".join("'%s'" % c.replace("'", "'\\''") for c in cmd)
         try:
-            with open(f) as fh:
+            with open(f, encoding=enc) as fh:
                 same = fh.read() == body
         except OSError:
             same = False
         if not same:
-            with open(f + ".tmp", "w", newline="") as fh:
+            with open(f + ".tmp", "w", newline="", encoding=enc, errors="replace") as fh:
                 fh.write(body)
             os.chmod(f + ".tmp", 0o755)
             os.replace(f + ".tmp", f)
@@ -511,7 +515,44 @@ def lp_first_on_path():
     os.environ["PATH"] = os.pathsep.join([d] + parts)
 
 
+def _utf8_streams():
+    """Windows: a pipe (an agent, an IDE chat, CI) gets the ANSI code page by default, so a non-ASCII character in a pack
+    name or a message would crash the print. Write UTF-8 to pipes and replace what a console cannot show."""
+    from . import util
+    if not util.IS_WIN:
+        return
+    for s in (sys.stdout, sys.stderr):
+        try:
+            if s.isatty():
+                s.reconfigure(errors="replace")
+            else:
+                s.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
+KEYS_SUB = ("status", "host", "managed", "cap", "caps")
+
+
 def main(argv=None):
+    _utf8_streams()
+    av = list(sys.argv[1:] if argv is None else argv)
+    if av and av[0] == "keyhost":   # server side of the managed key host (sealer, router); not for owners
+        from . import managed
+        return managed.cmd_keyhost(av[1:])
+    if len(av) >= 2 and av[0] == "keys" and av[1] in KEYS_SUB:
+        # lp keys status | host | managed | cap | caps (lp/keyhostcmds.py): where keys are served from, and spend caps
+        from . import keyhostcmds
+        from .util import LpError
+        try:
+            return keyhostcmds.dispatch(av[1:]) or 0
+        except LpError as e:
+            if os.environ.get("LP_DEBUG"):
+                raise
+            sys.stderr.write("lp: %s\n" % e)
+            return e.code
+        except KeyboardInterrupt:
+            return 130
     p = build_parser()
     a = p.parse_args(argv)
     if not getattr(a, "fn", None):

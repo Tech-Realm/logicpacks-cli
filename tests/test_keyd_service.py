@@ -47,9 +47,12 @@ class Service(unittest.TestCase):
             kind, p, body, cmd = keyd.service_files()
         self.assertIn('Environment="LP_HOME=%s"' % os.path.realpath(util.home()), body)
         self.assertTrue(p.endswith("%s.service" % keyd.service_names()[2]))
-        tc = keyd.windows_task_cmd([r"C:\\py\\python.exe", "lp.pyz", "keyd", "run"])
-        self.assertIn("set LP_HOME=", tc[tc.index("/TR") + 1])
+        tc = keyd.windows_task_cmd([r"C:\\py\\python.exe", "lp.pyz", "keyd", "run"], launcher=r"C:\\h\\keyd-task.pyw")
+        self.assertIn("keyd-task.pyw", tc[tc.index("/TR") + 1])
         self.assertEqual(tc[tc.index("/TN") + 1], keyd.service_names()[1])
+        body = keyd.windows_launcher([r"C:\\py\\python.exe", "lp.pyz", "keyd", "run"])
+        self.assertIn(repr(os.path.realpath(util.home()))[1:-1], body)   # LP_HOME travels in the launcher, not the command line
+        self.assertIn("lp.pyz", body)
 
     def test_guard_refuses_default_port_in_use_for_other_home(self):
         srv = socket.socket()
@@ -111,6 +114,7 @@ class Service(unittest.TestCase):
 
 
 class DoctorPath(unittest.TestCase):
+    @unittest.skipIf(util.IS_WIN, "a #!/bin/sh stand-in for the CUPS printer `lp` (Windows has no such command)")
     def test_printer_lp_detected_with_fix(self):
         d = tempfile.mkdtemp()
         try:

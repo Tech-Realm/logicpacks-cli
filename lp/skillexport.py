@@ -76,7 +76,7 @@ def cmd_export_skill(a):
     with open(os.path.join(dest, "SKILL.md"), "w", encoding="utf-8") as f:
         f.write(md)
     rp = os.path.join(dest, "scripts", "run.sh")
-    with open(rp, "w", encoding="utf-8") as f:
+    with open(rp, "w", encoding="utf-8", newline="\n") as f:
         f.write(run)
     os.chmod(rp, 0o755)
     if getattr(a, "json", False):

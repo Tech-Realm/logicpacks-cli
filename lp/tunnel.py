@@ -35,6 +35,7 @@ def start_quick_tunnel(relay_port, wait=60):
     kw = {"start_new_session": True} if not util.IS_WIN else {"creationflags": 0x00000008 | 0x00000200}
     p = subprocess.Popen([cf, "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:%d" % relay_port],
                          stdout=log, stderr=log, stdin=subprocess.DEVNULL, **kw)
+    log.close()   # the child has its own handle; ours would keep the log locked on Windows
     t0 = time.time()
     url = None
     while time.time() - t0 < wait:
@@ -64,12 +65,13 @@ def start_named_tunnel(token_file):
     cf = shutil.which("cloudflared")
     if not cf:
         raise LpError("cloudflared not found")
-    with open(token_file) as f:
+    with open(token_file, encoding="utf-8") as f:
         tok = f.read().strip()
     env = dict(os.environ, TUNNEL_TOKEN=tok)  # token via env, never argv
     log = open(util.path("tunnel.log"), "wb")
     kw = {"start_new_session": True} if not util.IS_WIN else {"creationflags": 0x00000008 | 0x00000200}
     p = subprocess.Popen([cf, "tunnel", "--no-autoupdate", "run"], env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, **kw)
+    log.close()
     return p.pid
 
 

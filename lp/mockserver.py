@@ -82,7 +82,7 @@ class State:
         self.data = {}
         if path and os.path.exists(path):
             try:
-                with open(path) as f:
+                with open(path, encoding="utf-8") as f:
                     self.data = json.load(f)
             except Exception:
                 self.data = {}
@@ -92,7 +92,7 @@ class State:
             return
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         tmp = self.path + ".tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(self.data, f, indent=1)
         os.replace(tmp, self.path)
 

@@ -200,7 +200,7 @@ def _state(space_dir):
 
 
 def _save_state(space_dir, st):
-    with open(os.path.join(space_dir, ".lp-bundle.json"), "w") as f:
+    with open(os.path.join(space_dir, ".lp-bundle.json"), "w", encoding="utf-8") as f:
         json.dump(st, f, indent=2, sort_keys=True)
 
 
@@ -314,7 +314,7 @@ def _copy_pack(src, dst):
         keep_rev = None
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns(*SKIP))
     if keep and not os.path.exists(os.path.join(dst, "outcome", "results.json")):
-        with open(os.path.join(dst, "outcome", "results.json"), "w") as f:
+        with open(os.path.join(dst, "outcome", "results.json"), "w", encoding="utf-8") as f:
             json.dump(keep, f, indent=2)
     if keep_rev and not os.path.isdir(os.path.join(dst, "outcome", "reviews")):
         shutil.copytree(keep_rev, os.path.join(dst, "outcome", "reviews"))
@@ -516,7 +516,7 @@ def _push(path, h, space, message, public, quiet, authored_by):
     maintain.docs_build(sdir)
     if not os.path.isdir(os.path.join(sdir, ".git")):
         _git(sdir, "init", "-q")
-        with open(os.path.join(sdir, ".gitignore"), "a") as f:
+        with open(os.path.join(sdir, ".gitignore"), "a", encoding="utf-8") as f:
             f.write(".lp-bundle.json\n")
     _git(sdir, "add", "-A")
     _git(sdir, "commit", "-q", "--no-verify", "-m", "%s %s%s" % (name, version, (": " + message) if message else ""))

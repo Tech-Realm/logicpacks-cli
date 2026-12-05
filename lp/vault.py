@@ -9,8 +9,9 @@ re-encrypts them as LPV2 and keeps the old file as <name>.v1.bak (0600, still en
 module except to keyd's swap path.
 
 Master key stores: macOS `security` keychain (written through `security -i` on stdin, so never in argv),
-Windows DPAPI (CryptProtectData via ctypes, user scope), Linux libsecret (`secret-tool`, value on stdin) when present,
-else a 0600 file with a warning. LP_MASTER_BACKEND=file|keychain|dpapi|libsecret forces one.
+Windows Credential Manager (CredWriteW via ctypes: the same store the `keyring` package uses, no extra dependency; DPAPI
+when Credential Manager is unavailable, e.g. a service account without a profile), Linux libsecret (`secret-tool`, value on
+stdin) when present, else a 0600 file with a warning. LP_MASTER_BACKEND=file|keychain|wincred|dpapi|libsecret forces one.
 """
 import base64
 import hashlib
@@ -190,6 +191,81 @@ class DpapiStore:
             pass
 
 
+class WinCredStore:
+    """Windows Credential Manager (generic credential, this user, not roaming). Shows in Control Panel > Credential Manager
+    > Windows Credentials as logicpacks-keyd:<account>."""
+    name = "wincred"
+    CRED_TYPE_GENERIC, CRED_PERSIST_LOCAL_MACHINE, ERROR_NOT_FOUND = 1, 2, 1168
+
+    def __init__(self, advapi32=None):
+        self._adv = advapi32
+
+    def _api(self):
+        import ctypes
+        from ctypes import wintypes
+
+        class CREDENTIAL(ctypes.Structure):
+            _fields_ = [("Flags", wintypes.DWORD), ("Type", wintypes.DWORD), ("TargetName", wintypes.LPWSTR),
+                        ("Comment", wintypes.LPWSTR), ("LastWritten", wintypes.FILETIME), ("CredentialBlobSize", wintypes.DWORD),
+                        ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)), ("Persist", wintypes.DWORD),
+                        ("AttributeCount", wintypes.DWORD), ("Attributes", ctypes.c_void_p), ("TargetAlias", wintypes.LPWSTR),
+                        ("UserName", wintypes.LPWSTR)]
+        adv = self._adv
+        if adv is None:
+            adv = ctypes.WinDLL("advapi32", use_last_error=True)
+            P = ctypes.POINTER(CREDENTIAL)
+            adv.CredWriteW.argtypes = [P, wintypes.DWORD]
+            adv.CredReadW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(P)]
+            adv.CredDeleteW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD]
+            adv.CredFree.argtypes = [ctypes.c_void_p]
+            for f in (adv.CredWriteW, adv.CredReadW, adv.CredDeleteW):
+                f.restype = wintypes.BOOL
+        return ctypes, CREDENTIAL, adv
+
+    def target(self):
+        return "%s:%s" % (SERVICE, _account())
+
+    def _err(self, ctypes, adv):
+        e = getattr(adv, "last_error", None)
+        return e if e is not None else ctypes.get_last_error()
+
+    def get(self):
+        ctypes, CREDENTIAL, adv = self._api()
+        p = ctypes.POINTER(CREDENTIAL)()
+        if not adv.CredReadW(self.target(), self.CRED_TYPE_GENERIC, 0, ctypes.byref(p)):
+            err = self._err(ctypes, adv)
+            if err in (self.ERROR_NOT_FOUND, 0):
+                return None
+            raise LpError("Windows Credential Manager read failed (error %d)" % err)
+        try:
+            c = p.contents
+            raw = ctypes.string_at(c.CredentialBlob, c.CredentialBlobSize)
+        finally:
+            adv.CredFree(p)
+        return bytes.fromhex(raw.decode("ascii"))
+
+    def put(self, key):
+        ctypes, CREDENTIAL, adv = self._api()
+        blob = key.hex().encode("ascii")
+        buf = (ctypes.c_ubyte * len(blob)).from_buffer_copy(blob)
+        c = CREDENTIAL()
+        c.Type = self.CRED_TYPE_GENERIC
+        c.TargetName = self.target()
+        c.Comment = "LogicPacks vault master key"
+        c.CredentialBlobSize = len(blob)
+        c.CredentialBlob = ctypes.cast(buf, ctypes.POINTER(ctypes.c_ubyte))
+        c.Persist = self.CRED_PERSIST_LOCAL_MACHINE
+        c.UserName = _account()
+        if not adv.CredWriteW(ctypes.byref(c), 0):
+            raise LpError("could not store the master key in Windows Credential Manager (error %d)" % self._err(ctypes, adv))
+        if self.get() != key:
+            raise LpError("Windows Credential Manager did not keep the master key")
+
+    def delete(self):
+        ctypes, _, adv = self._api()
+        adv.CredDeleteW(self.target(), self.CRED_TYPE_GENERIC, 0)
+
+
 class LibsecretStore:
     name = "libsecret"
 
@@ -210,11 +286,13 @@ class LibsecretStore:
 def master_store():
     forced = os.environ.get("LP_MASTER_BACKEND") or util.config().get("master_backend")
     if forced:
-        return {"file": FileStore, "keychain": KeychainStore, "dpapi": DpapiStore, "libsecret": LibsecretStore}[forced]()
+        return {"file": FileStore, "keychain": KeychainStore, "wincred": WinCredStore, "dpapi": DpapiStore,
+                "libsecret": LibsecretStore}[forced]()
     if util.IS_MAC and shutil.which("security"):
         return KeychainStore()
     if util.IS_WIN:
-        return DpapiStore()
+        # a vault made before Credential Manager support keeps its DPAPI master key
+        return DpapiStore() if os.path.exists(os.path.join(util.home(), "master.dpapi")) else WinCredStore()
     if shutil.which("secret-tool") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         return LibsecretStore()
     return FileStore()
@@ -235,7 +313,13 @@ class Vault:
                 if os.path.exists(self.file):
                     raise LpError("vault exists but its master key is missing from the %s store" % self.store.name)
                 k = secrets.token_bytes(32)
-                self.store.put(k)
+                try:
+                    self.store.put(k)
+                except LpError:
+                    if self.store.name != "wincred" or os.environ.get("LP_MASTER_BACKEND"):
+                        raise
+                    self.store = DpapiStore()   # no usable Credential Manager (service account, locked-down host)
+                    self.store.put(k)
                 if self.store.name == "file" and not os.environ.get("LP_MASTER_BACKEND"):
                     sys.stderr.write("lp: warning: no OS secret store found; master key kept in a 0600 file (%s)\n"
                                      % util.path("master.key"))

@@ -82,11 +82,7 @@ def webhook_urls(root):
 
 # ---------------------------------------------------------------- process
 def _alive(pid):
-    try:
-        os.kill(int(pid), 0)
-        return True
-    except (OSError, ValueError, TypeError):
-        return False
+    return util.pid_alive(pid)   # os.kill(pid, 0) would send CTRL_C on Windows
 
 
 def control(cfg, method, path, timeout=10):

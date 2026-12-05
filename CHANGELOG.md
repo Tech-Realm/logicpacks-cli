@@ -9,6 +9,12 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 Merged on main for the next batched release (registry and remote MCP side already deployed on 2026-12-05):
 
+- `logicpacks deploy`: finds the frontend (Vite, static, Next static export) and deploys it to YOUR Cloudflare Pages
+  (wrangler, your token from the local vault; never sent to us), with branch previews, `env set`, `domain add` (DNS through
+  your own token), `status`, `logs`, `rollback`, `stop`, `delete` and `ci` (GitHub Action: main -> production, branches ->
+  previews, deleted branch -> preview removed). MCP tools `deploy`, `deploy_status`, `deploy_logs`, `deploy_rollback`,
+  `deploy_delete`, `deploy_env_set`, `deploy_domain`, `deploy_ci`. Backend hosting by LogicPacks is not open yet;
+  `logicpacks deploy waitlist` takes your email.
 - Key overlays: per-person allow/deny rules per API operation on a shared key (`lp overlay`), built from the official Stripe and
   OpenAI OpenAPI specs; quotas (calls per day, money out per day), temporary keys (`lp key give @dev KEY --for 1d --profile
   orders-only`), a local call log with names only (`lp calls`), a local rules page (`lp ui`), and MCP tools so the owner's agent
@@ -29,6 +35,12 @@ Merged on main for the next batched release (registry and remote MCP side alread
   and an access link their agent checks and confirms (`logicpacks access verify <link> --confirm`). Every change makes a new
   link with a diff; the old one reads "superseded". `logicpacks offboard <github-user>` removes the collaborator, their keys
   and grants, and expires their links. `logicpacks invite status` shows what their agent confirmed.
+- Key hosts and spend caps: `lp keys host install user@host` runs the keyd relay on your own always-on server (it holds
+  sealed blobs and opens only the key a call uses); `lp keys host cloudflare` runs it as a Worker in your own Cloudflare
+  account. Both apply the same ticket, grant, revoke, overlay and cap checks and keep the call log, which `lp keys host log`
+  pulls back. `lp keys cap` / `caps` set daily or monthly request and dollar budgets per key (from provider pricing); a cap
+  stops calls with a do-not-retry error, streamed responses included. `lp keys status`; MCP tools `key_status` and
+  `set_cap`.
 - Cryptography on vetted primitives: every cipher, key exchange and signature now comes from the `cryptography` library
   (pyca, OpenSSL-backed) through `lp/crypto.py`; nothing is hand-written any more. The vault and sealed identity are
   AES-256-GCM (format LPV2, key by HKDF-SHA256); handover, `repo share` and private-part files are AES-256-GCM (LPE2) with

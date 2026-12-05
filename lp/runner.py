@@ -52,12 +52,12 @@ def shim_dir():
     d = util.path("pyshim", "")
     p = os.path.join(d, "sitecustomize.py")
     try:
-        with open(p) as f:
+        with open(p, encoding="utf-8") as f:
             same = f.read() == SHIM
     except OSError:
         same = False
     if not same:
-        with open(p, "w") as f:
+        with open(p, "w", encoding="utf-8") as f:
             f.write(SHIM)
     return d
 
@@ -168,6 +168,11 @@ def cmd_run(a):
         env.update(extra)
         if note:
             sys.stderr.write("lp: %s\n" % note)
+    if util.IS_WIN and not os.path.splitext(argv[0])[1]:
+        import shutil   # `npm`, `npx`, `yarn` are .cmd files: CreateProcess alone only tries .exe
+        found = shutil.which(argv[0], path=env.get("PATH"))
+        if found:
+            argv = [found] + argv[1:]
     try:
         return subprocess.call(argv, env=env, cwd=cwd)
     finally:

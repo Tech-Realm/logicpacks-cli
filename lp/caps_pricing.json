@@ -1,0 +1,65 @@
+{
+  "v": 1,
+  "updated": "2026-12-05",
+  "note": "Estimates for spend caps only, never a bill. Prices are USD per 1M tokens (LLMs) or per call. Unknown models use the provider's 'default', which is set HIGH on purpose so a budget stops early rather than late. Owners can override per key: lp keys cap KEY --price-per-call 0.01.",
+  "llm": {
+    "api.anthropic.com": {
+      "usage": "anthropic",
+      "default": {"in": 10.0, "out": 50.0},
+      "models": {
+        "claude-fable-5-2": {"in": 8.0, "out": 40.0, "cache_read": 0.2},
+        "claude-mythos-5-2": {"in": 8.0, "out": 40.0, "cache_read": 0.2},
+        "claude-fable-5-1": {"in": 10.0, "out": 50.0},
+        "claude-mythos-5-1": {"in": 10.0, "out": 50.0},
+        "claude-fable-5": {"in": 10.0, "out": 50.0},
+        "claude-opus-5-5": {"in": 4.0, "out": 20.0, "cache_read": 0.2},
+        "claude-opus-5": {"in": 5.0, "out": 25.0},
+        "claude-opus-4-8": {"in": 5.0, "out": 25.0},
+        "claude-opus-4-7": {"in": 5.0, "out": 25.0},
+        "claude-opus-4-6": {"in": 5.0, "out": 25.0},
+        "claude-opus-4": {"in": 15.0, "out": 75.0},
+        "claude-sonnet-5-5": {"in": 2.0, "out": 10.0, "cache_read": 0.1},
+        "claude-sonnet-5": {"in": 2.0, "out": 10.0},
+        "claude-sonnet-4-6": {"in": 3.0, "out": 15.0},
+        "claude-sonnet-4": {"in": 3.0, "out": 15.0},
+        "claude-haiku-5-5": {"in": 0.1, "out": 0.5},
+        "claude-haiku-4-5": {"in": 1.0, "out": 5.0},
+        "claude-3-5-haiku": {"in": 0.8, "out": 4.0}
+      }
+    },
+    "api.openai.com": {
+      "usage": "openai",
+      "default": {"in": 10.0, "out": 40.0},
+      "models": {
+        "gpt-5": {"in": 1.25, "out": 10.0},
+        "gpt-5-mini": {"in": 0.25, "out": 2.0},
+        "gpt-5-nano": {"in": 0.05, "out": 0.4},
+        "gpt-4.1": {"in": 2.0, "out": 8.0},
+        "gpt-4.1-mini": {"in": 0.4, "out": 1.6},
+        "gpt-4.1-nano": {"in": 0.1, "out": 0.4},
+        "gpt-4o": {"in": 2.5, "out": 10.0},
+        "gpt-4o-mini": {"in": 0.15, "out": 0.6},
+        "o3": {"in": 2.0, "out": 8.0},
+        "o4-mini": {"in": 1.1, "out": 4.4},
+        "o1": {"in": 15.0, "out": 60.0},
+        "text-embedding-3-small": {"in": 0.02, "out": 0.0},
+        "text-embedding-3-large": {"in": 0.13, "out": 0.0}
+      }
+    },
+    "api.groq.com": {"usage": "openai", "default": {"in": 1.0, "out": 3.0}, "models": {}},
+    "api.deepseek.com": {"usage": "openai", "default": {"in": 1.0, "out": 3.0}, "models": {}},
+    "openrouter.ai": {"usage": "openai", "default": {"in": 10.0, "out": 40.0}, "models": {}}
+  },
+  "per_call": [
+    {"host": "api.stripe.com", "method": "POST", "path": "/v1/payment_intents", "pct_of": "amount", "pct": 2.9, "fixed": 0.30, "minor_units": 100, "what": "card fee estimate on the amount"},
+    {"host": "api.stripe.com", "method": "POST", "path": "/v1/charges", "pct_of": "amount", "pct": 2.9, "fixed": 0.30, "minor_units": 100, "what": "card fee estimate on the amount"},
+    {"host": "api.stripe.com", "method": "POST", "path": "/v1/payouts", "usd": 0.25, "what": "payout fee estimate"},
+    {"host": "api.twilio.com", "method": "POST", "path": "/2010-04-01/Accounts/*/Messages.json", "usd": 0.0083, "what": "SMS segment (US)"},
+    {"host": "api.twilio.com", "method": "POST", "path": "/2010-04-01/Accounts/*/Calls.json", "usd": 0.014, "what": "call minute (US)"},
+    {"host": "api.resend.com", "method": "POST", "path": "/emails", "usd": 0.0009, "what": "one email"},
+    {"host": "api.sendgrid.com", "method": "POST", "path": "/v3/mail/send", "usd": 0.001, "what": "one email"},
+    {"host": "api.openai.com", "method": "POST", "path": "/v1/images/*", "usd": 0.08, "what": "one image (high-end estimate)"},
+    {"host": "api.replicate.com", "method": "POST", "path": "/v1/predictions", "usd": 0.05, "what": "one prediction (estimate)"},
+    {"host": "api.replicate.com", "method": "POST", "path": "/v1/models/*/predictions", "usd": 0.05, "what": "one prediction (estimate)"}
+  ]
+}

@@ -674,9 +674,7 @@ def link_skills(root):
     """Make the Super Skills loadable as skills by Claude Code (.claude/skills/<name>) and Agent Skills readers
     (.agents/skills/<name>): relative symlinks, listed in .git/info/exclude (local only; nothing committed changes).
     Existing folders with the same name are left alone."""
-    made = []
-    if util.IS_WIN:
-        return made
+    made = []   # Windows: a symlink when allowed (Developer Mode / admin), else a copy marked .lp-managed
     excl = os.path.join(root, ".git", "info", "exclude")
     have = _read_file(excl) or ""
     add = []
@@ -686,12 +684,17 @@ def link_skills(root):
             p = os.path.join(root, rel)
             if not os.path.lexists(p):
                 os.makedirs(os.path.dirname(p), exist_ok=True)
-                os.symlink(os.path.relpath(os.path.join(root, DIR, "skills", sk["dir"]), os.path.dirname(p)), p)
+                src = os.path.join(root, DIR, "skills", sk["dir"])
+                try:
+                    os.symlink(os.path.relpath(src, os.path.dirname(p)), p, target_is_directory=True)
+                except (OSError, NotImplementedError):   # Windows without Developer Mode: no symlinks, use a copy
+                    shutil.copytree(src, p)
+                    open(os.path.join(p, ".lp-managed"), "w").close()
                 made.append(rel)
-            if os.path.islink(p) and ("/" + rel) not in have:
+            if (os.path.islink(p) or os.path.isfile(os.path.join(p, ".lp-managed"))) and ("/" + rel) not in have:
                 add.append("/" + rel)
     if add and os.path.isdir(os.path.join(root, ".git", "info")):
-        with open(excl, "a") as f:
+        with open(excl, "a", encoding="utf-8") as f:
             f.write(("" if not have or have.endswith("\n") else "\n") + "\n".join(add) + "\n")
     return made
 
@@ -782,17 +785,13 @@ def _seed_state(root, manifest, state_file, reset=False):
             for coll, recs in seed.items():
                 if isinstance(recs, list):
                     data["%s/%s" % (s["name"], coll)] = recs
-    with open(state_file + ".tmp", "w") as f:
+    with open(state_file + ".tmp", "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     os.replace(state_file + ".tmp", state_file)
 
 
 def _alive(pid):
-    try:
-        os.kill(pid, 0)
-        return True
-    except (OSError, TypeError):
-        return False
+    return util.pid_alive(pid)   # os.kill(pid, 0) would send CTRL_C on Windows
 
 
 def _spawn(cmd, cwd, env, log, shell=True):
@@ -944,7 +943,7 @@ def up(root=None, force=None, per=None, setup=True, reset=False, timeout=None, a
         if r.returncode != 0:
             _kill(info.get("mock_pid"))
             raise LpError("setup failed (exit %d); see %s" % (r.returncode, os.path.join(st, "logs", "setup.log")))
-        with open(marker, "w") as f:
+        with open(marker, "w", encoding="utf-8") as f:
             f.write(want)
     start = _sub(run.get("start"), env)
     if not start:

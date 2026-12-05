@@ -23,7 +23,7 @@ lp run --keys OPENAI_API_KEY -- python3 make.py  # the child sees OPENAI_API_KEY
 ```
 
 - Values are encrypted in `~/.logicpacks/vault.bin`; the vault's master key is in your OS keychain (macOS Keychain, Windows
-  DPAPI, libsecret on Linux).
+  Credential Manager, libsecret on Linux).
 - Programs started by `lp run` only get `lp_sealed_*` placeholders. keyd, listening on 127.0.0.1, swaps a placeholder for the
   real value only on requests to the hosts that key allows, and only for sessions `lp run` opened. It scrubs the value
   (raw, URL-encoded and base64) back out of the response.
@@ -57,6 +57,18 @@ What this does and doesn't protect against is written down in [docs/threat-model
 pipx install logicpacks          # or: uv tool install logicpacks / uvx logicpacks
 logicpacks doctor
 ```
+
+macOS, Linux and Windows (CI runs the test suite and the main flows on all three). On Windows, in PowerShell:
+
+```powershell
+uvx logicpacks@latest add github.com/<owner>/<repo> --clone   # uv: winget install astral-sh.uv; or pipx install logicpacks
+cd <repo>; Start-Process -NoNewWindow .\lp-mock.cmd; .\lp-run.cmd <command>
+```
+
+(cmd: `start /b lp-mock.cmd`; Git Bash, as Claude Code on Windows uses: `./lp-mock.sh &` and `./lp-run.sh <command>`.)
+
+You don't have to type these yourself: LogicPacks works from any agent IDE's chat (Claude Code, Cursor, Codex, VS Code).
+Ask your agent to run the command and it does; only a key's value (hidden prompt) and your OK for someone else's pack need you.
 
 From this repository:
 

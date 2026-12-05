@@ -142,7 +142,7 @@ def system_roots_pem():
 
 def write_bundle():
     d = ca_dir()
-    with open(os.path.join(d, "ca.pem")) as f:
+    with open(os.path.join(d, "ca.pem"), encoding="utf-8") as f:
         ca = f.read()
     util.write_private(os.path.join(d, "bundle.pem"), ca + "\n" + system_roots_pem())
     os.chmod(os.path.join(d, "bundle.pem"), 0o644) if not util.IS_WIN else None
@@ -172,7 +172,7 @@ def server_context(host):
     cp = os.path.join(d, "leaf-%s.pem" % safe)
     if not os.path.exists(cp):
         cert = make_cert(host, _key_from_json(state["leaf_key"]), CA_CN, _key_from_json(state["ca_key"]), False, sans=[host])
-        with open(os.path.join(d, "ca.pem")) as f:
+        with open(os.path.join(d, "ca.pem"), encoding="utf-8") as f:
             chain = _pem("CERTIFICATE", cert) + f.read()
         util.write_private(cp, chain)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
