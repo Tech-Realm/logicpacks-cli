@@ -105,9 +105,9 @@ class Router:
                 self.tenants[owner] = {"port": port, "created": util.now()}
                 util.save_json(self.tfile, self.tenants)
         os.makedirs(self.home(owner), mode=0o700, exist_ok=True)
-        r = subprocess.run(self.lp_cmd + ["keys", "host", "init", "--owner", owner, "--owner-pubs", ",".join(pubs),
-                                          "--registry", self.registry, "--registry-pub", self.registry_pub, "--name", "managed",
-                                          "--mode", "managed", "--x-pub", self.x_pub(), "--sealer-socket", self.sealer, "--json"],
+        r = subprocess.run(self.lp_cmd + ["keys", "host", "init", "--owner", owner, "--owner-pubs=" + ",".join(pubs),   # key=value: a base64url key may start with "-"
+                                          "--registry", self.registry, "--registry-pub=" + self.registry_pub, "--name", "managed",
+                                          "--mode", "managed", "--x-pub=" + self.x_pub(), "--sealer-socket", self.sealer, "--json"],
                            env=self.env(owner), capture_output=True, text=True, timeout=60)
         if r.returncode:
             raise LpError("tenant init failed: %s" % (r.stderr or r.stdout)[-300:])

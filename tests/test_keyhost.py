@@ -131,8 +131,8 @@ class KeyHostTests(unittest.TestCase):
         cls.henv = dict(cls.alice.env, LP_HOME=cls.hosthome, LP_KEYD_PORT=str(free_port()), LP_RELAY_PORT=str(cls.hrelay))
         pub = json.loads(urllib.request.urlopen(cls.reg.url + "/v1/users/alice").read())["pubkey"]
         regpub = json.loads(urllib.request.urlopen(cls.reg.url + "/v1/registry-key").read())["pub"]
-        cls.hlp("keys", "host", "init", "--owner", "alice", "--owner-pubs", pub, "--registry", cls.reg.url,
-                "--registry-pub", regpub, "--name", "pi", "--json")
+        cls.hlp("keys", "host", "init", "--owner", "alice", "--owner-pubs=" + pub, "--registry", cls.reg.url,
+                "--registry-pub=" + regpub, "--name", "pi", "--json")
         cls.hurl = "http://127.0.0.1:%d" % cls.hrelay
         cls.spawn(cls.henv, ["keys", "host", "serve", "--url", cls.hurl], os.path.join(cls.base, "host.out"))
         assert wait(lambda: cls.up(cls.hurl + "/v1/host/info"), 20), "own key host did not start"
@@ -152,7 +152,7 @@ class KeyHostTests(unittest.TestCase):
         cls.mkey = k
         cls.unseal()
         cls.spawn(menv, ["keyhost", "router", "--port", str(cls.mport), "--data", cls.mdata, "--socket", cls.sock,
-                         "--registry", cls.reg.url, "--registry-pub", regpub], os.path.join(cls.base, "router.out"))
+                         "--registry", cls.reg.url, "--registry-pub=" + regpub], os.path.join(cls.base, "router.out"))
         cls.murl = "http://127.0.0.1:%d" % cls.mport
         assert wait(lambda: cls.up(cls.murl + "/v1/health"), 20)
         for u in (cls.alice, cls.bob, cls.carol):

@@ -28,7 +28,7 @@ X25519 sealing key and signing key; it pins your identity key), starts a service
 `@reboot` entry where there is no systemd), starts a Cloudflare quick tunnel (or uses `--url https://...` if the machine
 already has a public URL), and pushes the keys.
 
-On the machine itself instead: `lp keys host init --owner @you --owner-pubs <your key>` then `lp keys host serve`, and on
+On the machine itself instead: `lp keys host init --owner @you --owner-pubs=<your key>` then `lp keys host serve`, and on
 your laptop `lp keys host add <its URL>`.
 
 What the host gets: each value **sealed on your laptop** to the host's X25519 key, bound to your handle and the key name,

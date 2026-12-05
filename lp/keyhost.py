@@ -989,9 +989,9 @@ def install_over_ssh(target, name=None, keys=(), url=None, port=None, ssh_opts=N
         pass
     regpub = client.b64e(client.registry_pub())
     env = "LP_HOME=%s LP_MASTER_BACKEND=file LP_NO_UPDATE_CHECK=1" % shlex.quote(home)
-    out = run("%s python3 %s/lp.pyz keys host init --owner %s --owner-pubs %s --registry %s --registry-pub %s --name %s --json"
-              % (env, shlex.quote(home), handle, ",".join(pubs),
-                 shlex.quote(os.environ.get("LP_PUBLIC_REGISTRY_URL") or util.registry_url()), regpub,
+    out = run("%s python3 %s/lp.pyz keys host init --owner %s --owner-pubs=%s --registry %s --registry-pub=%s --name %s --json"
+              % (env, shlex.quote(home), handle, shlex.quote(",".join(pubs)),
+                 shlex.quote(os.environ.get("LP_PUBLIC_REGISTRY_URL") or util.registry_url()), shlex.quote(regpub),
                  shlex.quote(name or target.split("@")[-1])))
     hinfo = json.loads(out.strip().splitlines()[-1])
     hid = hinfo["host_id"]
