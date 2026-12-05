@@ -468,6 +468,8 @@ def build_parser():
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("doctor", "cmd_doctor"))
     _add_recipient_parsers(sub)
+    from . import remix as _remix
+    _remix.add_parsers(sub)   # remix <github.com/o/r> (Edit this app: fork, clone, pack on mocks, credit) + edit-button
     _invite.hook_offboard(sub)   # one `offboard`: invited contributors (GitHub) and, when present, LogicPacks @handles
     return p
 

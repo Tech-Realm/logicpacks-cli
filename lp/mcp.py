@@ -109,6 +109,8 @@ from .repo import REPO_TOOLS, REPO_HANDLERS  # noqa: E402  (repo packs: repo_pac
 TOOLS += REPO_TOOLS
 from .invite import MCP_TOOLS as INVITE_TOOLS  # noqa: E402
 TOOLS += [t for t in INVITE_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
+from .remix import MCP_TOOLS as REMIX_TOOLS  # noqa: E402  (Edit this app: remix_app, edit_button)
+TOOLS += [t for t in REMIX_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 CLIENT = {"name": ""}
 
 
@@ -367,6 +369,14 @@ def _invite_handlers():
 
 
 HANDLERS.update(_invite_handlers())
+
+
+def _remix_handlers():
+    from . import remix
+    return remix.mcp_handlers(sys.modules[__name__])
+
+
+HANDLERS.update(_remix_handlers())
 
 
 def _opt(a, *keys):

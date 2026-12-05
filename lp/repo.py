@@ -1261,8 +1261,12 @@ def cmd_badge(a):
     b = badge_snippets(o, r)
     if not b:
         raise LpError("no GitHub remote found; pass --repo owner/name")
+    from .remix import snippets
+    b["edit_button"] = snippets(o, r)
     if not _print(b, a.json):
         print("Markdown:\n  %s\nHTML:\n  %s\nStatic badge:\n  %s" % (b["markdown"], b["html"], b["static"]))
+        print("\nEdit this app (people make their own flavour: %s):\n  %s\n  %s\n(more: logicpacks edit-button)" % (
+            b["edit_button"]["edit_url"], b["edit_button"]["markdown"], b["edit_button"]["html"]))
     return 0
 
 

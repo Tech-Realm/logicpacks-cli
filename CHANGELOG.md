@@ -36,6 +36,12 @@ Merged on main for the next batched release (registry and remote MCP side alread
   page uses WebCrypto. `cryptography>=41` is the one dependency; `lp.pyz` installs it once per Python (`lp doctor` shows it).
   Old LPV1 vaults are re-encrypted on first unlock (backup kept as `vault.bin.v1.bak`); LPE1 packs still open. An older lp
   cannot read an LPV2 vault. Details: SECURITY-CRYPTO.md.
+- "Edit this app": `logicpacks edit-button` prints an Edit button for your app (README badge, footer HTML with a static
+  image, or a text-only link; no script, no cookies, no tracking) linking to logicpacks.io/<owner>/<repo>/edit.
+  `logicpacks remix github.com/<owner>/<repo>` makes your own flavour: it forks with your own `gh` login, clones the fork
+  (the original as `upstream`), builds the pack on local stateful mocks, and adds a "Remixed from <owner>/<repo>" line with a
+  link back and your flavour's own Edit button. It warns when the repo has no open licence, and then does not push. The
+  original owner's keys are never part of a remix; live services use your own keys. MCP tools `remix_app` and `edit_button`.
 
 Planned:
 

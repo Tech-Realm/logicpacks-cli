@@ -116,3 +116,26 @@ logicpacks repo badge
 ```
 
 prints `[![Open in LogicPacks](https://logicpacks.io/badge/<owner>/<repo>.svg)](https://logicpacks.io/github.com/<owner>/<repo>)`.
+
+## Edit this app (remix)
+
+Give people an Edit button so they can make their own flavour of your app:
+
+```sh
+logicpacks edit-button
+```
+
+prints a README badge (`[![Edit this app](https://logicpacks.io/badge/edit.svg)](https://logicpacks.io/<owner>/<repo>/edit)`),
+footer HTML for a live web app (a link and a static image: no script, no cookies, no tracking) and a text-only link.
+logicpacks.io/<owner>/<repo>/edit (and `/edit.md` for agents) shows the licence, the remix count (GitHub's own fork count)
+and one command for the person who clicked:
+
+```sh
+uvx logicpacks@latest remix github.com/<owner>/<repo>
+```
+
+It forks to their GitHub with their own `gh` login, clones the fork (your repo becomes `upstream`), builds the pack on local
+stateful mocks, and adds "Remixed from <owner>/<repo>" with a link back and their flavour's own Edit button to the README
+(committed, and pushed when the licence is open). Your keys are never part of a remix: their flavour uses their own keys.
+No licence or a non-open one: the page and the command say "ask the owner", and the credit commit stays local.
+MCP: `remix_app` (local: does it; remote: returns the hand-off) and `edit_button`.
