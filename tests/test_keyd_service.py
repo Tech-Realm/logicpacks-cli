@@ -54,7 +54,7 @@ class Service(unittest.TestCase):
     def test_guard_refuses_default_port_in_use_for_other_home(self):
         srv = socket.socket()
         srv.bind(("127.0.0.1", 0))
-        srv.listen(1)
+        srv.listen(16)   # room for every probe connect (macOS refuses connects beyond the backlog: port would look free)
         port = srv.getsockname()[1]
         try:
             with mock.patch.object(keyd, "DEFAULT_PROXY_PORT", port), mock.patch.dict(os.environ, {"LP_KEYD_PORT": str(port)}):
