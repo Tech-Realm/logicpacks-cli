@@ -1,6 +1,6 @@
 # LogicPacks
 
-**Deterministic sharing for agentic codebases.** Share access, not keys.
+**Skills, tools and compute for AI agents.** Packs your agent can run, keys it can use but never see, and a machine to run on.
 
 A digest tells an agent what the code is. A pack also gives it the keys, the rules and the purpose to work on it safely.
 

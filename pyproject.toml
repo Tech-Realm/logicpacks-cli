@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "logicpacks"
 dynamic = ["version"]
-description = "LogicPacks: deterministic sharing for agentic codebases. Turn any repo into a pack an agent can run locally: purpose, keys, rules and playbooks; real keys stay on your machine, missing ones get local stateful mocks. Free, no account."
+description = "Skills, tools and compute for AI agents: packs your agent can run, keys it can use but never see, and a machine to run on. Free to start; CLI and keys are Apache-2.0."
 readme = "PYPI.md"
 requires-python = ">=3.9"
 dependencies = ["cryptography>=41"]

@@ -1,8 +1,8 @@
 # LogicPacks CLI and LogicPacks keys
 
-**Deterministic sharing for agentic codebases.** Same environment, same rules, same access, every time, whichever agent opens it.
+**Skills, tools and compute for AI agents.** This repository is the open source client side: the `lp` CLI and LogicPacks keys (Apache-2.0).
 
-This repository is the open source client side of [LogicPacks](https://logicpacks.io):
+What's in it ([LogicPacks](https://logicpacks.io)):
 
 - **`lp`**, the LogicPacks command line tool (installed as `logicpacks`; `lp` where it doesn't clash with the system print
   command). It finds, runs, checks, pushes and shares **packs**: everything the next agent or developer needs to take over a
