@@ -99,8 +99,8 @@ def on(mid, emails):
     rec = core.live(mid)
     from . import providers
     prov = providers.get(rec["provider"])
-    if rec["provider"] not in ("vast", "homelab", "vps"):
-        raise LpError("desktop is for vast/homelab/vps machines")
+    if rec["provider"] not in ("vast", "proxmox", "sandbox"):
+        raise LpError("desktop is for vast/proxmox/sandbox machines")
     if not emails:
         raise LpError("--email is required: who may open the desktop")
     if rec.get("desktop"):

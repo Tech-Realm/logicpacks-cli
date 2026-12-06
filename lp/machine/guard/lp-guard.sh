@@ -10,8 +10,8 @@
 # End action by provider:
 #   vast    DELETE the instance with the per-instance CONTAINER_API_KEY Vast injects (no account key on the box);
 #           if that fails, stop it; if that fails, kill PID 1 (GPU billing stops when the container exits)
-#   homelab write /run/lp/END and power off; the node reaper destroys stopped lp CTs
-#   vps     kill PID 1; the sandbox-host reaper removes exited lp containers
+#   proxmox write /run/lp/END and power off; the node reaper destroys stopped lp CTs
+#   sandbox kill PID 1; the sandbox-host reaper removes exited lp containers
 set -u
 CONF=${LP_GUARD_CONF:-/etc/lp-guard.env}
 [ -f "$CONF" ] && . "$CONF"
@@ -66,7 +66,7 @@ end_machine() {
         log "no CONTAINER_API_KEY/CONTAINER_ID"
       fi
       sync; kill -TERM 1; sleep 20; kill -KILL 1 ;;
-    homelab) sync; (command -v poweroff >/dev/null && poweroff) || kill -TERM 1 ;;
+    proxmox) sync; (command -v poweroff >/dev/null && poweroff) || kill -TERM 1 ;;
     *) sync; kill -TERM 1; sleep 10; kill -KILL 1 ;;
   esac
   exit 0

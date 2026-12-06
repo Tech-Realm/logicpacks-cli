@@ -24,11 +24,12 @@ def say(msg):
 # ------------------------------------------------------------------ provider choice
 def choose_provider(img, gpu=None, requested="auto", on=None, allow_rent=False, why=None):
     """Bring your own compute first. Returns (provider, own host name or None).
-    auto order: this computer (local) -> your own ssh machines (registration order) -> homelab / vps sandbox
+    auto order: this computer (local) -> your own ssh machines (registration order) -> proxmox / sandbox
     (your own infra, when configured) -> a rented GPU (Vast) ONLY if the owner opted in (allow_rent, set at a
     terminal) AND the caller allows renting for this job (--allow-rent / the pack says rent: allowed)."""
     from . import hosts
-    allowed = list(img.get("providers") or [])
+    allowed = [providers.canon(p) for p in img.get("providers") or []]
+    requested = providers.canon(requested)
     cfg = store.config()
     notes = why if why is not None else []
 
@@ -80,7 +81,7 @@ def choose_provider(img, gpu=None, requested="auto", on=None, allow_rent=False, 
             return ("local" if name == "local" else "ssh"), name
         notes.append("%s: %s" % (name, w))
     if not images.needs_gpu(img, gpu):
-        for name in ("homelab", "vps"):
+        for name in ("proxmox", "sandbox"):
             if name in allowed:
                 ok, w = providers.get(name).available()
                 if ok:
@@ -280,8 +281,8 @@ def exec_(mid, cmd, keys=None, detach=False, cwd=None, tty=False):
     close = None
     if keys:
         from .sshx import key_session, install_ca
-        if rec["provider"] not in ("vast", "homelab"):
-            raise LpError("--keys needs an ssh machine (vast/homelab); vps/android machines get keys via lp run on the host")
+        if rec["provider"] not in ("vast", "proxmox"):
+            raise LpError("--keys needs an ssh machine (vast/proxmox); sandbox/android machines get keys via lp run on the host")
         env, extra, ca_pem, close = key_session(keys)
         install_ca(rec["conn"], ca_pem)
     try:

@@ -1,7 +1,7 @@
 name: media
 summary: ffmpeg, yt-dlp, faster-whisper (CPU, or CUDA on a GPU box), ImageMagick, espeak-ng, sox
 gpu: optional
-providers: [local, ssh, homelab, vps, vast]
+providers: [local, ssh, proxmox, sandbox, vast]
 vast_image: nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
 ct: {cores: 4, memory_mb: 4096, disk_gb: 16}
 health_timeout: 600

@@ -32,19 +32,19 @@ DEFAULTS = {
         "exclude_countries": ["CN"],
         "disk_gb": 40,
     },
-    # Proxmox hosts you own (lp machine add NAME --homelab root@host ...). Empty by default: nothing private in code.
-    "homelab": {
+    # Proxmox hosts you own (lp machine add NAME --proxmox root@host ...). Empty by default: nothing private in code.
+    "proxmox": {
         "nodes": [],               # [{"name", "ssh", "remote_ssh"?, "storage", "bridge", "ostemplate", "gw"?}]
         "vmid_min": 7600,          # lp machines: 7600-7689, templates 7690-7699
         "vmid_max": 7689,
         "tpl_vmid_min": 7690,
         "emulator_node": None,     # node that runs Android emulators (needs KVM); default: the first node
     },
-    # sandbox VM on one of your Proxmox nodes (lp machine add NAME --vps-node NODE)
-    "vps": {
-        "node": None,              # homelab node name that hosts the sandbox VM
+    # sandbox VM on one of your Proxmox nodes (lp machine add NAME --proxmox USER@HOST --sandbox-host)
+    "sandbox": {
+        "node": None,              # Proxmox node name that hosts the sandbox VM
         "sandbox_vmid": 7699,
-        "sandbox_ip": None,        # filled by `lp machine vps-host up`
+        "sandbox_ip": None,        # filled by `lp machine sandbox-host up`
         "lan_cidr": None,          # LAN to scan for the VM's DHCP address, e.g. "10.0.0.0/24" (default: the node's /24)
     },
     # lp machine desktop: a Cloudflare zone you own (lp machine config desktop.zone example.com ...)
@@ -76,8 +76,17 @@ def _deep(base, over):
     return out
 
 
+def migrate_config(c):
+    """configs written before the provider rename keep working: old top-level keys move to the new names"""
+    from .providers import LEGACY
+    for old, new in LEGACY.items():
+        if isinstance(c.get(old), dict):
+            c[new] = _deep(c.pop(old), c.get(new) or {})
+    return c
+
+
 def config():
-    return _deep(DEFAULTS, util.load_json(os.path.join(mdir(), "config.json"), {}) or {})
+    return _deep(DEFAULTS, raw_config())
 
 
 def config_path():
@@ -85,7 +94,7 @@ def config_path():
 
 
 def raw_config():
-    return util.load_json(os.path.join(mdir(), "config.json"), {}) or {}
+    return migrate_config(util.load_json(os.path.join(mdir(), "config.json"), {}) or {})
 
 
 def set_config(key, value, interactive=None):
@@ -138,8 +147,15 @@ def save(rec):
     return rec
 
 
+def _canon_rec(rec):
+    if rec and rec.get("provider"):
+        from .providers import canon
+        rec["provider"] = canon(rec["provider"])
+    return rec
+
+
 def load(mid):
-    rec = util.load_json(rec_path(mid))
+    rec = _canon_rec(util.load_json(rec_path(mid)))
     if not rec:
         # allow a unique prefix
         hits = [r for r in all_records() if r["id"].startswith(mid)]
@@ -154,7 +170,7 @@ def all_records():
     d = mdir("m")
     for f in sorted(os.listdir(d)):
         if f.endswith(".json"):
-            r = util.load_json(os.path.join(d, f))
+            r = _canon_rec(util.load_json(os.path.join(d, f)))
             if r:
                 out.append(r)
     return out

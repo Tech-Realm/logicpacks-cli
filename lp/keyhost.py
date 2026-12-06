@@ -1,7 +1,7 @@
 """Key hosts: serve shared keys to guests while the owner's laptop is off.
 
 Three kinds, one protocol (the keyd relay: POST /v1/relay with a registry-signed ticket):
-  own      `lp keys host install user@host`: a VPS, Pi or home server the OWNER controls runs the real keyd relay code
+  own      `lp keys host install user@host`: a cloud server, Pi or home server the OWNER controls runs the real keyd relay code
            under its own LP_HOME (~/.logicpacks-host). LogicPacks servers never see the key.
   managed  `lp keys managed on KEY`: the same keyd code on LogicPacks' managed host, one injector process per owner.
            The key reaches us only as ciphertext sealed on the owner's machine; it is decrypted in memory per call.

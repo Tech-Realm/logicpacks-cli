@@ -42,12 +42,12 @@ def save_registry(reg):
     util.save_json(store.config_path(), c)
 
 
-def add_homelab(name, ssh, remote_ssh=None, storage="local-lvm", bridge="vmbr0", ostemplate=None, gw=None,
-                emulator=False, vps=False):
-    """register a Proxmox node you own (homelab provider: LXC per machine; optionally the Android emulator host /
+def add_proxmox(name, ssh, remote_ssh=None, storage="local-lvm", bridge="vmbr0", ostemplate=None, gw=None,
+                emulator=False, sandbox=False):
+    """register a Proxmox node you own (proxmox provider: LXC per machine; optionally the Android emulator host /
     the sandbox VM host). Stored in your config, never in code."""
-    c = util.load_json(store.config_path()) or {}
-    hl = c.setdefault("homelab", {})
+    c = store.migrate_config(util.load_json(store.config_path()) or {})
+    hl = c.setdefault("proxmox", {})
     nodes = [n for n in hl.get("nodes") or [] if n.get("name") != name]
     n = {"name": name, "ssh": ssh, "storage": storage, "bridge": bridge,
          "ostemplate": ostemplate or "local:vztmpl/debian-12-standard_12.12-1_amd64.tar.zst"}
@@ -59,27 +59,27 @@ def add_homelab(name, ssh, remote_ssh=None, storage="local-lvm", bridge="vmbr0",
     hl["nodes"] = nodes
     if emulator:
         hl["emulator_node"] = name
-    if vps:
-        c.setdefault("vps", {})["node"] = name
+    if sandbox:
+        c.setdefault("sandbox", {})["node"] = name
     util.save_json(store.config_path(), c)
     return n
 
 
-def remove_homelab(name):
-    c = util.load_json(store.config_path()) or {}
-    hl = c.get("homelab") or {}
+def remove_proxmox(name):
+    c = store.migrate_config(util.load_json(store.config_path()) or {})
+    hl = c.get("proxmox") or {}
     before = len(hl.get("nodes") or [])
     hl["nodes"] = [n for n in hl.get("nodes") or [] if n.get("name") != name]
     if hl.get("emulator_node") == name:
         hl["emulator_node"] = None
-    if (c.get("vps") or {}).get("node") == name:
-        c["vps"]["node"] = None
+    if (c.get("sandbox") or {}).get("node") == name:
+        c["sandbox"]["node"] = None
     util.save_json(store.config_path(), c)
     return len(hl["nodes"]) < before
 
 
 def add(name, ssh, jump=None, key=None, port=None, mode="auto"):
-    if not name or "/" in name or name in ("local", "vast", "homelab", "vps", "android"):
+    if not name or "/" in name or name in ("local", "vast", "proxmox", "sandbox", "android"):
         raise LpError("pick another name than %r" % name)
     user, _, host = ssh.rpartition("@")
     conn = {"own": True, "host": host, "user": user or None, "jump": jump, "key": key, "port": port}

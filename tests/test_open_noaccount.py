@@ -143,7 +143,7 @@ class NoAccount(unittest.TestCase):
     def test_3_open_needs_the_persons_ok(self):
         from lp import consent
         if consent.gui():
-            self.skipTest("a desktop Mac session would show the person's dialog; this runs on Linux/ssh (VPS) only")
+            self.skipTest("a desktop Mac session would show the person's dialog; this runs on Linux/ssh only")
         u = self.user("noconsent")
         p = self.lp(u, "open", "acme/demo-shop", "--keys", "mock", check=False)
         if p.returncode == 0:   # a desktop Mac shows a dialog; this CI-like run must not get past it silently

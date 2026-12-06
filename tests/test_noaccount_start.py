@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def lp(home, *args):
-    env = dict(os.environ, HOME=home, LP_HOME=os.path.join(home, ".logicpacks"), LP_MASTER_BACKEND="file", PYTHONPATH=ROOT)
+    env = dict(os.environ, HOME=home, USERPROFILE=home, LP_HOME=os.path.join(home, ".logicpacks"), LP_MASTER_BACKEND="file", PYTHONPATH=ROOT)
     return subprocess.run([sys.executable, "-m", "lp"] + list(args), env=env, capture_output=True, text=True, timeout=120)
 
 

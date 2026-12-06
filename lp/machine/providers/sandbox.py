@@ -1,7 +1,7 @@
-"""vps: sandbox containers on a dedicated sandbox host VM (lp-sandbox, VMID 7699 by default) on one of your Proxmox nodes.
+"""sandbox: sandbox containers on a dedicated sandbox host VM (lp-sandbox, VMID 7699 by default) on one of your Proxmox nodes.
 
 Never a production server or a client box: a VM made for this. Two isolation layers:
-  1. the VM: its tap gets the same nftables bridge table as homelab CTs (internet only; no LAN, no phone gateway)
+  1. the VM: its tap gets the same nftables bridge table as Proxmox CTs (internet only; no LAN, no phone gateway)
   2. each machine = one docker container: no mounts, no published ports, cap-drop NET_RAW/NET_ADMIN/SYS_ADMIN, no-new-privileges,
      pids/memory/cpu limits, own network with ICC off
 A VM boundary makes this the right home for untrusted code (e.g. verifying third-party MCP servers).
@@ -19,7 +19,7 @@ import time
 from ... import util
 from ...util import LpError
 from .. import images, sshx, store
-from .homelab import HomelabProvider, nft_isolation, REAPER, UNIT, TIMER
+from .proxmox import ProxmoxProvider, nft_isolation, REAPER, UNIT, TIMER
 from . import Provider, q
 
 CLOUD_IMG = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
@@ -27,25 +27,25 @@ DOCKERFILE = """FROM ubuntu:24.04
 COPY lp/ /opt/lp/
 RUN mkdir -p /opt/lp/bin /run/lp && install -m 755 /opt/lp/lp-guard.sh /opt/lp/bin/lp-guard.sh && \\
     apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates procps sudo >/dev/null && \\
-    LP_PROVIDER=vps bash /opt/lp/image/setup.sh && apt-get clean && rm -rf /var/lib/apt/lists/*
+    LP_PROVIDER=sandbox bash /opt/lp/image/setup.sh && apt-get clean && rm -rf /var/lib/apt/lists/*
 CMD ["bash", "-c", "mkdir -p /run/lp; /opt/lp/bin/lp-guard.sh & exec sleep infinity"]
 """
 
 
-class VpsProvider(Provider):
-    name = "vps"
+class SandboxProvider(Provider):
+    name = "sandbox"
     paid = False
 
     def __init__(self):
-        self.cfg = store.config()["vps"]
-        self.hl = HomelabProvider()
+        self.cfg = store.config()["sandbox"]
+        self.hl = ProxmoxProvider()
 
     # ------------------------------------------------------------------ sandbox host
     def host_conn(self):
         ip = self.cfg.get("sandbox_ip")
         if not ip:
-            raise LpError("sandbox host not set up: lp machine vps-host up")
-        node = self.hl.default_node("vps")
+            raise LpError("sandbox host not set up: lp machine sandbox-host up")
+        node = self.hl.default_node("sandbox")
         return {"host": ip, "user": "ubuntu", "jump": node.via}
 
     def lan_prefix(self, node):
@@ -76,7 +76,7 @@ class VpsProvider(Provider):
         return self.create_host()
 
     def create_host(self):
-        node = self.hl.default_node("vps")
+        node = self.hl.default_node("sandbox")
         vid = int(self.cfg["sandbox_vmid"])
         exists = node.sh("qm status %d" % vid, check=False).returncode == 0
         _, pub = sshx.keypair()
@@ -86,7 +86,7 @@ class VpsProvider(Provider):
                     "echo %s > /tmp/lp-sb.pub; "
                     "qm create %d --name lp-sandbox --memory 16384 --cores 8 --cpu host --net0 virtio,bridge=vmbr0 "
                     "--scsihw virtio-scsi-pci --ostype l26 --serial0 socket --vga serial0 --onboot 1 "
-                    "--description 'lp machine sandbox host (vps provider). Internet only, no LAN. Safe to destroy: lp machine vps-host up rebuilds it.'; "
+                    "--description 'lp machine sandbox host (sandbox provider). Internet only, no LAN. Safe to destroy: lp machine sandbox-host up rebuilds it.'; "
                     "qm set %d --scsi0 local-zfs:0,import-from=$f >/dev/null; qm resize %d scsi0 120G; "
                     "qm set %d --ide2 local-zfs:cloudinit --boot order=scsi0 --ipconfig0 ip=dhcp --ciuser ubuntu "
                     "--sshkeys /tmp/lp-sb.pub >/dev/null; rm /tmp/lp-sb.pub" % (CLOUD_IMG, q(pub), vid, vid, vid, vid), timeout=1800)
@@ -103,7 +103,7 @@ class VpsProvider(Provider):
             time.sleep(5)
         if not ip:
             raise LpError("sandbox VM got no IP (mac %s)" % mac)
-        store.set_config("vps.sandbox_ip", ip, interactive=True)
+        store.set_config("sandbox.sandbox_ip", ip, interactive=True)
         self.cfg["sandbox_ip"] = ip
         c = self.host_conn()
         for _ in range(60):
@@ -168,7 +168,7 @@ class VpsProvider(Provider):
         self.hsh("docker run -d --name %s --hostname %s --label lp.machine=%s --label lp.deadline=%d --network lp-sb "
                  "--cpus %d --memory %dm --pids-limit 4096 --cap-drop NET_RAW --cap-drop NET_ADMIN --cap-drop SYS_ADMIN "
                  "--security-opt no-new-privileges --shm-size 1g "
-                 "-e LP_PROVIDER=vps -e LP_IDLE_SEC=%d -e LP_DEADLINE=%d %s >/dev/null"
+                 "-e LP_PROVIDER=sandbox -e LP_IDLE_SEC=%d -e LP_DEADLINE=%d %s >/dev/null"
                  % (self.ctr(rec), self.ctr(rec)[:60], rec["id"], rec["deadline"], max(1, int(ct.get("cores") or 2)),
                     int(ct.get("memory_mb") or 4096), idle, rec["deadline"], tag))
 
@@ -187,7 +187,7 @@ class VpsProvider(Provider):
         p = subprocess.run(argv, capture_output=True, text=text, input=input, timeout=timeout)
         if check and p.returncode != 0:
             err = p.stderr if text else (p.stderr or b"").decode("utf-8", "replace")
-            raise LpError("vps %s: %s failed: %s" % (rec["id"], cmd[:120], (err or "")[-1000:]))
+            raise LpError("sandbox %s: %s failed: %s" % (rec["id"], cmd[:120], (err or "")[-1000:]))
         return p
 
     def ssh_argv(self, rec):
@@ -263,7 +263,7 @@ class VpsProvider(Provider):
                 self.hsh("docker rm -f %s >/dev/null 2>&1; true" % self.ctr(r), check=False)
                 r.update({"state": "destroyed", "ended": util.now(), "end_reason": r.get("end_reason") or "ended in the sandbox (lp-guard idle/deadline)"})
                 store.save(r)
-                store.log_event({"event": "gone", "id": r["id"], "provider": "vps", "reason": r["end_reason"]})
+                store.log_event({"event": "gone", "id": r["id"], "provider": "sandbox", "reason": r["end_reason"]})
                 acts.append("%s is gone: %s" % (r["id"], r["end_reason"]))
         return acts
 

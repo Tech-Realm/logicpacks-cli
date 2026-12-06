@@ -1,10 +1,10 @@
-"""Homelab machines: Proxmox LXC containers cloned from a per-image template on whichever node is healthy.
+"""Proxmox machines: Proxmox LXC containers cloned from a per-image template on whichever node is healthy.
 
 * template `lp-tpl-<image>` (VMID 7690-7698) = Ubuntu 24.04 CT + the image's setup.sh, built once, rebuilt when
   the image recipe changes (hash in the description)
 * a machine = linked clone (VMID 7600-7689), unprivileged, nesting on, own lp ssh key, lp-guard inside
 * network isolation: an nftables bridge table per CT drops everything to private ranges (the LAN, the phone
-  gateway, other homelab boxes) except DHCP and DNS to the router; internet only
+  gateway, other machines on your network) except DHCP and DNS to the router; internet only
 * reach: ssh through the node (LAN) or through its remote_ssh (e.g. a Cloudflare ssh hostname) when off the LAN
 * the node runs lp-machine-reaper (systemd timer): stopped or past-deadline lp CTs are destroyed
 """
@@ -44,7 +44,7 @@ for id in $(pct list 2>/dev/null | awk 'NR>1{print $1}'); do
     echo "$now $id $why" >> /var/log/lp-machine-reaper.log
   fi
 done
-# vps sandbox containers (when this host is the sandbox host)
+# sandbox containers (when this host is the sandbox host)
 if command -v docker >/dev/null; then
   docker ps -a --filter label=lp.machine --format '{{.Names}} {{.State}} {{.Label "lp.deadline"}}' | while read n s dl; do
     if [ "$s" = exited ] || [ "$s" = dead ] || { [ -n "$dl" ] && [ "$now" -gt $((dl + 120)) ]; }; then
@@ -166,17 +166,17 @@ class Node:
                 "why": "" if ok else "low resources"}
 
 
-class HomelabProvider(Provider):
-    name = "homelab"
+class ProxmoxProvider(Provider):
+    name = "proxmox"
     paid = False
 
     def __init__(self):
-        self.cfg = store.config()["homelab"]
+        self.cfg = store.config()["proxmox"]
         self.nodes = [Node(n) for n in self.cfg["nodes"]]
 
     def available(self):
         if not self.nodes:
-            return False, "no Proxmox nodes configured (lp machine add NAME --homelab root@host)"
+            return False, "no Proxmox nodes configured (lp machine add NAME --proxmox root@host)"
         try:
             self.pick_node()
             return True, ""
@@ -192,7 +192,7 @@ class HomelabProvider(Provider):
             if h["ok"] and (best is None or h["mem_free_gb"] > best[1]["mem_free_gb"]):
                 best = (n, h)
         if not best:
-            raise LpError("no healthy homelab node (%s)" % "; ".join(notes))
+            raise LpError("no healthy Proxmox node (%s)" % "; ".join(notes))
         return best[0]
 
     def node_by_name(self, name):
@@ -202,12 +202,12 @@ class HomelabProvider(Provider):
         raise LpError("unknown node %s" % name)
 
     def default_node(self, key):
-        """the node named by config key (homelab.emulator_node / vps.node), else the first configured node"""
-        name = store.config()["homelab"].get(key) if key == "emulator_node" else store.config()["vps"].get("node")
+        """the node named by config key (proxmox.emulator_node / sandbox.node), else the first configured node"""
+        name = store.config()["proxmox"].get(key) if key == "emulator_node" else store.config()["sandbox"].get("node")
         if name:
             return self.node_by_name(name)
         if not self.nodes:
-            raise LpError("no Proxmox nodes configured (lp machine add NAME --homelab root@host)")
+            raise LpError("no Proxmox nodes configured (lp machine add NAME --proxmox root@host)")
         return self.nodes[0]
 
     # ------------------------------------------------------------------ templates
@@ -287,7 +287,7 @@ class HomelabProvider(Provider):
                   "--description %s" % (node.cfg["ostemplate"], img["name"], max(2, int(ct.get("cores") or 2)),
                                         int(ct.get("memory_mb") or 4096), node.cfg["storage"], disk, node.cfg["bridge"], feats, q(desc)))
         vid = self.create_vmid(node, self.cfg["tpl_vmid_min"], 7698, create)
-        sys_say("building homelab template %d for %s on %s (one time per recipe change)" % (vid, img["name"], node.name))
+        sys_say("building Proxmox template %d for %s on %s (one time per recipe change)" % (vid, img["name"], node.name))
         try:
             node.sh("pct start %d" % vid)
             self._wait_ip(node, vid)
@@ -298,7 +298,7 @@ class HomelabProvider(Provider):
             node.sh("pct exec %d -- bash -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server curl ca-certificates >/dev/null'" % vid,
                     timeout=1200)
             t = time.time()
-            p = node.sh("pct exec %d -- env LP_PROVIDER=homelab bash /opt/lp/image/setup.sh" % vid, check=False, timeout=3600)
+            p = node.sh("pct exec %d -- env LP_PROVIDER=proxmox bash /opt/lp/image/setup.sh" % vid, check=False, timeout=3600)
             if log:
                 sys_say((p.stdout or "")[-1500:])
             if p.returncode != 0:
@@ -350,7 +350,7 @@ class HomelabProvider(Provider):
         node.sh("pct exec %d -- bash -c %s" % (vid, q(
             "ssh-keygen -A >/dev/null 2>&1; systemd-machine-id-setup >/dev/null 2>&1; mkdir -p /root/.ssh /run/lp && chmod 700 /root/.ssh; "
             "echo %s > /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys; "
-            "printf 'LP_PROVIDER=homelab\\nLP_IDLE_SEC=%d\\nLP_DEADLINE=%d\\nLP_MACHINE_ID=%s\\n' > /etc/lp-guard.env; "
+            "printf 'LP_PROVIDER=proxmox\\nLP_IDLE_SEC=%d\\nLP_DEADLINE=%d\\nLP_MACHINE_ID=%s\\n' > /etc/lp-guard.env; "
             "mkdir -p /run/sshd; systemctl reset-failed ssh 2>/dev/null; systemctl restart ssh 2>/dev/null || systemctl restart sshd; systemctl restart lp-guard" % (q(pub), idle, rec["deadline"], rec["id"]))))
         rec["conn"] = {"host": ip, "user": "root", "jump": node.via}
         rec["ip"] = ip
@@ -408,7 +408,7 @@ class HomelabProvider(Provider):
                 if c is None or ("id=%s " % r["id"]) not in c["desc"] + " ":
                     r.update({"state": "destroyed", "ended": util.now(), "end_reason": r.get("end_reason") or "ended on the node (lp-guard idle/deadline + node reaper)"})
                     store.save(r)
-                    store.log_event({"event": "gone", "id": r["id"], "provider": "homelab", "provider_id": r.get("provider_id"),
+                    store.log_event({"event": "gone", "id": r["id"], "provider": "proxmox", "provider_id": r.get("provider_id"),
                                      "reason": r["end_reason"]})
                     acts.append("%s (CT %s) is gone: %s" % (r["id"], r.get("provider_id"), r["end_reason"]))
                 elif util.now() > (r.get("deadline") or 1e18) + 120 or c["status"] == "stopped":

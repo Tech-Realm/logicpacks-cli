@@ -2,7 +2,7 @@
 
 An image is a recipe, not a disk blob: setup.sh installs everything on a stock Ubuntu (Vast base image,
 Proxmox CT, sandbox container) and health.sh is the image's outcome (prints `HEALTH OK ...`, exit 0).
-Providers cache the result where they can (homelab: a Proxmox CT template per image; vps: a docker image
+Providers cache the result where they can (proxmox: a Proxmox CT template per image; sandbox: a docker image
 on the sandbox host). No image carries keys, profiles or customer data.
 """
 import os
@@ -79,7 +79,7 @@ def get(name):
     m["dir"] = d
     g = m.get("gpu", "no")
     m["gpu"] = {False: "no", True: "required", None: "no"}.get(g, g) if isinstance(g, (bool, type(None))) else str(g)
-    m.setdefault("providers", ["homelab"])
+    m.setdefault("providers", ["proxmox"])
     m.setdefault("ct", {})
     m.setdefault("ports", [])
     m.setdefault("persist", [])

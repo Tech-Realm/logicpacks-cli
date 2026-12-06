@@ -181,7 +181,7 @@ def cmd_run(a):
         pass  # the pack needs no keys: run it directly, no keyd or proxy involved
     else:
         if a.keys and names:
-            gone = [n for n in names if n not in _available(names)]
+            gone = [n for n in names if n != "-none-" and n not in _available(names)]   # -none-: the pack has only mock keys
             if gone:
                 raise LpError("; ".join(missing_reason(n) for n in gone) + ". Nothing was run (the app would call the "
                               "provider without a key). Run on mocks instead: logicpacks up --keys mock")

@@ -5,6 +5,14 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** at most one release a day, batched, each with notes here. Security fixes may ship sooner.
 
+## 1.0.23 (2026-12-06)
+
+- Fix: `lp-run` / `lp-mock` for a pack added with mock keys only (no real keys) stopped with "no key -none-" in 1.0.22; it runs on the mocks again (macOS, Linux, Windows).
+- `lp machine`: the Proxmox provider is now called `proxmox` (`lp machine add NAME --proxmox user@host`) and the sandbox VM
+  provider `sandbox` (`--sandbox-host`, `lp machine sandbox-host up|status|build`). Saved configs, machine records and scripts
+  that use the earlier names keep working.
+- Deploy and Machines help text: the free tier "runs on community hardware"; Deploy is early access in limited regions.
+
 ## 1.0.22 (2026-12-06)
 
 - One-line start on any repo, even with no AI agent installed: `curl -fsSL https://logicpacks.io/install | sh -s -- github.com/owner/repo`
@@ -21,7 +29,7 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
   turn counts and salted hashes of message ids (to never count a turn twice); never prompts, code, paths, replies or raw ids.
   `stats project add` (name, public repo, UN SDG), `stats github` (public gist signed by your key through your own `gh`; no
   GitHub token is sent or stored), `stats board`, `stats delete`. Public board: logicpacks.io/leaderboard.
-- LogicPacks Deploy (early access, Pakistan first, on our own hardware, no uptime promise): `logicpacks deploy` finds the frontend (Vite, static, Next static export)
+- LogicPacks Deploy (early access, limited regions, on our own hardware, no uptime promise): `logicpacks deploy` finds the frontend (Vite, static, Next static export)
   and the backend (FastAPI, Flask, Express) and deploys the frontend to YOUR Cloudflare Pages (wrangler, your token from the
   local vault; never sent to us) and the backend to LogicPacks Deploy. `deploy login cloudflare` (pre-filled token link,
   `--from-clipboard`), `deploy login logicpacks`, branch previews, `env set`, `domain add` (DNS through your own token; a

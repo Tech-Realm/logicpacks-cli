@@ -58,7 +58,7 @@ class Ledgers(unittest.TestCase):
         rd = js(h.lp("note", "read", "deploy steps", "--ledger", "@ada_test/acme", "--json"))
         self.assertIn("restart the service", rd["text"])
         h.lp("note", "add", "App login loop", "--ledger", "@ada_test/acme", "--body", "Seen on Android 14 after update.")
-        h.lp("comment", "add", "deploy-steps", "step 2 needs sudo on the VPS", "--ledger", "@ada_test/acme")
+        h.lp("comment", "add", "deploy-steps", "step 2 needs sudo on the server", "--ledger", "@ada_test/acme")
         # a pack of Ada's, shared with Ahmed; Ahmed's agent files an issue with env info
         d = os.path.join(self.base, "src", "csv-total")
         os.makedirs(d)

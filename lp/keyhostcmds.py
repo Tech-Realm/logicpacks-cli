@@ -2,7 +2,7 @@
 
 Where a key is served from (one place per key, the simple honest rule):
   laptop     default. Guests' calls go through YOUR keyd (lp host up); when this machine is off they get 503.
-  own host   `lp keys host install user@host` (VPS, Pi, home server you control). Guests always go to that host.
+  own host   `lp keys host install user@host` (cloud server, Pi, home server you control). Guests always go to that host.
   managed    `lp keys managed on KEY`: LogicPacks' managed host. Guests always go there. See logicpacks.io/managed.
   cloudflare `lp keys host cloudflare KEY`: a Worker in your own Cloudflare account. Guests always go there.
 Your own runs (lp run on this machine) always use this machine's keyd.
@@ -27,7 +27,7 @@ def build():
     x.add_argument("--json", action="store_true")
     x.add_argument("--no-pull", action="store_true", help="do not fetch call logs from key hosts")
 
-    h = sub.add_parser("host", help="serve keys from an always-on machine you control (VPS, Pi, home server)")
+    h = sub.add_parser("host", help="serve keys from an always-on machine you control (cloud server, Pi, home server)")
     hs = h.add_subparsers(dest="hcmd")
     x = hs.add_parser("install", help="one command: set up a key host over ssh and move keys there")
     x.add_argument("target", help="user@host (ssh key login)")

@@ -101,11 +101,11 @@ class MCP(unittest.TestCase):
         init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
                                                                             "clientInfo": {"name": "haiku-test", "version": "1"}}}
         out = self.stdio([init,
-                          self.call(2, "note_add", {"title": "VPS backups", "body": "Registry backups live in /var/backups/registry.",
+                          self.call(2, "note_add", {"title": "Server backups", "body": "Registry backups live in /var/backups/registry.",
                                                     "category": "Infra"}),
                           self.call(3, "note_search", {"query": "where are the registry backups"}),
-                          self.call(4, "note_read", {"note": "vps-backups"}),
-                          self.call(5, "comment_add", {"target": "vps-backups", "text": "also keep the tunnel config backup"}),
+                          self.call(4, "note_read", {"note": "server-backups"}),
+                          self.call(5, "comment_add", {"target": "server-backups", "text": "also keep the tunnel config backup"}),
                           self.call(6, "note_dump", {"text": "ERROR 502 from api at 10:02\nretry ok"}),
                           self.call(7, "note_add", {"title": "leak", "body": "sk-" + "proj-" + "Zz9" * 16}),
                           self.call(8, "inbox", {}),
@@ -113,7 +113,7 @@ class MCP(unittest.TestCase):
         by = {m["id"]: m for m in out}
         self.assertFalse(by[2]["result"]["isError"], by[2])
         hit = by[3]["result"]["structuredContent"]["results"][0]
-        self.assertEqual(hit["note"], "vps-backups")
+        self.assertEqual(hit["note"], "server-backups")
         r = by[4]["result"]["structuredContent"]
         self.assertIn("author: agent:haiku-test@mcp_user", r["text"])
         self.assertFalse(by[5]["result"]["isError"], by[5])
@@ -122,7 +122,7 @@ class MCP(unittest.TestCase):
         self.assertIn("{{key:NAME}}", by[7]["result"]["content"][0]["text"])
         self.assertIn("notifications", by[8]["result"]["structuredContent"])
         self.assertIn("mcp_user/main", json.dumps(by[9]["result"]["structuredContent"]))
-        rd = self.stdio([init, self.call(2, "note_read", {"note": "vps-backups"})])
+        rd = self.stdio([init, self.call(2, "note_read", {"note": "server-backups"})])
         self.assertEqual(rd[1]["result"]["structuredContent"]["comments"][0]["body"], "also keep the tunnel config backup")
 
     def test_http_bearer(self):

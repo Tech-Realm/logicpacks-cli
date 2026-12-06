@@ -1,7 +1,7 @@
 name: chrome
 summary: Google Chrome (Chromium on arm64) headless with CDP on 127.0.0.1:9222; Playwright for python3 and node (import playwright / require('playwright') work in lp machine exec), persistent profile per space
 gpu: no
-providers: [local, ssh, homelab, vps, vast]
+providers: [local, ssh, proxmox, sandbox, vast]
 vast_image: nvidia/cuda:12.4.1-base-ubuntu22.04
 ct: {cores: 2, memory_mb: 4096, disk_gb: 12}
 ports: [9222]

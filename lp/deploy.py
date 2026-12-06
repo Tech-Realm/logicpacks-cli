@@ -1,4 +1,4 @@
-"""logicpacks deploy: frontends to YOUR Cloudflare Pages, backends to LogicPacks Deploy (early access, Pakistan first).
+"""logicpacks deploy: frontends to YOUR Cloudflare Pages, backends to LogicPacks Deploy (early access, limited regions).
 
 Your Cloudflare token stays on this machine (local vault, OS keychain) and is used here only, by wrangler and the
 Cloudflare API. LogicPacks Deploy never receives it. A custom domain on a backend creates a tunnel in YOUR account
@@ -52,7 +52,7 @@ SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "env", "__pycache__", ".py
              ".logicpacks", ".wrangler", ".idea", ".vscode", ".DS_Store"}
 OUT = {"json": False}
 STATUS_URL = "https://status.logicpacks.io/api.json"
-NOTICE = ("Free tier runs on community hardware in Pakistan. Free compute comes with free risks: expect outages. Your data "
+NOTICE = ("Free tier runs on community hardware. Free compute comes with free risks: expect outages. Your data "
           "is snapshotted; apps fall back to a cached copy when we're down. Status: https://status.logicpacks.io")
 PAID_NOTE = "Paid tier on global servers with priority and higher uptime: join the waitlist with `logicpacks deploy waitlist --paid --email you@x.com`."
 
@@ -997,7 +997,7 @@ def run(a):
 
 def add_parsers(sub):
     x = sub.add_parser("deploy", help="deploy this repo: frontend to YOUR Cloudflare Pages, backend to LogicPacks Deploy "
-                                      "(Pakistan first, early access); previews per branch, env, domains, logs, rollback, CI",
+                                      "(early access, limited regions); previews per branch, env, domains, logs, rollback, CI",
                        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--app", help="app name (default: folder name, then .logicpacks/deploy.json)")
@@ -1053,7 +1053,7 @@ def add_parsers(sub):
     y.add_argument("--repo", help="owner/name for gh secret set (default: this checkout)")
     y.add_argument("--set-secrets", action="store_true", help="run the gh secret set commands now (your gh login)")
     y.add_argument("--pip", help=argparse.SUPPRESS)
-    y = s.add_parser("waitlist", parents=[common], help="outside Pakistan: join the waitlist; --paid: the paid-tier waitlist (email stored only)")
+    y = s.add_parser("waitlist", parents=[common], help="not open in your region yet: join the waitlist; --paid: the paid-tier waitlist (email stored only)")
     y.add_argument("--email", required=True)
     y.add_argument("--paid", action="store_true", help="paid tier on global servers (priority, higher uptime): waitlist only, no payment")
     y = s.add_parser("plan", parents=[common], help="ask for student credits (confirmed by hand; no payment here)")
@@ -1091,7 +1091,7 @@ _ACT = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True}
 MCP_TOOLS = [
     {"name": "deploy", "annotations": dict(_ACT, title="Deploy"),
      "description": "Deploy the repo at `path`: frontend (Vite/static/Next static export) to the USER'S OWN Cloudflare Pages, backend "
-                    "(FastAPI/Flask/Express) to LogicPacks Deploy (early access, Pakistan first). main/master = production, other "
+                    "(FastAPI/Flask/Express) to LogicPacks Deploy (early access, limited regions). main/master = production, other "
                     "branches = preview URLs. Needs deploy_login_link first (Cloudflare token stays on this machine) and, for "
                     "backends, a LogicPacks Deploy account (deploy_signup). Returns the URLs.",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S, "frontend_only": _B, "backend_only": _B,
@@ -1104,7 +1104,7 @@ MCP_TOOLS = [
                     "never printed or sent to LogicPacks.",
      "inputSchema": {"type": "object", "properties": {"from_clipboard": _B}}},
     {"name": "deploy_signup", "annotations": dict(_ACT, title="LogicPacks Deploy account"),
-     "description": "Create/sign in a LogicPacks Deploy account for backends (Pakistan first; elsewhere use waitlist=true). "
+     "description": "Create/sign in a LogicPacks Deploy account for backends (limited regions; elsewhere use waitlist=true). "
                     "Ask the user for their email and that they accept https://logicpacks.io/deploy/terms first.",
      "inputSchema": {"type": "object", "required": ["email"], "properties": {"email": _S, "handle": _S, "accept_terms": _B, "waitlist": _B}}},
     {"name": "deploy_status", "annotations": dict(_ACT, readOnlyHint=True, title="Deploy status"),

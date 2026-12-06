@@ -1,4 +1,5 @@
 """`lp machine ...` commands. Registered from lp/cli.py with one line: machine_cli.add_parser(sub)."""
+import argparse
 import json
 import os
 import socket
@@ -66,11 +67,11 @@ def cmd_setup(a):
 
 def cmd_add(a):
     from . import hosts
-    if a.homelab:
-        n = hosts.add_homelab(a.name, a.homelab, remote_ssh=a.remote_ssh, storage=a.storage, bridge=a.bridge,
-                              ostemplate=a.ostemplate, gw=a.gw, emulator=a.emulator, vps=a.vps_host)
+    if a.proxmox:
+        n = hosts.add_proxmox(a.name, a.proxmox, remote_ssh=a.remote_ssh, storage=a.storage, bridge=a.bridge,
+                              ostemplate=a.ostemplate, gw=a.gw, emulator=a.emulator, sandbox=a.sandbox_host)
         print("added Proxmox node %s (%s)%s%s" % (a.name, n["ssh"], ", Android emulator host" if a.emulator else "",
-                                                  ", sandbox VM host" if a.vps_host else ""))
+                                                  ", sandbox VM host" if a.sandbox_host else ""))
         return 0
     if a.ssh:
         hosts.add(a.name, a.ssh, jump=a.jump, key=a.key, port=a.port, mode=a.mode)
@@ -86,7 +87,7 @@ def cmd_rm(a):
     from . import hosts
     if hosts.remove(a.name):
         print("forgot own machine %s" % a.name)
-    if hosts.remove_homelab(a.name):
+    if hosts.remove_proxmox(a.name):
         print("forgot Proxmox node %s" % a.name)
     return _route_names(a)
 
@@ -230,7 +231,7 @@ def cmd_tunnel(a):
     local = a.local or _free_port(port)
     print("forwarding 127.0.0.1:%d -> %s:%d (Ctrl-C to stop)" % (local, rec["id"], port))
     sys.stdout.flush()
-    if rec["provider"] in ("vps", "local", "ssh"):
+    if rec["provider"] in ("sandbox", "local", "ssh"):
         return prov.forward(rec, port, local)
     return subprocess.call(prov.tunnel_argv(rec, port, local))
 
@@ -393,8 +394,8 @@ def cmd_reaper(a):
 
 def cmd_template(a):
     from . import images
-    from .providers.homelab import HomelabProvider
-    hp = HomelabProvider()
+    from .providers.proxmox import ProxmoxProvider
+    hp = ProxmoxProvider()
     node = hp.node_by_name(a.node) if a.node else hp.pick_node()
     hp.ensure_node_setup(node)
     vid = hp.template(node, images.get(a.image), rebuild=a.rebuild)
@@ -402,9 +403,9 @@ def cmd_template(a):
     return 0
 
 
-def cmd_vps_host(a):
-    from .providers.vps import VpsProvider
-    return VpsProvider().host_cmd(a)
+def cmd_sandbox_host(a):
+    from .providers.sandbox import SandboxProvider
+    return SandboxProvider().host_cmd(a)
 
 
 def cmd_desktop(a):
@@ -412,9 +413,17 @@ def cmd_desktop(a):
     return desktop.cmd(a)
 
 
+LEGACY_SUBCOMMAND = "vps-host"   # deny-ok: old subcommand name, hidden
+
+
+def _provider_name(v):
+    from .providers import canon
+    return canon(v)
+
+
 def add_parser(sub):
-    m = sub.add_parser("machine", help="machines for agents: GPU (Vast), homelab, sandbox, Android; pre-set images, spend-capped")
-    ms = m.add_subparsers(dest="mcmd")
+    m = sub.add_parser("machine", help="machines for agents: GPU (Vast), Proxmox, sandbox, Android; pre-set images, spend-capped")
+    ms = m.add_subparsers(dest="mcmd", metavar="COMMAND")
 
     x = ms.add_parser("up", help="a machine: no image = your LogicPacks machine (ssh, snapshots; uvx logicpacks@latest machine up); "
                                   "or an image on your own/rented compute")
@@ -422,7 +431,8 @@ def add_parser(sub):
     x.add_argument("--gpu", help="4090 | 3090 | a6000 | h100 | any (forces a GPU provider)")
     x.add_argument("--max-price", type=float, help="$/h ceiling for this machine (default from config)")
     x.add_argument("--max-hours", type=float, help="lifetime; the machine destroys itself at this deadline")
-    x.add_argument("--provider", default="auto", choices=["auto", "logicpacks", "local", "ssh", "homelab", "vps", "vast", "android"])
+    x.add_argument("--provider", default="auto", type=_provider_name,
+                   choices=["auto", "logicpacks", "local", "ssh", "proxmox", "sandbox", "vast", "android"])
     x.add_argument("--space", help="space whose persistent profile (e.g. Chrome) this machine uses")
     x.add_argument("--label")
     x.add_argument("--disk", type=int, help="disk GB (Vast)")
@@ -446,7 +456,8 @@ def add_parser(sub):
     x.add_argument("--gpu")
     x.add_argument("--max-price", type=float)
     x.add_argument("--max-hours", type=float)
-    x.add_argument("--provider", default="auto", choices=["auto", "local", "ssh", "homelab", "vps", "vast", "android"])
+    x.add_argument("--provider", default="auto", type=_provider_name,
+                   choices=["auto", "local", "ssh", "proxmox", "sandbox", "vast", "android"])
     x.add_argument("--disk", type=int)
     x.add_argument("--spot", action="store_true")
     x.add_argument("--keep-on-fail", action="store_true")
@@ -462,14 +473,16 @@ def add_parser(sub):
     x.add_argument("--port", type=int)
     x.add_argument("--mode", default="auto", choices=["auto", "container", "bare"],
                    help="auto: containers when docker/podman is there; bare installs on the host (Linux, root/sudo)")
-    x.add_argument("--homelab", metavar="USER@HOST", help="a Proxmox node you own (homelab provider: one LXC per machine)")
-    x.add_argument("--remote-ssh", help="--homelab: ssh target to use off the LAN (e.g. a Cloudflare ssh hostname)")
-    x.add_argument("--storage", default="local-lvm", help="--homelab: Proxmox storage for containers")
-    x.add_argument("--bridge", default="vmbr0", help="--homelab: network bridge")
-    x.add_argument("--ostemplate", help="--homelab: LXC OS template (default debian-12-standard)")
-    x.add_argument("--gw", help="--homelab: LAN gateway (default: the node's x.y.z.1)")
-    x.add_argument("--emulator", action="store_true", help="--homelab: this node runs Android emulators (needs KVM)")
-    x.add_argument("--vps-host", action="store_true", help="--homelab: this node hosts the sandbox VM (vps provider)")
+    x.add_argument("--proxmox", metavar="USER@HOST", help="a Proxmox node you own (proxmox provider: one LXC per machine)")
+    x.add_argument("--homelab", dest="proxmox", help=argparse.SUPPRESS)   # deny-ok: old flag name, hidden
+    x.add_argument("--remote-ssh", help="--proxmox: ssh target to use off the LAN (e.g. a Cloudflare ssh hostname)")
+    x.add_argument("--storage", default="local-lvm", help="--proxmox: Proxmox storage for containers")
+    x.add_argument("--bridge", default="vmbr0", help="--proxmox: network bridge")
+    x.add_argument("--ostemplate", help="--proxmox: LXC OS template (default debian-12-standard)")
+    x.add_argument("--gw", help="--proxmox: LAN gateway (default: the node's x.y.z.1)")
+    x.add_argument("--emulator", action="store_true", help="--proxmox: this node runs Android emulators (needs KVM)")
+    x.add_argument("--sandbox-host", action="store_true", help="--proxmox: this node hosts the sandbox VM (sandbox provider)")
+    x.add_argument("--vps-host", dest="sandbox_host", action="store_true", help=argparse.SUPPRESS)   # deny-ok: old flag name, hidden
     x.set_defaults(fn=cmd_add, action="add")
     x = ms.add_parser("rm", help="forget an own machine / route machine name")
     x.add_argument("name")
@@ -578,16 +591,17 @@ def add_parser(sub):
     x.add_argument("action", choices=["install", "uninstall", "run"])
     x.set_defaults(fn=cmd_reaper)
 
-    x = ms.add_parser("template", help="(homelab) build or rebuild an image's Proxmox CT template")
+    x = ms.add_parser("template", help="(proxmox) build or rebuild an image's Proxmox CT template")
     x.add_argument("image")
     x.add_argument("--node")
     x.add_argument("--rebuild", action="store_true")
     x.set_defaults(fn=cmd_template)
 
-    x = ms.add_parser("vps-host", help="(vps) sandbox host VM: up | status | images")
+    x = ms.add_parser("sandbox-host", help="(sandbox) host VM: up | status | images")
+    ms._name_parser_map[LEGACY_SUBCOMMAND] = x   # old name keeps working, not listed (metavar below)
     x.add_argument("action", choices=["up", "status", "build"])
     x.add_argument("image", nargs="?")
-    x.set_defaults(fn=cmd_vps_host)
+    x.set_defaults(fn=cmd_sandbox_host)
 
     hosted.add_parsers(ms)   # snapshot, snapshots, restore, archive, stop, start, destroy, info, hosted, credits, keys, ports, catalog
 

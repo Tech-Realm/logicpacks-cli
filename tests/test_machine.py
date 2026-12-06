@@ -182,6 +182,36 @@ class TestConfig(Base):
             os.environ.pop("LP_AGENT")
 
 
+    def test_old_provider_names_still_work(self):
+        """configs, machine records and --provider values written with the earlier provider names keep working"""
+        from lp.machine import store, providers, cli
+        import argparse
+        (old_p, new_p), (old_s, new_s) = sorted(providers.LEGACY.items())
+        self.assertEqual((new_p, new_s), ("proxmox", "sandbox"))
+        lp_util = __import__("lp.util", fromlist=["save_json"])
+        lp_util.save_json(store.config_path(), {old_p: {"nodes": [{"name": "pve1", "ssh": "root@pve1"}]},
+                                                old_s: {"node": "pve1"}})
+        cfg = store.config()
+        self.assertEqual(cfg["proxmox"]["nodes"][0]["name"], "pve1")
+        self.assertEqual(cfg["sandbox"]["node"], "pve1")
+        self.assertNotIn(old_p, cfg)
+        store.save({"id": "dev-abc123", "provider": old_s, "state": "running"})
+        self.assertEqual(store.load("dev-abc123")["provider"], "sandbox")
+        self.assertEqual(providers.canon(old_p), "proxmox")
+        ap = argparse.ArgumentParser()
+        sub = ap.add_subparsers(dest="cmd")
+        cli.add_parser(sub)
+        a = ap.parse_args(["machine", "up", "dev", "--provider", old_p])
+        self.assertEqual(a.provider, "proxmox")
+        a = ap.parse_args(["machine", "add", "pve2", "--" + old_p, "root@pve2", "--%s-host" % old_s])
+        self.assertEqual((a.proxmox, a.sandbox_host), ("root@pve2", True))
+        a = ap.parse_args(["machine", "%s-host" % old_s, "status"])
+        self.assertEqual(a.fn, cli.cmd_sandbox_host)
+        help_text = ap._subparsers._group_actions[0].choices["machine"].format_help()
+        self.assertNotIn(old_p, help_text.lower())
+        self.assertNotIn(old_s, help_text.lower())
+
+
 class TestVast(Base):
     def setUp(self):
         super().setUp()
@@ -371,7 +401,7 @@ class TestImages(unittest.TestCase):
                 self.assertEqual(core.choose_provider(images.get("comfyui"), allow_rent=True), ("vast", None))
                 self.assertEqual(core.choose_provider(images.get("android")), ("android", None))
                 with self.assertRaises(LpError):
-                    core.choose_provider(images.get("comfyui"), requested="homelab")
+                    core.choose_provider(images.get("comfyui"), requested="proxmox")
             with mock.patch.object(hosts, "fits", yes_local), mock.patch.object(hosts, "registry", lambda: {"box": {}}):
                 self.assertEqual(core.choose_provider(images.get("dev"), allow_rent=True), ("local", "local"))
             with mock.patch.object(hosts, "fits", lambda n, i, g=None: (n == "box", "x")), \
@@ -420,7 +450,7 @@ class TestGuardScript(unittest.TestCase):
         from lp.machine import images
         d = tempfile.mkdtemp()
         conf = os.path.join(d, "g.env")
-        open(conf, "w").write("LP_PROVIDER=vps\nLP_IDLE_SEC=2\nLP_INTERVAL=1\nLP_DRY_RUN=1\nLP_NET_BYTES=999999999999\nLP_CPU_CORES=50\n")
+        open(conf, "w").write("LP_PROVIDER=sandbox\nLP_IDLE_SEC=2\nLP_INTERVAL=1\nLP_DRY_RUN=1\nLP_NET_BYTES=999999999999\nLP_CPU_CORES=50\n")
         r = subprocess.run(["bash", images.GUARD], env=dict(os.environ, LP_GUARD_CONF=conf), timeout=30)
         self.assertEqual(r.returncode, 0)
         self.assertIn("idle", open("/run/lp/END").read())
@@ -438,7 +468,7 @@ class TestGuardScript(unittest.TestCase):
                 os.remove(f)
         conf = os.path.join(d, "g.env")
         dl = int(time.time()) + 6
-        open(conf, "w").write("LP_PROVIDER=vps\nLP_IDLE_SEC=2\nLP_INTERVAL=1\nLP_DRY_RUN=1\nLP_NET_BYTES=999999999999\n"
+        open(conf, "w").write("LP_PROVIDER=sandbox\nLP_IDLE_SEC=2\nLP_INTERVAL=1\nLP_DRY_RUN=1\nLP_NET_BYTES=999999999999\n"
                               "LP_CPU_CORES=50\nLP_DEADLINE=%d\n" % dl)
         env = dict(os.environ, LP_GUARD_CONF=conf, PATH=d + ":" + os.environ["PATH"])
         r = subprocess.run(["bash", images.GUARD], env=env, timeout=40)

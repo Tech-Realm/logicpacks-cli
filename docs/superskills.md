@@ -86,5 +86,5 @@ Over MCP, `share_my_repo` first returns `needs_approval` with what it will do; t
 ## Tests
 
 `python3 -m unittest tests.test_superskills tests.test_mock_stripe_state tests.test_open_noaccount`, and the acceptance
-script `python3 tests/acceptance/skills.py` (`--browser` on the VPS via `sh tests/acceptance/skills_vps.sh`, `--agents` for
+script `python3 tests/acceptance/skills.py` (`--browser` runs headless Chromium on a Linux server, `--agents` for
 the Claude Code / Codex check, `--landing` for the site).

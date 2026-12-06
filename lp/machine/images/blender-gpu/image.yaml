@@ -1,8 +1,8 @@
 name: blender-gpu
 summary: Blender 4.5 LTS headless, Cycles on the GPU (OptiX, else CUDA), logicpacks_bridge add-on when present
 gpu: required
-gpu_fallback_cpu: true      # on homelab (no GPU) it renders on CPU; the check reports the device
-providers: [local, ssh, vast, homelab]
+gpu_fallback_cpu: true      # on proxmox (no GPU) it renders on CPU; the check reports the device
+providers: [local, ssh, vast, proxmox]
 platforms: [linux-amd64]
 vast_image: nvidia/cuda:12.4.1-base-ubuntu22.04
 vast_min_cuda: 12.0

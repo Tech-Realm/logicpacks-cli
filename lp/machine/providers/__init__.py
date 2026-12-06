@@ -4,10 +4,17 @@ import shlex
 
 from ...util import LpError
 
-NAMES = ("local", "ssh", "homelab", "vps", "vast", "android")
+NAMES = ("local", "ssh", "proxmox", "sandbox", "vast", "android")
+LEGACY = {"homelab": "proxmox", "vps": "sandbox"}   # deny-ok: old provider/config names, still read, never shown
+
+
+def canon(name):
+    """a provider name in its current spelling (old saved records, configs and scripts use the old names)"""
+    return LEGACY.get(name, name)
 
 
 def get(name):
+    name = canon(name)
     if name == "local":
         from .own import LocalProvider
         return LocalProvider()
@@ -17,12 +24,12 @@ def get(name):
     if name == "vast":
         from .vast import VastProvider
         return VastProvider()
-    if name == "homelab":
-        from .homelab import HomelabProvider
-        return HomelabProvider()
-    if name == "vps":
-        from .vps import VpsProvider
-        return VpsProvider()
+    if name == "proxmox":
+        from .proxmox import ProxmoxProvider
+        return ProxmoxProvider()
+    if name == "sandbox":
+        from .sandbox import SandboxProvider
+        return SandboxProvider()
     if name == "android":
         from .android import AndroidProvider
         return AndroidProvider()
@@ -69,7 +76,7 @@ class Provider:
         return "health.sh"
 
     def bootstrap_image(self, rec, img, log):
-        """Default: push lib + image dir + run setup.sh on the machine (used by vast; homelab/vps bake templates)."""
+        """Default: push lib + image dir + run setup.sh on the machine (used by vast; proxmox/sandbox bake templates)."""
         from .. import core
         core.push_image(self, rec, img)
         core.run_setup(self, rec, img, log)

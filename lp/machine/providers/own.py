@@ -8,7 +8,7 @@ ssh    a registered own machine (lp machine add NAME --ssh user@host): a contain
 Containers: built from the same image recipes (one docker build per recipe hash, cached on that host), run with
 caps dropped, no-new-privileges, no host mounts, cpu/memory/pids limits and the on-box lp-guard (idle/deadline ->
 the container stops itself). NVIDIA GPUs are passed in when the host has the NVIDIA container runtime.
-Own-machine containers share the host's network like any program the user runs; untrusted code belongs on `vps`.
+Own-machine containers share the host's network like any program the user runs; untrusted code belongs on `sandbox`.
 """
 import io
 import os
@@ -335,8 +335,8 @@ class OwnProvider(Provider):
 
 
 def _hash(img):
-    from .homelab import HomelabProvider
-    return HomelabProvider.image_hash(None, img)
+    from .proxmox import ProxmoxProvider
+    return ProxmoxProvider.image_hash(None, img)
 
 
 class LocalProvider(OwnProvider):

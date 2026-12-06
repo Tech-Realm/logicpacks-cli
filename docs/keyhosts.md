@@ -7,7 +7,7 @@ stays on. Each key is served from exactly one place, and guests always go there:
 | Where | Command | Who can see the key | Cost |
 |---|---|---|---|
 | This machine (default) | `lp host up` | only you | free |
-| A machine you control (VPS, Pi, home server) | `lp keys host install user@host` | only you | free |
+| A machine you control (cloud server, Pi, home server) | `lp keys host install user@host` | only you | free |
 | Your own Cloudflare account (a Worker) | `lp keys host cloudflare KEY` | you and Cloudflare (your account) | free tier |
 | LogicPacks managed host | `lp keys managed on KEY` | see [logicpacks.io/managed](https://logicpacks.io/managed) | $2/month per owner |
 
@@ -20,7 +20,7 @@ lp keys status                         # every key: where it is served from, onl
 ## Your own always-on machine
 
 ```sh
-lp keys host install me@my-vps --keys OPENAI_API_KEY,STRIPE_KEY
+lp keys host install me@my-server --keys OPENAI_API_KEY,STRIPE_KEY
 ```
 
 One command, over ssh (key login): it copies this lp (same version), makes the machine a key host for you (its own

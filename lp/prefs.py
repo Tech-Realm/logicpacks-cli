@@ -246,7 +246,7 @@ GUESS = [("approvals", r"\b(approv|ask (me )?(first|before)|permission|confirm w
          ("budget", r"\b(free|paid|budget|cost|\$|spend|subscription|cheap)"),
          ("style", r"\b(write|writing|tone|message|reply|replies|em-?dash|punctuation|emoji|english|urdu|words|short)"),
          ("level", r"\b(technical|explain|jargon|beginner|expert|level)"),
-         ("tools", r"\b(use[sd]? (vs ?code|cursor|claude|codex|git|docker)|stack|mac|vps|server|python|node|tool)")]
+         ("tools", r"\b(use[sd]? (vs ?code|cursor|claude|codex|git|docker)|stack|mac|vps|server|python|node|tool)")]   # deny-ok: matches what a user types
 
 
 def guess_section(text):

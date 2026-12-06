@@ -1,4 +1,4 @@
-"""Android machines: a fresh Android 11 emulator per task on a homelab node with KVM (homelab.emulator_node).
+"""Android machines: a fresh Android 11 emulator per task on a Proxmox node with KVM (proxmox.emulator_node).
 
 * image `lp-android/emu:1` = your emulator runtime image (config android.base_image) + socat; the SDK (config
   android.sdk_src, a path on the node) is copied once to /srv/lp-machine/android/sdk (read-only mount), so lp never
@@ -18,7 +18,7 @@ import time
 from ... import util
 from ...util import LpError
 from .. import images, store
-from .homelab import HomelabProvider, PRIVATE_V4
+from .proxmox import ProxmoxProvider, PRIVATE_V4
 from . import Provider, q
 
 ROOT = "/srv/lp-machine/android"
@@ -77,12 +77,12 @@ class AndroidProvider(Provider):
     paid = False
 
     def __init__(self):
-        self.hl = HomelabProvider()
+        self.hl = ProxmoxProvider()
 
     def node(self, rec=None):
         if rec and rec.get("node"):
             return self.hl.node_by_name(rec["node"])
-        # the emulator host needs KVM + the emulator runtime (homelab.emulator_node, else the first node)
+        # the emulator host needs KVM + the emulator runtime (proxmox.emulator_node, else the first node)
         n = self.hl.default_node("emulator_node")
         if not n.via:
             raise LpError("%s unreachable (android machines run there)" % n.name)

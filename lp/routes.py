@@ -100,7 +100,7 @@ def cmd_machine(a):
         for m in ms:
             print(m)
         if not ms:
-            print("no machines (lp machine add <name>, e.g. vast-comfyui, homelab-box1)")
+            print("no machines (lp machine add <name>, e.g. vast-comfyui, pve-box1)")
         return 0
     c["machines"] = ms
     util.save_config(c)
