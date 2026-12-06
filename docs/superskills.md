@@ -1,7 +1,7 @@
 # Super Skills, opening a repo, and sharing yours
 
-Deterministic sharing for agentic codebases: "works on my machine" becomes "works on theirs". Everything runs on the
-person's own machine. LogicPacks does not host sandboxes, servers or runtimes.
+Skills, tools and compute for AI agents. This doc covers Super Skills, opening a repo, and sharing yours: "works on my
+machine" becomes "works on theirs". Everything here runs on the person's own machine; LogicPacks hosts nothing for it.
 
 ## Open someone's repo (no account)
 
