@@ -311,6 +311,7 @@ def cmd_keyhost(argv):
     p = argparse.ArgumentParser(prog="lp keyhost")
     sub = p.add_subparsers(dest="c")
     x = sub.add_parser("sealer")
+    x.add_argument("--registry-pub", help="the registry's ticket-signing key (b64): data keys only for calls it signed a ticket for")
     x.add_argument("--socket", default="/run/lp-managed/sealer.sock")
     x.add_argument("--unseal-socket", default="/run/lp-managed-unseal/unseal.sock")
     x = sub.add_parser("unseal", help="read the X25519 private key (b64) from stdin and give it to the sealer")
@@ -367,7 +368,9 @@ def cmd_keyhost(argv):
     if a.c == "sealer":
         for s in (a.socket, a.unseal_socket):
             os.makedirs(os.path.dirname(s), exist_ok=True)
-        keyhost.run_sealer(a.socket, a.unseal_socket)
+        if not a.registry_pub:
+            raise LpError("the sealer needs --registry-pub: it unseals only for calls with a registry-signed ticket")
+        keyhost.run_sealer(a.socket, a.unseal_socket, keyhost.b64d(a.registry_pub))
         return 0
     if a.c == "unseal":
         k = sys.stdin.readline().strip()

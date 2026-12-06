@@ -5,22 +5,44 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** at most one release a day, batched, each with notes here. Security fixes may ship sooner.
 
-## Unreleased
+## 1.0.22 (2026-12-06)
 
-Merged on main for the next batched release (registry and remote MCP side already deployed on 2026-12-05):
-
+- One-line start on any repo, even with no AI agent installed: `curl -fsSL https://logicpacks.io/install | sh -s -- github.com/owner/repo`
+  (Windows: `$env:LOGICPACKS_REPO='github.com/owner/repo'; irm https://logicpacks.io/install.ps1 | iex`). install/lp.sh and lp.ps1 now
+  install lp and, with a repo, use the agent you have (Claude Code, Codex, Cursor, OpenCode) or install OpenCode with its free model
+  (no account, no key), run `logicpacks mcp install <agent> --apply` and `logicpacks add <repo> --clone`, then open the agent with a
+  starter prompt. Asks once before installing anything; refuses root/Administrator; `-y`, `--agent`, `--model`, `--run`.
+- No-account use: `logicpacks me` and the MCP `get_preferences` tool answer with empty preferences instead of "sign in first", and
+  `mcp install --apply` writes the built-in logicpacks skill without a handle.
+- Spaces: `share`/`unshare <space-id>` work for a space with no local copy (looked up on the registry).
 - `logicpacks stats` and the `push_stats` MCP tool (branch hand/leaderboard): token totals from LOCAL Claude Code and Codex
   logs (`.jsonl` and `.jsonl.zst`), with cache reads kept separate. `logicpacks stats push` previews exactly what would be sent
   and asks first (agents get the preview and must call again with confirm=true). It sends only per project/day/tool token counts,
   turn counts and salted hashes of message ids (to never count a turn twice); never prompts, code, paths, replies or raw ids.
   `stats project add` (name, public repo, UN SDG), `stats github` (public gist signed by your key through your own `gh`; no
   GitHub token is sent or stored), `stats board`, `stats delete`. Public board: logicpacks.io/leaderboard.
-- `logicpacks deploy`: finds the frontend (Vite, static, Next static export) and the backend (FastAPI, Flask, Express).
-  Frontends go to YOUR Cloudflare Pages (wrangler, your token from the local vault; never sent to us); backends go to
-  LogicPacks Deploy (Pakistan first, early access, home-hosted, no uptime promise; elsewhere `logicpacks deploy waitlist`).
-  Branch previews, `env set`, `domain add` (DNS through your own token), `status`, `logs`, `rollback`, `stop`, `delete` and
-  `ci` (GitHub Action: main -> production, branches -> previews, deleted branch -> preview removed). MCP tools `deploy`,
-  `deploy_status`, `deploy_logs`, `deploy_rollback`, `deploy_delete`, `deploy_env_set`, `deploy_domain`, `deploy_ci`.
+- LogicPacks Deploy (early access, Pakistan first, on our own hardware, no uptime promise): `logicpacks deploy` finds the frontend (Vite, static, Next static export)
+  and the backend (FastAPI, Flask, Express) and deploys the frontend to YOUR Cloudflare Pages (wrangler, your token from the
+  local vault; never sent to us) and the backend to LogicPacks Deploy. `deploy login cloudflare` (pre-filled token link,
+  `--from-clipboard`), `deploy login logicpacks`, branch previews, `env set`, `domain add` (DNS through your own token; a
+  backend domain uses a tunnel created in your account), `status`, `logs`, `rollback`, `stop`, `delete`, `ci` (GitHub
+  Action: main -> production, branches -> previews, deleted branch -> preview removed), `plan`, `waitlist`; MCP tools
+  `deploy`, `deploy_status`, `deploy_logs`, `deploy_rollback`, `deploy_delete`, `deploy_env_set`, `deploy_domain`, `deploy_ci`.
+- GPUs: `logicpacks gpu prices` (live hourly prices from community GPU providers, Vast.ai, as-is). Bring your own provider
+  account: `logicpacks gpu launch --gpu 4090 --hours 1 --max-spend 1` rents on YOUR Vast account with the key from your local
+  vault (never sent to us), with a $/h ceiling, a spend cap and auto-stop at the hour limit (opt-in: `machine config allow_rent
+  true`). GPU grants: `logicpacks gpu login`, `gpu grant apply|status|claim`, `gpu credits` (1 GPU credit = $0.01 of provider
+  cost), `gpu launch --grant <id>` runs on the LogicPacks sponsor account through our server, billed per started minute and
+  stopped at zero credits or the time limit; allowlisted images only (pytorch, cuda, comfyui, ollama), your own SSH key.
+  `gpu status`, `gpu stop`, operator `gpu admin grants|approve|reject|launches`. MCP tools `gpu_prices`, `gpu_grant_apply`,
+  `gpu_grant_status`, `gpu_credits`.
+- LogicPacks Machines (hosted, early access): `logicpacks machine up` gives you a persistent Linux machine on LogicPacks
+  community hardware, reachable with plain ssh (`ssh -p 2200 m.logicpacks.io`), with snapshots and archive storage. `--from
+  python|node|ai|cyber` (official images or your own snapshots), `--repo github.com/o/r` (repo cloned), `machine ssh`,
+  `snapshot`, `snapshots`, `restore`, `archive`, `stop`, `start`, `destroy`, `credits`, `keys`, `ports add`, `images`. Without an
+  account, `machine up` creates a guest account tied to your ssh key. Same account and credits as LogicPacks Deploy. MCP tools
+  `machine_up`, `machine_ssh_info`, `machine_snapshot`, `machine_restore`, `machine_list`. Course labs: `logicpacks lab setup|check
+  <lesson>` (PASS / FAIL).
 - Fix: the repo mock's Stripe Checkout URL (`logicpacks add --clone`, `logicpacks mock serve`) now carries the mock's port and opens
   a local checkout page (Pay completes the session and goes to success_url); before, it pointed at port 80 and was dead.
 - Key overlays: per-person allow/deny rules per API operation on a shared key (`lp overlay`), built from the official Stripe and

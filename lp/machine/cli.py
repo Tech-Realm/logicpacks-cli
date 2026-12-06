@@ -25,6 +25,9 @@ def _reap_quietly():
 
 
 def cmd_up(a):
+    from . import hosted
+    if hosted.want_hosted(a):   # LogicPacks Machines (persistent, ssh, snapshots): lp/machine/hosted.py
+        return hosted.cmd_up(a)
     from . import core
     _reap_quietly()
     rec = core.up(a.image, gpu=a.gpu, max_price=a.max_price, max_hours=a.max_hours, provider=a.provider, space=a.space,
@@ -161,7 +164,10 @@ def _shq(x):
 
 
 def cmd_ssh(a):
-    from . import core, providers
+    from . import core, providers, store
+    if not a.id or not any(r["id"] == a.id for r in store.live_records()):
+        from . import hosted   # a LogicPacks machine name (or the last used one)
+        return hosted.cmd_ssh(a)
     rec = core.live(a.id)
     argv = providers.get(rec["provider"]).ssh_argv(rec)
     return subprocess.call(argv)
@@ -410,12 +416,13 @@ def add_parser(sub):
     m = sub.add_parser("machine", help="machines for agents: GPU (Vast), homelab, sandbox, Android; pre-set images, spend-capped")
     ms = m.add_subparsers(dest="mcmd")
 
-    x = ms.add_parser("up", help="start a machine from an image, install/verify it, print its id")
-    x.add_argument("image")
+    x = ms.add_parser("up", help="a machine: no image = your LogicPacks machine (ssh, snapshots; uvx logicpacks@latest machine up); "
+                                  "or an image on your own/rented compute")
+    x.add_argument("image", nargs="?")
     x.add_argument("--gpu", help="4090 | 3090 | a6000 | h100 | any (forces a GPU provider)")
     x.add_argument("--max-price", type=float, help="$/h ceiling for this machine (default from config)")
     x.add_argument("--max-hours", type=float, help="lifetime; the machine destroys itself at this deadline")
-    x.add_argument("--provider", default="auto", choices=["auto", "local", "ssh", "homelab", "vps", "vast", "android"])
+    x.add_argument("--provider", default="auto", choices=["auto", "logicpacks", "local", "ssh", "homelab", "vps", "vast", "android"])
     x.add_argument("--space", help="space whose persistent profile (e.g. Chrome) this machine uses")
     x.add_argument("--label")
     x.add_argument("--disk", type=int, help="disk GB (Vast)")
@@ -426,6 +433,8 @@ def add_parser(sub):
     x.add_argument("--allow-rent", action="store_true",
                    help="this job may fall back to a rented GPU (only if the owner also set allow_rent true)")
     x.add_argument("--json", action="store_true")
+    from . import hosted
+    hosted.add_up_args(x)
     x.set_defaults(fn=cmd_up)
 
     x = ms.add_parser("setup", help="install an image that needs a file you supply: lp machine setup davinci --zip DaVinci_Resolve_<v>_Linux.zip "
@@ -497,8 +506,8 @@ def add_parser(sub):
     x.add_argument("cmd", nargs="...")
     x.set_defaults(fn=cmd_exec)
 
-    x = ms.add_parser("ssh", help="interactive shell")
-    x.add_argument("id")
+    x = ms.add_parser("ssh", help="interactive shell (no id: your LogicPacks machine)")
+    x.add_argument("id", nargs="?")
     x.set_defaults(fn=cmd_ssh)
 
     x = ms.add_parser("cp", help="copy files: lp machine cp ./a <id>:/work/  |  lp machine cp <id>:/work/out ./out")
@@ -579,6 +588,8 @@ def add_parser(sub):
     x.add_argument("action", choices=["up", "status", "build"])
     x.add_argument("image", nargs="?")
     x.set_defaults(fn=cmd_vps_host)
+
+    hosted.add_parsers(ms)   # snapshot, snapshots, restore, archive, stop, start, destroy, info, hosted, credits, keys, ports, catalog
 
     x = ms.add_parser("desktop", help="stream a machine's desktop (noVNC) behind Cloudflare Access: on | off")
     x.add_argument("id")

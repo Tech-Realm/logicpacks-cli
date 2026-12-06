@@ -727,6 +727,16 @@ class RelayResp:
 
 
 def handle_relay(st, data, stream=False):
+    """See _handle_relay. On a key host the call's ticket travels with it to the sealer (managed: no ticket, no data key)."""
+    from . import keyhost
+    keyhost.CALL.ticket = data.get("ticket")
+    try:
+        return _handle_relay(st, data, stream)
+    finally:
+        keyhost.CALL.ticket = None
+
+
+def _handle_relay(st, data, stream=False):
     """Owner side: verify the ticket + local grant + policy + overlay rules, inject the key, forward, scrub.
     Returns (code, dict) for refusals; (200, dict) relay v1; (200, RelayResp) when stream=True."""
     from . import client

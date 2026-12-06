@@ -382,6 +382,10 @@ def cmd_me(a):
             for l, t in got:
                 print("[%s]\n%s\n" % (l, t))
             return 0
+        if not util.config().get("handle"):   # no account on this machine: nothing saved yet, which is fine (not an error)
+            msg = "No preferences saved yet (no @handle on this machine). Work as usual and ask the person when unsure."
+            print(json.dumps({"handle": None, "file": None, "compact": msg, "sections": {}}) if a.json else msg)
+            return 0
         d = load()
         if a.json:
             print(json.dumps({"handle": L.me(), "file": path(), "compact": compact(d),

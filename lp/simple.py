@@ -704,6 +704,15 @@ def resolve_thing(thing):
         return "pack", "%s/%s" % (sd.get("id"), os.path.basename(p))
     except LpError:
         pass
+    # a space on the registry with no local copy (made elsewhere, or with `space init` outside ~/.logicpacks/spaces)
+    if re.match(r"^[a-z0-9][a-z0-9._-]*$", thing):
+        from . import client
+        if client.have_identity():
+            try:
+                client.Registry(timeout=15).get("/v1/spaces/%s" % thing, auth=True)
+                return "space", thing
+            except Exception:
+                pass
     raise LpError("don't know what %r is: give a key NAME, a space id, or a pack (name or space/pack)" % thing)
 
 
@@ -773,7 +782,8 @@ def cmd_invite(a):
         else:
             keycmds.refresh_remote()
             hint = "lp run --keys %s -- <command>" % r["target"]
-        print("Accepted: %s %s from @%s (%s).%s Next: %s" % (r["kind"], r["target"], r["from"], r["role"], extra, hint))
+        role = {"write": "editor", "read": "viewer"}.get(r["role"], r["role"]) if r["kind"] in ("space", "pack") else r["role"]
+        print("Accepted: %s %s from @%s (%s).%s Next: %s" % (r["kind"], r["target"], r["from"], role, extra, hint))
     else:
         print("Invite %s %s." % (a.id, r["status"]))
     return 0
@@ -832,7 +842,9 @@ def pending_notice(max_age=None):
     if not n:
         return None
     f = c.get("invites_first") or {}
-    first = "from @%s: %s %s (%s)" % (f.get("sender"), f.get("kind"), f.get("target"), f.get("role")) if f else ""
+    first = "from @%s: %s %s (%s)" % (f.get("sender"), f.get("kind"), f.get("target"),
+                                              {"write": "editor", "read": "viewer"}.get(f.get("role"), f.get("role"))
+                                              if f.get("kind") in ("space", "pack") else f.get("role")) if f else ""
     return "%d invite%s %s%s. Run lp invites." % (n, "" if n == 1 else "s", first, " and more" if n > 1 else "")
 
 

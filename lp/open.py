@@ -5,7 +5,7 @@ a guess) -> the person's OK for running someone else's code (asked once per repo
 app needs, use your own key (local vault, use-only, never sent to LogicPacks) or local STATEFUL mocks -> setup/start under
 keyd -> health -> URL, Super Skills, and a one-time hint to share your own repo the same way.
 
-Nothing on this path calls `lp login` or creates a registry account. Everything runs locally; LogicPacks hosts nothing.
+Nothing on this path calls `lp login` or creates a registry account. Everything on this path runs locally; LogicPacks hosts nothing for it.
 """
 import getpass
 import json

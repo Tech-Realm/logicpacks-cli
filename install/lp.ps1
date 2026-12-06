@@ -1,18 +1,77 @@
-# Installs the LogicPacks Spaces command line tool (lp) for this Windows user, no admin:
-#   irm https://logicpacks.io/lp.ps1 | iex
-# Finds Python 3.9+ (py launcher or python.exe, never the Microsoft Store stub); if none is found it installs
+# LogicPacks installer for Windows (PowerShell 5.1 or 7). No admin, no account.
+#   irm https://logicpacks.io/install.ps1 | iex                    install the logicpacks CLI
+#   $env:LOGICPACKS_REPO='github.com/owner/repo'; irm https://logicpacks.io/install.ps1 | iex
+#                                                                   ...and start working on that repo with AI
+#   & ([scriptblock]::Create((irm https://logicpacks.io/install.ps1))) github.com/owner/repo   (same, as an argument)
+# (Same file as https://logicpacks.io/lp.ps1 and https://logicpacks.io/start.ps1.)
+#
+# Install: finds Python 3.9+ (py launcher or python.exe, never the Microsoft Store stub); if none is found it installs
 # uv into %USERPROFILE%\.logicpacks\uv and a private Python 3.12 into %USERPROFILE%\.logicpacks\python.
-# Downloads lp.pyz named in the release manifest, checks its SHA-256, installs it with a wrapper lp.cmd in
-# %USERPROFILE%\.logicpacks\bin and puts that folder first on the user PATH.
-# In Windows PowerShell 5.1 `lp` is an alias for Out-Printer: type `lp.cmd` there (cmd and PowerShell 7 take `lp`).
-# Options: $env:LP_MANIFEST (manifest URL to try first), $env:LP_PYTHON (python.exe to use). Re-running upgrades.
+# Downloads lp.pyz named in the release manifest, checks its SHA-256, installs it with wrappers lp.cmd and
+# logicpacks.cmd in %USERPROFILE%\.logicpacks\bin and puts that folder first on the user PATH.
+# In Windows PowerShell 5.1 `lp` is an alias for Out-Printer: type `logicpacks` there.
+# Start (with a repo, or $env:LOGICPACKS_START=1 to pick one). It lists what it will add and asks once, before anything:
+#   an AI agent (Claude Code, Codex, Cursor or OpenCode if installed; with none it installs OpenCode, open source,
+#   into %USERPROFILE%\.opencode\bin, using OpenCode's free model: no account, no API key), `logicpacks mcp install
+#   <agent> --apply`, `logicpacks add github.com/owner/repo --clone` (runs on local mocks, no keys), then opens the
+#   agent in the repo with a starter prompt.
+# Options (environment): LOGICPACKS_YES=1 (no questions), LOGICPACKS_AGENT=opencode|claude|codex|cursor,
+#   LOGICPACKS_MODEL=provider/model, LOGICPACKS_RUN=1 (one non-interactive agent run), LP_MANIFEST, LP_PYTHON.
+# Undo: logicpacks uninstall. OpenCode, if this installed it: Remove-Item -Recurse ~\.opencode, ~\.config\opencode,
+#   ~\.local\share\opencode. A cloned repo is a normal folder: delete it when you are done.
 & {
+param([string]$Repo)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 function Say($t) { Write-Host $t }
-function Fail($t) { throw "lp install: $t" }
+function Fail($t) { throw "logicpacks install: $t" }
+function Have($n) { [bool](Get-Command $n -ErrorAction SilentlyContinue) }
+function Native([scriptblock]$b) { $o = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { & $b } finally { $ErrorActionPreference = $o } }
+$Site = if ($env:LOGICPACKS_SITE) { $env:LOGICPACKS_SITE } else { 'https://logicpacks.io' }
+$FreeModel = 'opencode/big-pickle'   # OpenCode Zen's free model (no account, no key)
+$Yes = $env:LOGICPACKS_YES -eq '1'; $Agent = $env:LOGICPACKS_AGENT; $Model = $env:LOGICPACKS_MODEL; $Run = $env:LOGICPACKS_RUN -eq '1'
+$Start = [bool]$Repo -or $env:LOGICPACKS_START -eq '1'
+function HasText($file, $pattern) { $f = Join-Path $HOME $file; (Test-Path -LiteralPath $f) -and [bool](Select-String -Quiet -Pattern $pattern -LiteralPath $f) }
+function Ask($q) { if ($Yes) { return '' }; return (Read-Host $q) }
+$OcBin = Join-Path $HOME '.opencode\bin'
+$env:Path = "$(Join-Path $HOME '.logicpacks\bin');$OcBin;$env:Path"
 
+# ---------------------------------------------------------------- start: pick the repo, the agent, and ask once
+if ($Start) {
+  $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  if ($admin -and $env:LOGICPACKS_ALLOW_ADMIN -ne '1') { Fail 'do not run the start flow as Administrator: open a normal PowerShell window (nothing needs admin).' }
+  if (-not (Have git)) { Fail 'git is required: winget install Git.Git (or https://git-scm.com/download/win), then open a new window.' }
+  if (-not $Repo) {
+    $starters = @()
+    try { $starters = @((Invoke-RestMethod -UseBasicParsing -TimeoutSec 10 "$Site/templates.txt") -split "`n" | Where-Object { $_ -match '^github\.com/' } | Select-Object -First 20) } catch {}
+    if ($starters.Count -and -not $Yes) {
+      Write-Host "Starters ($Site/templates):"; for ($i = 0; $i -lt $starters.Count; $i++) { Write-Host ("  {0}) {1}" -f ($i + 1), $starters[$i]) }
+      $r = Ask 'Pick a number, or paste a GitHub repo'
+      $Repo = if ($r -match '^\d+$') { ($starters[[int]$r - 1] -split '\s+')[0] } else { $r }
+    } else { $Repo = Ask 'Paste a GitHub repo (owner/repo), or press Enter to start an empty project' }
+  }
+  $Slug = (("$Repo" -replace '^(https?://)?(www\.)?(github\.com|logicpacks\.io)/', '' -replace '\.git$', '').Trim('/') -split '/' | Select-Object -First 2) -join '/'
+  if ($Slug) {
+    if ($Slug -notmatch '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$') { Fail "not a GitHub repo: $Repo (use owner/repo)" }
+    $Dir = Join-Path (Get-Location) ($Slug -split '/')[1]
+  } else { $Dir = Join-Path (Get-Location) 'my-app' }
+  if (-not $Agent) {
+    if (Have claude) { $Agent = 'claude' } elseif (Have codex) { $Agent = 'codex' } elseif (Have cursor-agent) { $Agent = 'cursor' } elseif (Have opencode) { $Agent = 'opencode' }
+  }
+  if ($Agent -and $Agent -notin 'opencode', 'claude', 'codex', 'cursor') { Fail 'LOGICPACKS_AGENT must be opencode, claude, codex or cursor' }
+  $need = @('the logicpacks CLI into ~\.logicpacks (its own Python too, if this computer has none)')
+  if (-not $Agent -or ($Agent -eq 'opencode' -and -not (Have opencode))) {
+    $Agent = 'opencode'; $need += 'OpenCode (open source AI agent, opencode.ai) into ~\.opencode\bin, with its free model (no account, no key)'
+  }
+  $need += "the LogicPacks MCP server in $Agent's config (a backup is kept)"
+  if ($Slug) { $need += "clone github.com/$Slug into $Dir, set to run on local mocks" }
+  Write-Host 'LogicPacks will:' -ForegroundColor Cyan; $need + "then open $Agent in that folder with a starter prompt" | ForEach-Object { Write-Host "  - $_" }
+  Write-Host "Undo any time: logicpacks uninstall (details: $Site/start)"
+  if (-not $Yes -and (Ask 'Continue? [y/N]') -notmatch '^(y|yes)$') { Write-Host 'Nothing installed.'; return }
+}
+
+# ---------------------------------------------------------------- install lp
 $LpDir = Join-Path $env:USERPROFILE '.logicpacks'
 $Bin = Join-Path $LpDir 'bin'
 
@@ -110,11 +169,75 @@ Say "Installed $v at $Bin\lp.cmd"
 # the vetted crypto library lp uses (pyca/cryptography), once per Python, into %USERPROFILE%\.logicpacks\lib\py3X
 $ErrorActionPreference = 'Continue'
 $env:PYTHONPATH = (Join-Path $Bin 'lp.pyz')
-$dv = (& $Py -m lp.deps 2>&1 | Out-String).Trim()
-$dok = $LASTEXITCODE -eq 0
+$null = & $Py -c 'import lp.deps' 2>$null
+$hasDeps = $LASTEXITCODE -eq 0   # lp 1.0.22+; older releases need no extra library
+$dv = if ($hasDeps) { (& $Py -m lp.deps 2>&1 | Out-String).Trim() } else { 'not needed for this lp version' }
+$dok = (-not $hasDeps) -or $LASTEXITCODE -eq 0
 Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
 $ErrorActionPreference = $old
 if (-not $dok) { Fail "could not install the 'cryptography' library for $Py`: $dv" }
 Say "Crypto library: $dv"
-Say 'In Windows PowerShell 5.1 type lp.cmd (plain lp is the Out-Printer alias there); cmd and PowerShell 7 take lp.'
+Say 'In Windows PowerShell 5.1 type logicpacks (plain lp is the Out-Printer alias there); cmd and PowerShell 7 take lp.'
+
+if (-not $Start) { Say "Next: start on a repo with AI: `$env:LOGICPACKS_REPO='github.com/owner/repo'; irm $Site/install.ps1 | iex"; return }
+
+# ---------------------------------------------------------------- start: agent, MCP, repo on mocks, prompt
+$Lp = Join-Path $Bin 'logicpacks.cmd'
+if ($Agent -eq 'opencode' -and -not (Have opencode)) {
+  $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
+  $ver = (Invoke-RestMethod -UseBasicParsing 'https://registry.npmjs.org/opencode-ai/latest').version
+  $url = "https://github.com/anomalyco/opencode/releases/download/v$ver/opencode-windows-$arch.zip"
+  Say "Installing OpenCode $ver (official release zip from GitHub)..."
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) ('oc-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory $tmp | Out-Null
+  try {
+    Invoke-WebRequest -UseBasicParsing $url -OutFile "$tmp\oc.zip"; Expand-Archive "$tmp\oc.zip" $tmp
+    New-Item -ItemType Directory -Force $OcBin | Out-Null
+    Copy-Item (Get-ChildItem $tmp -Filter opencode.exe -Recurse | Select-Object -First 1).FullName $OcBin -Force
+  } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+  $up = [Environment]::GetEnvironmentVariable('Path', 'User')
+  if (($up -split ';') -notcontains $OcBin) { [Environment]::SetEnvironmentVariable('Path', "$up;$OcBin".Trim(';'), 'User') }
 }
+$AB = @{ claude = 'claude'; codex = 'codex'; cursor = 'cursor-agent'; opencode = 'opencode' }[$Agent]
+if (-not (Have $AB)) { Fail "$AB is not on PATH." }
+if ($Agent -eq 'opencode' -and -not $Model) {
+  $cfg = Join-Path $HOME '.config\opencode\opencode.json'; $auth = Join-Path $HOME '.local\share\opencode\auth.json'
+  if (-not ((Test-Path $auth) -or (HasText '.config\opencode\opencode.json' '"model"'))) {
+    $try = @($FreeModel) + @(Native { opencode models opencode 2>$null } | Where-Object { $_ -match '-free$' })
+    foreach ($m in $try) { if ((Native { opencode run -m $m 'Reply with the single word OK' 2>$null } | Out-String) -match 'OK') { $Model = $m; break } }
+    if ($Model) { Say "Model: $Model (OpenCode's free model: no account, no key; prompts go to OpenCode Zen)" }
+    else {
+      Say "OpenCode's free models are busy right now. Bring your own key instead (Anthropic, OpenAI, OpenRouter, ...)."
+      if ((Ask "Add a key now with 'opencode auth login'? [y/N]") -match '^(y|yes)$') { opencode auth login } else { Say 'Later: opencode auth login' }
+    }
+  }
+}
+$done = switch ($Agent) {
+  'claude' { Native { claude mcp get logicpacks *> $null }; $LASTEXITCODE -eq 0 }
+  'codex' { HasText '.codex\config.toml' '^\[mcp_servers\.logicpacks\]' }
+  'cursor' { HasText '.cursor\mcp.json' '"logicpacks"' }
+  'opencode' { HasText '.config\opencode\opencode.json' '"logicpacks"' }
+}
+if ($done) { Say "LogicPacks is already connected to $Agent." } else { Native { & $Lp mcp install $Agent --apply } }
+if ($Slug) {
+  Say "Getting github.com/$Slug..."
+  Native { & $Lp add "github.com/$Slug" --clone --dir $Dir }
+  if ($LASTEXITCODE -ne 0) { Fail "logicpacks add github.com/$Slug failed." }
+  $Prompt = 'Use logicpacks.io: read this pack, run the app on mocks, explain what it does, and ask me what I want to build or change. (The pack is LOGICPACKS.md in this folder.)'
+} else {
+  New-Item -ItemType Directory -Force $Dir | Out-Null
+  $Prompt = "Use logicpacks.io: ask me what I want to build, suggest a starter from $Site/templates if one fits, then set it up here and run it."
+}
+Set-Location $Dir
+Say "Opening $Agent in $Dir"; Say "Prompt: $Prompt"
+$mArgs = if ($Model) { @('-m', $Model) } else { @() }
+Native {
+  if ($Run) {
+    switch ($Agent) {
+      'opencode' { $env:OPENCODE_CONFIG_CONTENT = '{"permission":{"bash":"allow","edit":"allow","webfetch":"allow","external_directory":"allow","read":"allow"}}'; opencode run @mArgs $Prompt }
+      'claude' { claude -p --permission-mode acceptEdits --allowedTools 'Bash Read Edit Write WebFetch' $Prompt }
+      'codex' { codex exec --full-auto $Prompt }
+      'cursor' { cursor-agent -p --force $Prompt }
+    }
+  } elseif ($Agent -eq 'opencode') { opencode @mArgs --prompt $Prompt } else { & $AB $Prompt }
+}
+} $(if ($args.Count) { $args[0] } else { $env:LOGICPACKS_REPO })

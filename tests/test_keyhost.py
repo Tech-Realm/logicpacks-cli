@@ -145,7 +145,7 @@ class KeyHostTests(unittest.TestCase):
         menv = dict(os.environ, PYTHONPATH=ROOT, LP_HOME=os.path.join(cls.base, "managed-ops"), LP_NO_UPDATE_CHECK="1",
                     LP_MANAGED_IDLE="5")
         cls.menv = menv
-        cls.spawn(menv, ["keyhost", "sealer", "--socket", cls.sock, "--unseal-socket", cls.usock], os.path.join(cls.base, "sealer.out"))
+        cls.spawn(menv, ["keyhost", "sealer", "--registry-pub", regpub, "--socket", cls.sock, "--unseal-socket", cls.usock], os.path.join(cls.base, "sealer.out"))
         assert wait(lambda: os.path.exists(cls.usock), 10)
         k = json.loads(subprocess.run([sys.executable, "-m", "lp", "keyhost", "genkey"], env=menv, capture_output=True,
                                       text=True, cwd=ROOT).stdout)
@@ -410,6 +410,37 @@ class KeyHostTests(unittest.TestCase):
         self.assertEqual(sorted(r["decision"] for r in mine), ["allow", "allow", "deny", "quota"], mine)
         self.canary_sweep(self.hosthome)
         self.alice.lp("keys", "host", "off", "LLM_KEY")
+
+
+    def test_09_sealer_isolates_owners(self):
+        """The sealer itself gives a data key only for a registry-signed, unexpired ticket for THAT owner's key: a fault in
+        one owner's injector (same machine) cannot unseal another owner's keys."""
+        script = ("import json;from lp import client;r=client.Registry();"
+                  "g=[x for x in r.get('/v1/grants',auth=True)['received'] if x['key']=='ECHO_KEY' and not x.get('revoked')][0];"
+                  "print(r.request('POST','/v1/tickets',{'grant':g['id']},auth=True)['ticket'])")
+        t = subprocess.run([sys.executable, "-c", script], env=self.carol.env, cwd=ROOT, capture_output=True, text=True)
+        ticket = t.stdout.strip()
+        self.assertTrue(ticket, t.stderr)
+        from lp import keyhost
+        E = keyhost.new_x25519()[1]
+
+        def ask(owner, name, tk):
+            try:
+                return keyhost.sealer_ask(self.sock, {"op": "dk", "owner": owner, "name": name, "E": keyhost.b64e(E), "ticket": tk})
+            except Exception as e:
+                return str(e)
+        self.assertIsInstance(ask("alice", "ECHO_KEY", ticket), bytes)              # alice's injector, carol's call: allowed
+        self.assertIn("another owner", ask("mallory", "ECHO_KEY", ticket))           # tenant "mallory" replays it: refused
+        self.assertIn("another owner", ask("bob", "ECHO_KEY", ticket))
+        self.assertIn("another key", ask("alice", "LAPTOP_KEY", ticket))            # other key of the same owner: refused
+        self.assertIn("required", ask("alice", "ECHO_KEY", None))                   # no ticket: refused
+        payload, sig = ticket.split(".", 1)
+        forged = keyhost.b64e(json.dumps(dict(json.loads(keyhost.b64d(payload)), owner="bob")).encode()) + "." + sig
+        self.assertIn("bad ticket signature", ask("bob", "ECHO_KEY", forged))        # edited claims: refused
+        from lp import ed25519, client
+        sk, _ = ed25519.generate()
+        own = client.b64e(json.dumps({"owner": "bob", "key": "ECHO_KEY", "exp": time.time() + 60}).encode())
+        self.assertIn("bad ticket signature", ask("bob", "ECHO_KEY", own + "." + client.b64e(ed25519.sign(sk, own.encode()))))
 
 
 class RegistryAsMainTests(unittest.TestCase):

@@ -269,7 +269,8 @@ def _install(name, dest):
 
 def sync():
     out = []
-    want = {s["name"] for s in all_skills() if s["status"] == "confirmed"} - {BUILTIN}
+    signed_in = bool(util.config().get("handle"))   # personal skills live in your ledger; the built-in one needs no account
+    want = ({s["name"] for s in all_skills() if s["status"] == "confirmed"} - {BUILTIN}) if signed_in else set()
     for agent, dest in targets():
         for name in sorted(want):
             out.append({"agent": agent, "skill": name, "path": os.path.join(dest, name), "result": _install(name, dest)})
@@ -281,10 +282,10 @@ def sync():
         if os.path.isdir(dest):
             for n in sorted(os.listdir(dest)):
                 p = os.path.join(dest, n)
-                if n not in want_here and os.path.isfile(os.path.join(p, MARK)):
+                if n not in want_here and (signed_in or n == BUILTIN) and os.path.isfile(os.path.join(p, MARK)):
                     shutil.rmtree(p, ignore_errors=True)
                     out.append({"agent": agent, "skill": n, "path": p, "result": "removed"})
-    for s in all_skills():
+    for s in (all_skills() if signed_in else []):
         m = meta(s["name"])
         m["installed"] = sorted({o["agent"] for o in out if o["skill"] == s["name"] and o["result"] == "installed"})
         _save_meta(s["name"], m)

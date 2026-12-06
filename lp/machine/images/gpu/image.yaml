@@ -1,0 +1,12 @@
+name: gpu
+summary: A bare GPU box from an allowlisted base image (PyTorch 2.5.1 / CUDA 12.4 by default); logicpacks gpu launch --image pytorch|cuda
+gpu: required
+providers: [vast]
+platforms: [linux-amd64]
+vast_image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+vast_min_cuda: 12.4
+vast_disk_gb: 30
+health_timeout: 300
+use: |
+  lp machine ssh <id>
+  lp machine exec <id> -- 'python -c "import torch; print(torch.cuda.get_device_name(0))"'

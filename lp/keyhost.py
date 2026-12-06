@@ -128,6 +128,9 @@ def verify_owner(payload, sig):
     return False
 
 
+CALL = threading.local()     # the registry ticket of the relay call being served (the managed sealer requires it)
+
+
 class Unwrapper:
     """Gives the per-key data key for a blob. File mode: X25519 private key in a 0600 file (own hosts).
     Socket mode: asks the sealer process, which holds the private key only in memory (managed host)."""
@@ -140,7 +143,8 @@ class Unwrapper:
 
     def dk(self, name, E):
         if self.sock:
-            return sealer_ask(self.sock, {"op": "dk", "owner": self.owner, "name": name, "E": b64e(E)})
+            return sealer_ask(self.sock, {"op": "dk", "owner": self.owner, "name": name, "E": b64e(E),
+                                          "ticket": getattr(CALL, "ticket", None)})
         with open(util.path("hostkey.bin"), "rb") as f:
             k = json.loads(f.read().decode())
         priv = b64d(k["x_priv"])
@@ -502,7 +506,25 @@ def sealer_state(sock_path):
         return "down"
 
 
-def run_sealer(sock_path, unseal_path):
+def ticket_allows(ticket, registry_pub, owner, name, now=None):
+    """The sealer's own check before it derives a key: a registry-signed, unexpired ticket for THIS owner's key NAME.
+    So an injector (or anything else on the box) can only get a data key for a call a guest of that owner is making."""
+    from . import client
+    if not ticket or not registry_pub:
+        return "a registry ticket for this call is required"
+    c = client.verify_ticket(ticket, registry_pub)
+    if not c:
+        return "bad ticket signature"
+    if str(c.get("owner", "")).lstrip("@").lower() != str(owner).lstrip("@").lower():
+        return "ticket is for another owner"
+    if c.get("key") != name:
+        return "ticket is for another key"
+    if float(c.get("exp", 0)) <= (now or time.time()):
+        return "ticket expired"
+    return None
+
+
+def run_sealer(sock_path, unseal_path, registry_pub=None):
     """lp keyhost sealer: holds the managed host's X25519 private key in memory only. Two unix sockets:
     `sock_path` (tenant injectors: derive a per-key data key; never returns the private key) and `unseal_path`
     (root only: the operator pipes the key in after a restart)."""
@@ -534,7 +556,13 @@ def run_sealer(sock_path, unseal_path):
             if r.get("op") == "status":
                 out = {"unsealed": state["priv"] is not None, "x_pub": b64e(state["pub"]) if state["pub"] else None}
             elif r.get("op") == "dk":
-                if state["priv"] is None:
+                why = ticket_allows(r.get("ticket"), registry_pub, r.get("owner"), r.get("name"))
+                if why:
+                    out = {"error": "refused: %s" % why}
+                    sys.stderr.write("%s sealer refused dk owner=%s key=%s: %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                     r.get("owner"), r.get("name"), why))
+                    sys.stderr.flush()
+                elif state["priv"] is None:
                     out = {"error": "sealed: the managed host is waiting for its operator key (calls get 503)"}
                 else:
                     out = {"dk": b64e(derive(state["priv"], state["pub"], r["owner"], r["name"], b64d(r["E"])))}

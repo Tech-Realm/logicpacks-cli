@@ -11,6 +11,12 @@ and sends only that one tunnel's run token to your app's box.
   logicpacks deploy env set KEY=VALUE ... | env unset KEY | env ls
   logicpacks deploy domain add example.com [--backend] | domain rm | domain ls
   logicpacks deploy ci                      GitHub Action: main -> production, other branches -> previews
+  logicpacks deploy credits [--apply N --reason "..."]   compute credits: balance, burn rate, run-out; apply for a grant
+  logicpacks deploy settings --size small|medium|large [--always-on|--sleep-when-idle]
+  logicpacks deploy stats [app] [--week|--month]   backend calls per day, status codes, latency, top paths, credits
+
+Backends run on compute credits (early access, no payments): 1 credit = 1 app-hour at the smallest size, metered per
+minute while awake; sleeping is free; always-on never sleeps. Free monthly credits for everyone, more for students.
 """
 import argparse
 import getpass
@@ -45,6 +51,10 @@ PERMS = [{"key": "page", "type": "edit"}, {"key": "dns", "type": "edit"}, {"key"
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "env", "__pycache__", ".pytest_cache", ".mypy_cache", ".next",
              ".logicpacks", ".wrangler", ".idea", ".vscode", ".DS_Store"}
 OUT = {"json": False}
+STATUS_URL = "https://status.logicpacks.io/api.json"
+NOTICE = ("Free tier runs on community hardware in Pakistan. Free compute comes with free risks: expect outages. Your data "
+          "is snapshotted; apps fall back to a cached copy when we're down. Status: https://status.logicpacks.io")
+PAID_NOTE = "Paid tier on global servers with priority and higher uptime: join the waitlist with `logicpacks deploy waitlist --paid --email you@x.com`."
 
 
 def say(*a):
@@ -218,32 +228,85 @@ def login_logicpacks(a):
         except Exception:
             handle = None
         handle = re.sub(r"[^a-z0-9-]", "", (handle or os.environ.get("USER") or "me").lower().lstrip("@"))[:20]
-    email = a.email or (input("Email (a university .edu.pk email asks for the free Student plan): ").strip() if sys.stdin.isatty() else "")
+    email = a.email or (input("Email (a university .edu.pk email asks for student credits): ").strip() if sys.stdin.isatty() else "")
     if not email:
         raise LpError("--email is needed")
     if not a.accept_terms:
         if not sys.stdin.isatty():
-            raise LpError("read the terms at https://logicpacks.io/deploy#terms, then pass --accept-terms")
-        if input("Accept the terms at https://logicpacks.io/deploy#terms? [y/N] ").strip().lower() not in ("y", "yes"):
+            raise LpError("read the terms at https://logicpacks.io/deploy/terms, then pass --accept-terms")
+        if input("Accept the terms at https://logicpacks.io/deploy/terms? [y/N] ").strip().lower() not in ("y", "yes"):
             raise LpError("terms not accepted")
     d = lpd("POST", "/v1/signup", {"handle": handle, "email": email, "accept_terms": True, "label": "cli"}, auth=False)
     store_secret(LPD_KEY, d["token"], API.split("/")[2])
     d.pop("token")
     d["stored"] = LPD_KEY + " (local vault)"
-    msg = "Signed in as @%s, plan %s." % (d["handle"], d["plan"])
+    msg = "Signed in as @%s: %s compute credits this month." % (d["handle"], d.get("credits", "?"))
     if d.get("requested_plan") == "student":
-        msg += " Student plan requested (university email); confirmed by hand during early access."
+        msg += " Student credits requested (university email); confirmed by hand during early access."
     return _out(d, msg)
 
 
 def cmd_waitlist(a):
-    d = lpd("POST", "/v1/waitlist", {"email": a.email, "source": "cli"}, auth=False)
+    d = lpd("POST", "/v1/waitlist", {"email": a.email, "source": "paid-cli" if a.paid else "cli"}, auth=False)
     return _out(d, d.get("message"))
 
 
 def cmd_plan(a):
     d = lpd("POST", "/v1/plan", {"plan": a.plan})
     return _out(d, d.get("message"))
+
+
+def cmd_credits(a):
+    if a.apply:
+        if not a.reason:
+            raise LpError("say what the credits are for: --reason \"...\"")
+        d = lpd("POST", "/v1/credits/apply", {"credits": a.apply, "reason": a.reason})
+        return _out(d, d.get("message"))
+    d = lpd("GET", "/v1/credits")
+    lines = ["Compute credits: %d (resets to the monthly %d on %s; no rollover; grants carry over)" % (
+        d["balance"], d["monthly_allowance"], d["resets"]),
+        "  burning now: %d/hour%s" % (d["burn_per_hour_now"], ", runs out %s" % d["runs_out_at_current_rate"]
+                                       if d.get("runs_out_at_current_rate") else " (everything asleep)")]
+    if d.get("burn_per_hour_always_on"):
+        lines.append("  always-on alone: %d/hour, runs out %s" % (d["burn_per_hour_always_on"], d["runs_out_always_on_only"]))
+    for k, v in sorted((d.get("used_this_month") or {}).items()):
+        lines.append("  used this month: %-30s %d" % (k, v))
+    lines.append("  sizes: " + ", ".join("%s %s vCPU/%s = %d/h" % (k, v["cpus"], v["ram"], v["credits_per_hour"])
+                                        for k, v in d["sizes"].items()))
+    lines.append("  need more? " + d["more"])
+    return _out(d, "\n".join(lines))
+
+
+def cmd_stats(a):
+    if a.name:
+        a.app = a.name
+    name = _app_for(a)
+    days = 30 if a.month else (a.days or 7)
+    d = lpd("GET", "/v1/apps/%s/stats?days=%d" % (name, days))
+    t = d["total"]
+    lat = "p50 <=%s ms, p95 <=%s ms" % (t["p50_ms"], t["p95_ms"]) if t.get("p50_ms") else "no requests"
+    lines = ["%s: %d backend calls in the last %d days (2xx %d, 3xx %d, 4xx %d, 5xx %d), %s; awake %d min, %d credits" % (
+        name, t["requests"], days, t["2xx"], t["3xx"], t["4xx"], t["5xx"], lat, t["awake_minutes"], t["credits_burned"])]
+    for r in d["per_day"]:
+        lines.append("  %s  %6d calls  2xx %-5d 4xx %-5d 5xx %-5d p95 %s ms  awake %d min  %d credits" % (
+            r["day"], r["requests"], r["2xx"], r["4xx"], r["5xx"], r["p95_ms"] if r["p95_ms"] is not None else "-",
+            r["awake_minutes"], r["credits_burned"]))
+    if d["top_paths"]:
+        lines.append("  top paths: " + ", ".join("%s %d" % (p["path"], p["n"]) for p in d["top_paths"]))
+    return _out(d, "\n".join(lines))
+
+
+def cmd_settings(a):
+    body = {}
+    if a.size:
+        body["size"] = a.size
+    if a.always_on is not None:
+        body["always_on"] = a.always_on
+    if not body:
+        raise LpError("pass --size small|medium|large and/or --always-on / --sleep-when-idle")
+    d = lpd("POST", "/v1/apps/%s/settings" % _app_for(a), body)
+    return _out(d, "%s: size %s (%d credits/hour while awake), %s" % (d["app"], d["size"], d["credits_per_hour_awake"],
+                                                                     "always-on" if d["always_on"] else "sleeps after 10 min idle"))
 
 
 # ------------------------------------------------------------------ detection
@@ -428,11 +491,12 @@ def pack_dir(d):
     return blob, skipped_env
 
 
-def deploy_backend(be, name, branch, start=None, wait=True):
+def deploy_backend(be, name, branch, start=None, wait=True, size=None, always_on=None):
     blob, skipped = pack_dir(be["dir"])
     if skipped:
         say("  not uploaded (secrets stay local): %s. Use `logicpacks deploy env set KEY=VALUE` (or --env-file)." % ", ".join(skipped))
     q = "?branch=%s" % urllib.parse.quote(branch) + ("&start=%s" % urllib.parse.quote(start) if start else "")
+    q += ("&size=%s" % size if size else "") + ("&always_on=%s" % ("1" if always_on else "0") if always_on is not None else "")
     say("  uploading backend (%d KB) to LogicPacks Deploy ..." % (len(blob) // 1024))
     d = lpd("POST", "/v1/apps/%s/deploy%s" % (name, q), raw=blob, timeout=300)
     if not wait:
@@ -464,6 +528,35 @@ def _root(a):
     return os.path.abspath(getattr(a, "path", None) or ".")
 
 
+def hosting_status():
+    """One line from status.logicpacks.io (never fails the command)."""
+    try:
+        code, d = http("GET", STATUS_URL, timeout=6)
+        if code != 200 or not isinstance(d, dict):
+            return None
+        parts = []
+        for k, m in (d.get("machines") or {}).items():
+            now = m.get("now") or {}
+            parts.append("%s %s%s" % (k.upper() if k != "rpi" else "RPi", "up" if now.get("up") else "DOWN",
+                                       " (%s%% 7d)" % m["uptime_7d"] if m.get("uptime_7d") is not None else ""))
+        return {"line": " · ".join(parts), "status": d}
+    except Exception:
+        return None
+
+
+def first_run_notice():
+    mark = os.path.join(util.home(), "deploy-notice-seen")
+    if os.path.exists(mark) or OUT["json"]:
+        return
+    say(NOTICE)
+    say(PAID_NOTE)
+    try:
+        os.makedirs(os.path.dirname(mark), exist_ok=True)
+        open(mark, "w").write(time.strftime("%Y-%m-%d"))
+    except OSError:
+        pass
+
+
 def cmd_deploy(a):
     root = _root(a)
     conf = load_conf(root)
@@ -487,9 +580,11 @@ def cmd_deploy(a):
     say("Deploying %s (branch %s%s): %s" % (name, branch, ", production" if branch in PROD else ", preview",
         " + ".join(x for x in ("frontend " + os.path.relpath(fe["dir"], root) if fe else "", "backend " + os.path.relpath(be["dir"], root) if be else "") if x)))
     if be:
+        first_run_notice()
         if a.env_file:
             _env_set_file(name, a.env_file)
-        res["backend"] = deploy_backend(be, name, branch, start=a.start or conf.get("start"))
+        res["backend"] = deploy_backend(be, name, branch, start=a.start or conf.get("start"), size=a.size,
+                                        always_on=a.always_on)
     if fe:
         res["frontend"] = deploy_frontend(fe, name, branch, (res.get("backend") or {}).get("url"))
     conf.update({"app": name})
@@ -528,16 +623,25 @@ def cmd_status(a):
                                            "env": d["environment"], "url": d["url"], "status": (d.get("latest_stage") or {}).get("status")} for d in deps]}
         except LpError as e:
             out["frontend"] = {"error": str(e)[:200]}
+    hs = hosting_status()
+    if hs:
+        out["hosting"] = hs["status"]
     if OUT["json"]:
         return _out(out)
     b = out.get("backend") or {}
     print("%s" % name)
+    if b.get("size"):
+        print("  backend size %s (%d credits/hour while awake), %s; %d credits used this month" % (
+            b["size"], b.get("credits_per_hour_awake", 1), "always-on" if b.get("always_on") else "sleeps after 10 min idle",
+            b.get("credits_used_this_month", 0)))
     for d in b.get("deployments") or []:
         print("  backend  %-10s %-8s release %-3s %s" % (d["branch"], d["state"], d["release"], d["url"]))
     if b.get("domains"):
         print("  backend domains: %s" % ", ".join(b["domains"]))
     if b.get("error"):
         print("  backend: %s" % b["error"])
+    if hs and b.get("deployments"):
+        print("  hosting: %s  (status.logicpacks.io)" % hs["line"])
     f = out.get("frontend") or {}
     if f.get("url"):
         print("  frontend %s  domains: %s" % (f["url"], ", ".join(f.get("domains") or []) or "-"))
@@ -886,7 +990,8 @@ def run(a):
     OUT["json"] = bool(getattr(a, "json", False))
     fn = {"login": cmd_login, "status": cmd_status, "logs": cmd_logs, "rollback": cmd_rollback, "delete": cmd_delete,
           "stop": cmd_stop_start, "start": cmd_stop_start, "env": cmd_env, "domain": cmd_domain, "ci": cmd_ci,
-          "whoami": cmd_whoami, "waitlist": cmd_waitlist, "plan": cmd_plan}.get(a.dcmd, cmd_deploy)
+          "whoami": cmd_whoami, "waitlist": cmd_waitlist, "plan": cmd_plan, "credits": cmd_credits,
+          "settings": cmd_settings, "stats": cmd_stats}.get(a.dcmd, cmd_deploy)
     return fn(a)
 
 
@@ -905,6 +1010,7 @@ def add_parsers(sub):
     x.add_argument("--start", help="backend start command (default: detected; must listen on $PORT)")
     x.add_argument("--env-file", help="send these KEY=VALUE lines as the app's env (e.g. .env) before deploying")
     x.add_argument("--path", default=".", help="repo folder (default: .)")
+    _sizes(x)
     x.set_defaults(fn=run, dcmd=None)
     s = x.add_subparsers(dest="dcmd")
     y = s.add_parser("login", parents=[common], help="login cloudflare (token link) | login logicpacks (account for backends)")
@@ -918,7 +1024,7 @@ def add_parsers(sub):
     for n, h in (("status", "frontend + backend deployments and URLs"), ("logs", "backend logs"),
                  ("rollback", "previous release (backend) and previous Pages deployment (frontend)"),
                  ("delete", "delete a preview (--branch) or the whole app"), ("stop", "kill switch: stop a backend"),
-                 ("start", "start a stopped backend"), ("whoami", "your LogicPacks Deploy account and plan")):
+                 ("start", "start a stopped backend"), ("whoami", "your LogicPacks Deploy account and credits")):
         y = s.add_parser(n, parents=[common], help=h)
         y.add_argument("--branch")
         y.add_argument("--path", default=".")
@@ -947,12 +1053,35 @@ def add_parsers(sub):
     y.add_argument("--repo", help="owner/name for gh secret set (default: this checkout)")
     y.add_argument("--set-secrets", action="store_true", help="run the gh secret set commands now (your gh login)")
     y.add_argument("--pip", help=argparse.SUPPRESS)
-    y = s.add_parser("waitlist", parents=[common], help="outside Pakistan: join the waitlist (email stored only)")
+    y = s.add_parser("waitlist", parents=[common], help="outside Pakistan: join the waitlist; --paid: the paid-tier waitlist (email stored only)")
     y.add_argument("--email", required=True)
-    y = s.add_parser("plan", parents=[common], help="ask for a plan: student | starter | pro (switched on by hand; no payment here)")
-    y.add_argument("plan", choices=["student", "starter", "pro"])
+    y.add_argument("--paid", action="store_true", help="paid tier on global servers (priority, higher uptime): waitlist only, no payment")
+    y = s.add_parser("plan", parents=[common], help="ask for student credits (confirmed by hand; no payment here)")
+    y.add_argument("plan", choices=["student"])
+    y = s.add_parser("credits", parents=[common], help="compute credits: balance, burn rate, projected run-out; --apply N for a grant")
+    y.add_argument("--apply", type=int, metavar="N", help="apply for a grant of N credits (reviewed by hand)")
+    y.add_argument("--reason", help="what you are building and why you need the credits")
+    y = s.add_parser("stats", parents=[common], help="backend calls per day, status codes, p50/p95 latency, top paths, awake minutes, credits")
+    y.add_argument("name", nargs="?", help="app name (default: this repo's app)")
+    g = y.add_mutually_exclusive_group()
+    g.add_argument("--week", action="store_true", help="last 7 days (default)")
+    g.add_argument("--month", action="store_true", help="last 30 days")
+    g.add_argument("--days", type=int, help=argparse.SUPPRESS)
+    y.add_argument("--path", default=".")
+    y = s.add_parser("settings", parents=[common], help="backend size (small|medium|large) and always-on")
+    y.add_argument("--path", default=".")
+    _sizes(y)
     for sp in s.choices.values():
         sp.set_defaults(fn=run)
+
+
+def _sizes(p):
+    p.add_argument("--size", choices=["small", "medium", "large"],
+                   help="backend size: small 0.25 vCPU/256 MB = 1 credit/hour awake, medium 2/h, large 4/h")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--always-on", dest="always_on", action="store_true", default=None,
+                   help="never sleep (burns credits all the time)")
+    g.add_argument("--sleep-when-idle", dest="always_on", action="store_false", help="sleep after 10 min idle (default)")
 
 
 # ------------------------------------------------------------------ MCP
@@ -966,7 +1095,9 @@ MCP_TOOLS = [
                     "branches = preview URLs. Needs deploy_login_link first (Cloudflare token stays on this machine) and, for "
                     "backends, a LogicPacks Deploy account (deploy_signup). Returns the URLs.",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S, "frontend_only": _B, "backend_only": _B,
-                                                      "start": _S, "env_file": _S}}},
+                                                      "start": _S, "env_file": _S,
+                                                      "size": {"type": "string", "enum": ["small", "medium", "large"]},
+                                                      "always_on": _B}}},
     {"name": "deploy_login_link", "annotations": dict(_ACT, title="Cloudflare token link"),
      "description": "Get the pre-filled Cloudflare API token link (Pages, DNS, Tunnel edit). Show it to the user; when they say they "
                     "copied the token call again with from_clipboard=true: it is read from the clipboard into the local vault and "
@@ -974,7 +1105,7 @@ MCP_TOOLS = [
      "inputSchema": {"type": "object", "properties": {"from_clipboard": _B}}},
     {"name": "deploy_signup", "annotations": dict(_ACT, title="LogicPacks Deploy account"),
      "description": "Create/sign in a LogicPacks Deploy account for backends (Pakistan first; elsewhere use waitlist=true). "
-                    "Ask the user for their email and that they accept https://logicpacks.io/deploy#terms first.",
+                    "Ask the user for their email and that they accept https://logicpacks.io/deploy/terms first.",
      "inputSchema": {"type": "object", "required": ["email"], "properties": {"email": _S, "handle": _S, "accept_terms": _B, "waitlist": _B}}},
     {"name": "deploy_status", "annotations": dict(_ACT, readOnlyHint=True, title="Deploy status"),
      "description": "Deployments, URLs, releases, domains and env var names of the app at `path`.",
@@ -998,6 +1129,16 @@ MCP_TOOLS = [
                     "points it at the backend (tunnel in the user's account).",
      "inputSchema": {"type": "object", "required": ["action"], "properties": {"action": {"type": "string", "enum": ["add", "rm", "ls"]},
                                                                              "hostname": _S, "backend": _B, "path": _S, "app": _S}}},
+    {"name": "deploy_credits", "annotations": dict(_ACT, readOnlyHint=True, title="Compute credits"),
+     "description": "Compute credits for LogicPacks Deploy backends: balance, burn per hour now and for always-on apps, projected "
+                    "run-out, use per app this month, reset date. 1 credit = 1 app-hour at the smallest size, metered while awake; "
+                    "sleeping is free. No buying: to ask for more pass apply=N with a reason (reviewed by hand).",
+     "inputSchema": {"type": "object", "properties": {"apply": {"type": "integer"}, "reason": _S}}},
+    {"name": "deploy_stats", "annotations": dict(_ACT, readOnlyHint=True, title="Backend analytics"),
+     "description": "How many backend calls an app got: requests per day, 2xx/3xx/4xx/5xx, p50/p95 latency, top 10 paths "
+                    "(templated, no query strings), awake minutes and credits burned, for the last week (default) or month. "
+                    "Owner only; aggregate counts, no visitor data.",
+     "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "period": {"type": "string", "enum": ["week", "month"]}}}},
     {"name": "deploy_ci", "annotations": dict(_ACT, title="CI/CD"),
      "description": "Write .github/workflows/logicpacks-deploy.yml (main -> production, branches -> previews, deleted branch -> "
                     "preview removed) and return the exact `gh secret set` commands (set_secrets=true runs them with the user's gh).",
@@ -1022,7 +1163,17 @@ def mcp_handlers(M):
             args += ["--start", a["start"]]
         if a.get("env_file"):
             args += ["--env-file", a["env_file"]]
+        if a.get("size"):
+            args += ["--size", a["size"]]
+        if a.get("always_on") is not None:
+            args += ["--always-on" if a["always_on"] else "--sleep-when-idle"]
         return M._json(args, cwd=cwd(a), timeout=1800)
+
+    def stats(a):
+        return M._json(["deploy", "stats"] + base(a) + (["--month"] if a.get("period") == "month" else []), cwd=cwd(a))
+
+    def cr(a):
+        return M._json(["deploy", "credits"] + (["--apply", str(a["apply"]), "--reason", a.get("reason") or ""] if a.get("apply") else []))
 
     def link(a):
         return M._json(["deploy", "login", "cloudflare"] + (["--from-clipboard"] if a.get("from_clipboard") else ["--link-only"]))
@@ -1063,4 +1214,5 @@ def mcp_handlers(M):
     def ci(a):
         return M._json(["deploy", "ci"] + base(a) + (["--set-secrets"] if a.get("set_secrets") else []), cwd=cwd(a))
     return {"deploy": dep, "deploy_login_link": link, "deploy_signup": signup, "deploy_status": st, "deploy_logs": logs,
-            "deploy_rollback": rb, "deploy_delete": dl, "deploy_env_set": env, "deploy_domain": dom, "deploy_ci": ci}
+            "deploy_rollback": rb, "deploy_delete": dl, "deploy_env_set": env, "deploy_domain": dom, "deploy_ci": ci,
+            "deploy_credits": cr, "deploy_stats": stats}

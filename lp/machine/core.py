@@ -181,9 +181,15 @@ def persist_save(prov, rec, img):
 
 # ------------------------------------------------------------------ up / down
 def up(image, gpu=None, max_price=None, max_hours=None, provider="auto", space=None, label=None, spot=False,
-       no_health=False, keep_on_fail=False, disk_gb=None, quiet=False, files=None, on=None, allow_rent=False):
-    """files: [(local_path, remote_path)] streamed to the machine before setup.sh (e.g. a user-supplied installer)"""
+       no_health=False, keep_on_fail=False, disk_gb=None, quiet=False, files=None, on=None, allow_rent=False, vast_image=None):
+    """vast_image: an allowlisted base image (lp.gpu.IMAGES) that replaces the recipe's default on Vast.
+    files: [(local_path, remote_path)] streamed to the machine before setup.sh (e.g. a user-supplied installer)"""
     img = images.get(image)
+    if vast_image:
+        from .. import gpu as _gpu
+        if vast_image not in {v["image"] for v in _gpu.IMAGES.values()}:
+            raise LpError("image %s is not on the GPU image allowlist" % vast_image)
+        img["vast_image"] = vast_image
     pname, host_name = choose_provider(img, gpu, provider, on=on, allow_rent=allow_rent)
     prov = providers.get(pname)
     cfg = store.config()

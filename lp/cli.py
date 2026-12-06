@@ -472,6 +472,10 @@ def build_parser():
     _stats.add_parsers(sub)
     from . import deploy as _deploy   # logicpacks deploy: frontends to your Cloudflare, backends to LogicPacks Deploy
     _deploy.add_parsers(sub)
+    from . import gpu as _gpu   # logicpacks gpu: prices, grants, launches (own Vast account or sponsored credits)
+    _gpu.add_parsers(sub)
+    from . import lab as _lab   # lp lab setup|check <lesson>: course labs (scripts from logicpacks.io/labs)
+    _lab.add_parsers(sub)
     _add_recipient_parsers(sub)
     from . import remix as _remix
     _remix.add_parsers(sub)   # remix <github.com/o/r> (Edit this app: fork, clone, pack on mocks, credit) + edit-button

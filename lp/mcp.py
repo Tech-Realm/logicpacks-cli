@@ -117,6 +117,10 @@ from .keyhostcmds import KEYHOST_TOOLS  # noqa: E402  (key hosting + spend caps)
 TOOLS += [t for t in KEYHOST_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 from .stats import MCP_TOOLS as STATS_TOOLS  # noqa: E402  (push_stats: opt-in leaderboard push, preview first)
 TOOLS += [t for t in STATS_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
+from .gpu import MCP_TOOLS as GPU_TOOLS  # noqa: E402
+TOOLS += [t for t in GPU_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
+from .machine.hosted import MCP_TOOLS as MACHINE_TOOLS  # noqa: E402
+TOOLS += [t for t in MACHINE_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 CLIENT = {"name": ""}
 
 
@@ -404,6 +408,22 @@ def _stats_handlers():
 HANDLERS.update(_stats_handlers())
 
 
+def _gpu_handlers():
+    from . import gpu
+    return gpu.mcp_handlers(sys.modules[__name__])
+
+
+HANDLERS.update(_gpu_handlers())
+
+
+def _machine_handlers():
+    from .machine import hosted
+    return hosted.mcp_handlers(sys.modules[__name__])
+
+
+HANDLERS.update(_machine_handlers())
+
+
 def _opt(a, *keys):
     out = []
     for k in keys:
@@ -472,7 +492,9 @@ def handle(msg):
                 data = HANDLERS[name](params.get("arguments") or {})
                 res = {"content": [{"type": "text", "text": json.dumps(data, indent=1)}], "structuredContent": data,
                        "isError": bool(isinstance(data, dict) and data.get("exit_code"))}
-            except (ToolError, util.LpError, KeyError, subprocess.TimeoutExpired) as e:
+            except KeyError as e:   # a required argument is missing: say which one
+                res = {"content": [{"type": "text", "text": "error: missing argument %s" % e}], "isError": True}
+            except (ToolError, util.LpError, subprocess.TimeoutExpired) as e:
                 res = {"content": [{"type": "text", "text": "error: %s" % e}], "isError": True}
         elif method in ("resources/list", "prompts/list"):
             res = {method.split("/")[0]: []}

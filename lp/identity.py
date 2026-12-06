@@ -233,7 +233,31 @@ def cmd_space_leave(a):
     if not me:
         raise LpError("nothing to leave: this machine has no principal")
     r = _reg().delete("/v1/spaces/%s/members/%s" % (_q(a.id), _q(me)))
-    return _out(a, r, "You left %s." % a.id)
+    note = _drop_local_copy(a.id)
+    if isinstance(r, dict):
+        r["local_copy"] = note
+    return _out(a, r, "You left %s.%s" % (a.id, (" " + note) if note else ""))
+
+
+def _drop_local_copy(sid):
+    """After leaving: delete the copy lp downloaded for a space shared with you, unless you changed files in it.
+    Your own spaces (and git spaces) are never touched."""
+    import shutil
+    from . import simple
+    d = simple._space_dir_for(sid)
+    if not os.path.isdir(d) or os.path.isdir(os.path.join(d, ".git")):
+        return ""
+    st = simple._state(d)
+    meta = st.get("_meta") or {}
+    me = util.config().get("handle")
+    if not meta or not meta.get("owner") or meta.get("owner") == me:
+        return ""
+    changed = [n for n, v in st.items() if n != "_meta" and isinstance(v, dict) and v.get("hash")
+               and os.path.isdir(os.path.join(d, n)) and simple.files_hash(os.path.join(d, n)) != v["hash"]]
+    if changed:
+        return "Kept your local copy at %s because you changed %s; delete it when you are done." % (d, ", ".join(sorted(changed)))
+    shutil.rmtree(d, ignore_errors=True)
+    return "Removed the downloaded copy (%s)." % d
 
 
 def cmd_space_transfer(a):
@@ -645,6 +669,14 @@ MCP_TOOLS = [
     {"name": "redeem_link", "annotations": dict(_ACT, title="Join from link"),
      "description": "Join a space, pack or key from a LogicPacks link or code (no account needed; this machine becomes a device "
                     "principal). Downloads the files. Ask the user first.", "inputSchema": _s({"link": _STR}, ["link"])},
+    {"name": "create_space", "annotations": dict(_ACT, title="Create space"),
+     "description": "Create a private space for the user's team or agency (shared packs, keys and members). id: lowercase "
+                    "letters, digits and dashes (e.g. acme-agency). Then add people with invite_to_space. Ask the user first.",
+     "inputSchema": _s({"id": _STR, "title": _STR, "description": _STR,
+                        "visibility": {"type": "string", "enum": ["private", "unlisted"]}}, ["id"])},
+    {"name": "leave_space", "annotations": dict(_ACT, title="Leave space"),
+     "description": "Leave a space someone else shared with the user (the downloaded copy is removed unless the user changed it). "
+                    "Ask the user first.", "inputSchema": _s({"space": _STR}, ["space"])},
     {"name": "space_members", "annotations": dict(_RO, title="Space members"),
      "description": "People in a space and their roles (owner sees roles and pending invites). Read-only.",
      "inputSchema": _s({"space": _STR}, ["space"])},
@@ -685,6 +717,9 @@ def mcp_handlers():
         "link_log": lambda a: M._json(["link", "log", a["id"]]),
         "revoke_link": lambda a: M._json(["link", "revoke", a["id"]]),
         "redeem_link": lambda a: M._json(["join", a["link"]]),
+        "create_space": lambda a: M._json(["space", "new", a["id"]] + opt(a, ("title", "--title"), ("description", "--description"))
+                                          + (["--unlisted"] if a.get("visibility") == "unlisted" else ["--private"])),
+        "leave_space": lambda a: M._json(["space", "leave", a["space"]]),
         "space_members": lambda a: M._json(["space", "members", a["space"]]),
         "invite_to_space": lambda a: M._json(["space", "invite", a["space"], a["user"], "--role", a.get("role") or "viewer"]),
         "remove_member": lambda a: M._json(["space", "remove", a["space"], a["user"]]),
