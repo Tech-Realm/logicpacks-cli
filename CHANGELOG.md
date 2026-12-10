@@ -3,7 +3,29 @@
 All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks keys. Versions are the PyPI versions of
 [`logicpacks`](https://pypi.org/project/logicpacks/); each has a matching GitHub release with checksums from 1.0.21 on.
 
-**Release policy:** at most one release a day, batched, each with notes here. Security fixes may ship sooner.
+**Release policy:** at most one release a day, batched, each with notes here. A second release the same day only for a security fix or a broken install, and its GitHub release notes say why.
+
+## Unreleased
+
+## 1.0.24 (2026-12-10)
+
+- New: managed keys commands (early access: they answer "not enabled for this account yet" until your account is turned on).
+  `logicpacks credits` (balance, `credits usage`, `credits tokens`, `credits revoke`) and `logicpacks ai token|check|models|sponsor`:
+  a per-pack token that works only at the LogicPacks gateway, so a pack or app can call AI models without a provider key. See docs/managed-keys.md.
+- New: `logicpacks space web` prints a link that opens your space page on logicpacks.io signed in (rolling out per account).
+- New: a pack can carry an `app:` block in pack.yaml (a runnable app); `lp pack lint` checks it and `lp push` sends it.
+- New: `lp ssh [machine] [command...]`: a shell on your LogicPacks machine over the fast route. It runs your own `ssh` with a
+  ProxyCommand that carries the ssh bytes in a WebSocket (TLS, port 443) to the closest edge, so typing feels local and it
+  works where port 2200 is blocked; it falls back to the direct route by itself. `lp ssh --config` adds `~/.ssh/config`
+  entries (`ssh <machine>.lp`, scp, rsync, VS Code / Cursor Remote-SSH). `logicpacks machine ssh` uses the same route.
+  No lp? `curl -fsSL https://ssh.logicpacks.io | sh` (Windows: `irm https://ssh.logicpacks.io/ps | iex`) goes straight to a shell.
+- Fix: `lp machine` on a sleeping sandbox said "unreachable": it now waits up to 90 s for the sandbox to wake ("waking the sandbox ...").
+- Fix: `logicpacks space visibility <space> <level>` (and any other signed PATCH) failed with "401 bad request signature": the request body was signed but not sent.
+- PyPI page: says plainly that the license is Apache-2.0 since 1.0.18 (older releases on PyPI still show their old "Proprietary, free to use" label).
+- Releases from 1.0.24 on are published by a public GitHub Actions workflow (`.github/workflows/release.yml`) with PyPI Trusted Publishing (no API token) and PEP 740 attestations on the wheel and sdist. Every file in SHA256SUMS (wheel, sdist, lp.pyz) gets a Sigstore-signed provenance attestation: `gh attestation verify <file> -R Tech-Realm/logicpacks-cli`. OpenSSF Scorecard runs weekly on this repo.
+- Fix: `logicpacks deploy --env-file` on an app's first deploy failed with "no app ... (deploy it first)"; the env is now set and the app created in one step.
+- Fix: LogicPacks Deploy static sites that also have a package.json (tooling, a dev server) are detected as static again.
+- Fix: after an error, the deploy API closes the connection, so the next request is no longer answered with "Bad request syntax".
 
 ## 1.0.23 (2026-12-06)
 

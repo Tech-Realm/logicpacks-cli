@@ -36,6 +36,6 @@ to run these commands for you.
 
 Or: `curl -fsSL https://logicpacks.io/lp.sh | sh`. Setup guide: https://logicpacks.io/setup.md
 
-Open source (Apache-2.0): the CLI and LogicPacks keys, https://github.com/Tech-Realm/logicpacks-cli. The registry is hosted at api.logicpacks.io.
+License: Apache-2.0 (open source) since 1.0.18: the CLI and LogicPacks keys, https://github.com/Tech-Realm/logicpacks-cli. Releases 1.0.17 and older were labelled "Proprietary, free to use"; use 1.0.18 or newer. The registry is hosted at api.logicpacks.io.
 
 <!-- mcp-name: io.logicpacks/logicpacks -->

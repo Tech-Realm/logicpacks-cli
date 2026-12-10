@@ -282,6 +282,13 @@ def cmd_space_visibility(a):
     return _out(a, r, "%s is now %s%s" % (a.id, r["visibility"], (" (" + r["note"] + ")") if r.get("note") else ""))
 
 
+def cmd_space_web(a):
+    """Open your space page signed in: the registry mints a 7-day web session for this account (same as signing in there)."""
+    r = _reg().post("/v1/web/session", {}, auth=True)
+    return _out(a, r, "Your space: %s/@%s\nOpen it signed in (the link signs this browser in; do not share it):\n  %s"
+                % (SITE, r["handle"], r["url"]))
+
+
 def cmd_pack_move(a):
     if "/" not in a.pack:
         raise LpError("give space/pack: lp pack move s1/mypack s2")
@@ -605,6 +612,9 @@ def add_parsers(sub, space_sub, pack_sub):
     x.add_argument("id")
     x.add_argument("visibility", choices=["private", "unlisted", "team", "request-public"])
     x.set_defaults(fn=cmd_space_visibility)
+
+    x = j(space_sub.add_parser("web", help="your space page on logicpacks.io, with a link that opens it signed in"))
+    x.set_defaults(fn=cmd_space_web)
 
     x = j(pack_sub.add_parser("move", help="move a pack to another space (old ref, usage and links keep working)"))
     x.add_argument("pack", help="space/pack")

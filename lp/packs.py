@@ -468,6 +468,8 @@ def publish_root(path, repo=None, quiet=False):
         item["outcome_id"] = p.get("outcome_id")
         item["authored_by"] = lv["authored_by"]
         item["evidence_hash"] = lv["evidence_hash"]
+        if p.get("app"):
+            item["app"] = p["app"]   # app pack: how it runs, what it replaces (kept only where the registry has spaces pages on)
         body["packs"].append(item)
     res = client.Registry().post("/v1/spaces", body, auth=True)
     if not quiet:

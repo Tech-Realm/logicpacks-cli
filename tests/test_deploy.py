@@ -55,6 +55,27 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(fe["kind"], "static")
         self.assertIsNone(be)
 
+    def test_static_site_with_package_json(self):
+        w(self.d, "index.html", "<h1>hi</h1>")
+        w(self.d, "package.json", json.dumps({"scripts": {"dev": "npx serve ."}, "devDependencies": {"prettier": "3"}}))
+        fe, be = deploy.detect(self.d)
+        self.assertEqual(fe["kind"], "static")
+        self.assertIsNone(fe["build"])
+        self.assertIsNone(be)
+
+    def test_express_serving_index_html_is_a_backend(self):
+        w(self.d, "index.html", "<h1>hi</h1>")
+        w(self.d, "package.json", json.dumps({"dependencies": {"express": "4"}}))
+        fe, be = deploy.detect(self.d)
+        self.assertIsNone(fe)
+        self.assertEqual(be["runtime"], "node")
+
+    def test_vite_with_index_html_stays_vite(self):
+        w(self.d, "index.html", "<div id=app></div>")
+        w(self.d, "package.json", json.dumps({"scripts": {"build": "vite build"}, "devDependencies": {"vite": "6"}}))
+        fe, _ = deploy.detect(self.d)
+        self.assertEqual(fe["kind"], "vite")
+
     def test_pack_skips_env_and_junk(self):
         w(self.d, "main.py", "x")
         w(self.d, ".env", "SECRET=1")

@@ -463,6 +463,10 @@ def build_parser():
     x.add_argument("--url", help="use an existing public URL instead of starting a tunnel")
     x.add_argument("--named", help="named tunnel token file (default: quick tunnel)")
     x.set_defaults(fn=_lazy("tunnel", "cmd_host"))
+    x = sub.add_parser("ssh", add_help=False, help="a shell on your LogicPacks machine over the fast route: lp ssh [machine] [command...]; "
+                                                   "lp ssh --config adds ~/.ssh/config entries (ssh <machine>.lp, scp, VS Code)")
+    x.add_argument("words", nargs=argparse.REMAINDER)
+    x.set_defaults(fn=_lazy("sshcmd", "cmd_ssh"))
     from .machine import cli as machine_cli  # lp machine (compute layer), lp/machine/
     machine_cli.add_parser(sub)
     x = sub.add_parser("doctor", help="check install, vault, keyd, registry, cloudflared")
@@ -474,6 +478,8 @@ def build_parser():
     _deploy.add_parsers(sub)
     from . import gpu as _gpu   # logicpacks gpu: prices, grants, launches (own Vast account or sponsored credits)
     _gpu.add_parsers(sub)
+    from . import credits as _credits   # logicpacks credits / ai: managed keys (a token per pack, metered on your credits)
+    _credits.add_parsers(sub)
     from . import lab as _lab   # lp lab setup|check <lesson>: course labs (scripts from logicpacks.io/labs)
     _lab.add_parsers(sub)
     _add_recipient_parsers(sub)
@@ -543,6 +549,12 @@ KEYS_SUB = ("status", "host", "managed", "cap", "caps")
 def main(argv=None):
     _utf8_streams()
     av = list(sys.argv[1:] if argv is None else argv)
+    if av and av[0] == "ssh":   # lp ssh (lp/sshcmd.py): its own small parser; ssh starts `lp ssh --proxy` once per connection
+        from . import sshcmd
+        try:
+            return sshcmd.main(av[1:]) or 0
+        except KeyboardInterrupt:
+            return 130
     if av and av[0] == "keyhost":   # server side of the managed key host (sealer, router); not for owners
         from . import managed
         return managed.cmd_keyhost(av[1:])

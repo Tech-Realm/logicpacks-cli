@@ -1,0 +1,62 @@
+name: release
+# Started by the maintainers' release gate (scripts/release.py) after every check passed. That gate builds the wheel,
+# sdist and lp.pyz, tests and scans them, and creates the draft release v<version> holding exactly those files plus
+# SHA256SUMS. This workflow publishes those same bytes: it checks them against SHA256SUMS, attests their provenance
+# (Sigstore, keyless, tied to this workflow), uploads the wheel and sdist to PyPI through Trusted Publishing with
+# PEP 740 attestations (no API token anywhere), attaches the attestation bundle and publishes the release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "version to publish, e.g. 1.0.24 (the draft release v<version> must exist)"
+        required: true
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Tech-Realm/logicpacks-cli'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: pypi
+      url: https://pypi.org/project/logicpacks/${{ inputs.version }}/
+    permissions:
+      contents: write        # read the draft release, attach the bundle, publish the release
+      id-token: write        # PyPI Trusted Publishing and Sigstore signing
+      attestations: write    # GitHub artifact attestations
+    steps:
+      - name: fetch the gated files from the draft release and check them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $V"; exit 1; }
+          [ "$(gh release view "v$V" -R "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)" = true ] \
+            || { echo "v$V is not a draft release: nothing to publish"; exit 1; }
+          mkdir -p rel dist
+          gh release download "v$V" -R "$GITHUB_REPOSITORY" -D rel
+          (cd rel && sha256sum -c SHA256SUMS)
+          for f in "logicpacks-$V-py3-none-any.whl" "logicpacks-$V.tar.gz" lp.pyz; do
+            grep -q "  $f\$" rel/SHA256SUMS || { echo "$f is not in SHA256SUMS"; exit 1; }
+          done
+          cp "rel/logicpacks-$V-py3-none-any.whl" "rel/logicpacks-$V.tar.gz" dist/
+      - name: attest provenance of every file in SHA256SUMS
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: rel/SHA256SUMS
+      - name: publish to PyPI (Trusted Publishing, PEP 740 attestations)
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+          attestations: true
+      - name: attach the attestation bundle and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ inputs.version }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" rel/attestation.sigstore.json
+          gh release upload "v$V" rel/attestation.sigstore.json -R "$GITHUB_REPOSITORY" --clobber
+          gh release edit "v$V" -R "$GITHUB_REPOSITORY" --draft=false --latest

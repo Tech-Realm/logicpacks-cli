@@ -72,7 +72,7 @@ class Registry:
             ts = str(int(time.time()))
             headers.update({"X-LP-User": handle or "", "X-LP-Time": ts,
                             "X-LP-Sig": b64e(ed25519.sign(sk, signing_payload(method, path, ts, data)))})
-        req = urllib.request.Request(self.base + path, data=data if method in ("POST", "PUT", "DELETE") else None,
+        req = urllib.request.Request(self.base + path, data=data if method not in ("GET", "HEAD") else None,   # PATCH too: the signature covers this body
                                      method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:

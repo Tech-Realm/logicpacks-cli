@@ -1,5 +1,7 @@
 # LogicPacks CLI and LogicPacks keys
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Tech-Realm/logicpacks-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/Tech-Realm/logicpacks-cli)
+
 **Skills, tools and compute for AI agents.** This repository is the open source client side: the `lp` CLI and LogicPacks keys (Apache-2.0).
 
 What's in it ([LogicPacks](https://logicpacks.io)):

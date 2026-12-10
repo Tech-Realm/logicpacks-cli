@@ -29,6 +29,35 @@ lp machine down <id>                           # destroy (do this when done; it 
 lp machine ls | status <id> | spend | images | offers --gpu 4090
 ```
 
+## A shell on your LogicPacks machine: three ways in
+
+Your LogicPacks machine (`logicpacks machine up` with no image, or the first `ssh`) is reached the same three ways everywhere:
+
+```bash
+curl -fsSL https://ssh.logicpacks.io | sh     # one line, Mac and Linux: straight to a shell (Windows: irm https://ssh.logicpacks.io/ps | iex)
+ssh -p 2200 m.logicpacks.io                   # plain ssh, any computer
+https://logicpacks.io/m                       # in the browser, nothing to install
+```
+
+With lp installed the one line is `lp ssh`:
+
+```bash
+lp ssh                      # your last machine (a new key gets the welcome and a first machine)
+lp ssh work                 # the machine named work
+lp ssh work ls -la          # run a command there
+lp ssh ls                   # the front door's commands: ls, new python, snapshot NAME, credits ...
+lp ssh -- htop              # any other command in your last machine
+lp ssh --config             # adds Host entries to ~/.ssh/config: then  ssh work.lp,  scp f work.lp:,  VS Code Remote-SSH host work.lp
+```
+
+`lp ssh` and the one line run your own `ssh`. The only difference from `ssh -p 2200 m.logicpacks.io` is the route: a
+ProxyCommand carries the same ssh bytes inside a WebSocket (TLS, port 443) to the edge closest to you, so typing feels
+local wherever you are, and it works on networks that block port 2200. ssh stays end to end between your ssh client and
+LogicPacks (same host key, your key is the login); the helper only moves bytes. If the fast endpoint cannot be reached
+it uses the direct route and says so in one line. `lp ssh --direct` skips it; `lp ssh --config --remove` takes the
+config entries out. The one line makes an ed25519 key only when you have none, never replaces one, and keeps its small
+helper in `~/.logicpacks/ssh` (no install, no admin rights).
+
 ## Which provider runs it: bring your own compute first
 
 `lp machine up IMAGE` (auto) never spends money unless the owner opted in. Order:

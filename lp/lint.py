@@ -412,7 +412,15 @@ def lint_pack(pack_dir, rep, space_env=None, local_lookup=None):
                 rep.err(py, "env %s is not declared in space.yaml env" % e)
             elif name and space_env[e] and name not in space_env[e]:
                 rep.warn(py, "space.yaml env %s does not list pack %s in its packs" % (e, name))
-    info = {"name": name, "version": str(ver) if ver is not None else None, "category": cat,
+    app = None
+    if "app" in d:   # an app pack: a runnable app (see lp/appmanifest.py); the registry stores its private part apart
+        from . import appmanifest
+        try:
+            appmanifest.clean(d.get("app"))
+            app = d.get("app")
+        except ValueError as e:
+            rep.err(py, str(e))
+    info = {"name": name, "version": str(ver) if ver is not None else None, "category": cat, "app": app,
             "summary": d.get("summary"), "env": env, "tools": (needs or {}).get("tools", []) if isinstance(needs, dict) else [],
             "tested_with": d.get("tested_with"), "path": pack_dir,
             "checks": len((checks or {}).get("checks") or []), "workflow": is_wf, "routes": route_ids,

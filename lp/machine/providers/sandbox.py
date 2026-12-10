@@ -22,6 +22,7 @@ from .. import images, sshx, store
 from .proxmox import ProxmoxProvider, nft_isolation, REAPER, UNIT, TIMER
 from . import Provider, q
 
+WAKE_WAIT = 90   # seconds: the sandbox VM sleeps when idle and wakes on the first ssh (about 30 s)
 CLOUD_IMG = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
 DOCKERFILE = """FROM ubuntu:24.04
 COPY lp/ /opt/lp/
@@ -62,7 +63,18 @@ class SandboxProvider(Provider):
             c = self.host_conn()
         except LpError as e:
             return False, str(e)
-        return (True, "") if sshx.ok(c, timeout=30) else (False, "sandbox host %s unreachable" % c["host"])
+        if sshx.ok(c, timeout=10):
+            return True, ""
+        # a cold sandbox wakes on the first ssh connection and needs about 30 s; keep trying up to WAKE_WAIT
+        sys_say("waking the sandbox (a sleeping one takes about 30 s) ...")
+        deadline = time.monotonic() + WAKE_WAIT
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return False, "sandbox host %s unreachable (waited %d s for it to wake)" % (c["host"], WAKE_WAIT)
+            if sshx.ok(c, timeout=max(5, min(40, left))):
+                return True, ""
+            time.sleep(min(3, max(0, deadline - time.monotonic())))
 
     def host_cmd(self, a):
         if a.action == "status":

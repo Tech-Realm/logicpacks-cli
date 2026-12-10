@@ -168,6 +168,11 @@ def cmd_up(a):
 
 def cmd_ssh(a, name=None):
     argv = ssh_argv(name or getattr(a, "id", None), getattr(a, "cmd", None) or [])
+    try:   # the fast route (lp/sshws.py): same ssh, carried to the closest edge; falls back to the port by itself
+        from .. import sshcmd
+        argv[1:1] = ["-o", "ProxyCommand=" + sshcmd.proxy_command(), "-o", "ServerAliveInterval=30"]
+    except Exception:
+        pass
     return subprocess.call(argv)
 
 

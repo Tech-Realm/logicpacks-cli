@@ -94,6 +94,23 @@ class OrgEvidence(unittest.TestCase):
         finally:
             os.environ.pop("LP_REVIEWERS_VETTED_ONLY", None)
 
+    def test_3_org_rerun_lifts_a_low_claim(self):
+        """documents-toolkit: pushed from a machine without chrome (claim L0, no local runs), sandbox passed 3/3 -> L2."""
+        s, ps = self._space()
+        p = [x for x in ps if x["name"] == "wc"][0]
+        low = dict(p, verification="L0", reliability={"ok": 0, "total": 0})
+        os.environ["LP_REVIEWERS_VETTED_ONLY"] = "1"
+        try:
+            self.assertTrue(self.reg.reg.org_ok(s, low), "test_2 recorded the org re-run for this evidence")
+            self.assertEqual(self.reg.reg.effective_level(s, low)[0], "L2")
+            self.assertEqual(self.reg.reg.effective_level(s, dict(low, verification="L1", reliability={"ok": 1, "total": 1}))[0], "L2")
+            other = dict(low, evidence_hash="sha256:" + "0" * 64)
+            self.assertEqual(self.reg.reg.effective_level(s, other)[0], "L0", "a re-run of different evidence does not count")
+            self.assertEqual(self.reg.reg.effective_level(s, dict(low, evidence_hash=None))[0], "L0", "no evidence hash: no lift")
+        finally:
+            os.environ.pop("LP_REVIEWERS_VETTED_ONLY", None)
+        self.assertEqual(self.reg.reg.effective_level(s, low)[0], "L0", "outside the public registry the claim rules as before")
+
     def _space(self):
         s = self.reg.reg.q("select * from spaces where id='author-tools'", one=True)
         return s, json.loads(s["packs"])

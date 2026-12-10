@@ -25,6 +25,21 @@ server, `lp machine` and the install scripts. Especially:
 
 Reports about the hosted services (api.logicpacks.io, mcp.logicpacks.io, logicpacks.io) are welcome at the same address.
 
+## Verifying a release
+
+From 1.0.24 on, releases are published by [.github/workflows/release.yml](.github/workflows/release.yml) in this
+repository: PyPI Trusted Publishing (no long-lived API token), PEP 740 attestations on PyPI, and a Sigstore-signed
+provenance attestation for every file listed in the release's SHA256SUMS (wheel, sdist, lp.pyz).
+
+```sh
+gh release download v1.0.24 -R Tech-Realm/logicpacks-cli
+sha256sum -c SHA256SUMS                                   # the files match the signed list
+gh attestation verify lp.pyz -R Tech-Realm/logicpacks-cli # built and published by this repo's release workflow
+```
+
+On PyPI, the "Verified details" and "Provenance" sections of each file show the same workflow.
+[OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/Tech-Realm/logicpacks-cli) checks this repository weekly.
+
 ## Supported versions
 
 Only the latest release on PyPI (`logicpacks`) gets security fixes. `logicpacks self-update` or `pipx upgrade logicpacks`

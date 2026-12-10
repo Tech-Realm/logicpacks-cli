@@ -342,7 +342,8 @@ def frontend_at(d):
         out = "build" if "react-scripts" in deps else "dist"
         m = re.search(r"outDir\s*:\s*['\"]([^'\"]+)", _read(os.path.join(d, "vite.config.js")) + _read(os.path.join(d, "vite.config.ts")))
         return {"dir": d, "kind": "vite" if "vite" in deps else "spa", "build": "npm run build", "out": m.group(1) if m else out}
-    if not pkg and os.path.exists(os.path.join(d, "index.html")) and not backend_at(d):
+    if os.path.exists(os.path.join(d, "index.html")) and not backend_at(d):
+        # plain HTML; a package.json without a known framework (tooling, a dev server, linters) does not change that
         return {"dir": d, "kind": "static", "build": None, "out": "."}
     return None
 
