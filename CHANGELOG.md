@@ -22,7 +22,7 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 - Fix: `lp machine` on a sleeping sandbox said "unreachable": it now waits up to 90 s for the sandbox to wake ("waking the sandbox ...").
 - Fix: `logicpacks space visibility <space> <level>` (and any other signed PATCH) failed with "401 bad request signature": the request body was signed but not sent.
 - PyPI page: says plainly that the license is Apache-2.0 since 1.0.18 (older releases on PyPI still show their old "Proprietary, free to use" label).
-- Releases from 1.0.24 on are published by a public GitHub Actions workflow (`.github/workflows/release.yml`) with PyPI Trusted Publishing (no API token) and PEP 740 attestations on the wheel and sdist. Every file in SHA256SUMS (wheel, sdist, lp.pyz) gets a Sigstore-signed provenance attestation: `gh attestation verify <file> -R Tech-Realm/logicpacks-cli`. OpenSSF Scorecard runs weekly on this repo.
+- A public release workflow (`.github/workflows/release.yml`) is now in the repo: PyPI Trusted Publishing (no API token), PEP 740 attestations on the wheel and sdist, and a Sigstore-signed provenance attestation for every file in SHA256SUMS. It is not switched on at PyPI yet, so 1.0.24 itself was uploaded the earlier way and has checksums only. OpenSSF Scorecard runs weekly on this repo.
 - Fix: `logicpacks deploy --env-file` on an app's first deploy failed with "no app ... (deploy it first)"; the env is now set and the app created in one step.
 - Fix: LogicPacks Deploy static sites that also have a package.json (tooling, a dev server) are detected as static again.
 - Fix: after an error, the deploy API closes the connection, so the next request is no longer answered with "Bad request syntax".

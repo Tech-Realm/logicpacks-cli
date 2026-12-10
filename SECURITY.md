@@ -27,17 +27,19 @@ Reports about the hosted services (api.logicpacks.io, mcp.logicpacks.io, logicpa
 
 ## Verifying a release
 
-From 1.0.24 on, releases are published by [.github/workflows/release.yml](.github/workflows/release.yml) in this
-repository: PyPI Trusted Publishing (no long-lived API token), PEP 740 attestations on PyPI, and a Sigstore-signed
-provenance attestation for every file listed in the release's SHA256SUMS (wheel, sdist, lp.pyz).
+Releases are moving to [.github/workflows/release.yml](.github/workflows/release.yml) in this repository: PyPI Trusted
+Publishing (no long-lived API token), PEP 740 attestations on PyPI, and a Sigstore-signed provenance attestation for every
+file listed in the release's SHA256SUMS (wheel, sdist, lp.pyz). A release published that way has a "Verify" section in
+its release notes and can be checked like this:
 
 ```sh
-gh release download v1.0.24 -R Tech-Realm/logicpacks-cli
+gh release download v<version> -R Tech-Realm/logicpacks-cli
 sha256sum -c SHA256SUMS                                   # the files match the signed list
 gh attestation verify lp.pyz -R Tech-Realm/logicpacks-cli # built and published by this repo's release workflow
 ```
 
-On PyPI, the "Verified details" and "Provenance" sections of each file show the same workflow.
+On PyPI, the "Verified details" and "Provenance" sections of each such file show the same workflow.
+Releases up to and including 1.0.24 were uploaded with an API token: they have SHA256SUMS (from 1.0.21 on) and no attestations.
 [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/Tech-Realm/logicpacks-cli) checks this repository weekly.
 
 ## Supported versions
