@@ -5,7 +5,14 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** at most one release a day, batched, each with notes here. A second release the same day only for a security fix or a broken install, and its GitHub release notes say why.
 
-## Unreleased
+## 1.0.25 (2026-12-17)
+
+- New: `lp agent` (also `logicpacks agent`): a light AI agent in your terminal on your LogicPacks AI tokens. Multi-turn sessions with streaming answers; tools for the shell, files (read, write, exact edit), search, web pages, links, a todo list and the LogicPacks CLI itself; asks before changing anything (`--auto` to approve all); `-p "task"` for one task, `--continue` / `--resume <id>` to go on with a saved session; `/help /clear /compact /cost /model /resume /auto`. Usage is shown in tokens; when there are none it says when usage resets, where to apply for an AI grant, and that subscriptions are coming soon. `lp` with nothing after it offers to start it. See docs/agent.md.
+- Managed keys docs: the free-account daily ceiling (`503 free_ceiling`) and the embeddings route (`POST /ai/v1/embeddings`; no embedding models are on offer yet).
+- New: in a LogicPacks machine `logicpacks credits`, `ai check`, `ai models` and `ai token <pack> --write .env` work with no sign-in: they use the machine's own token for its owner (it reads that account's credits and calls models, nothing else). When the account is not enabled they answer "AI keys are not enabled for this account yet".
+- Sign in by link: `logicpacks deploy login` prints a link; sign in (or sign up for free) in the browser, and the page shows a one-time code to paste back (`logicpacks deploy login --code XXXX-XXXX`, or give it to your AI). One sign-in covers backends on LogicPacks compute, GPU, and the pack registry (same handle where free). MCP tool `deploy_signin`.
+- In a LogicPacks machine the link opens as the machine's own account, so a guest signs up in place and keeps its machines; a sign-in made in a machine now wins over the machine's built-in guest key.
+- Security: signing up with the handle and email of an existing account no longer returns a key for it (the email was never confirmed); existing accounts sign in with the link and code.
 
 ## 1.0.24 (2026-12-10)
 

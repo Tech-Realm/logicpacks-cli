@@ -289,6 +289,18 @@ def cmd_space_web(a):
                 % (SITE, r["handle"], r["url"]))
 
 
+def cmd_space_pin(a):
+    """Pin a pack to the top of your space page (6 at most), or unpin it. Does not change who can see the pack."""
+    if a.pack is None:
+        r = _reg().post("/v1/web/space", {}, auth=True)
+        pins = r.get("pinned") or []
+        return _out(a, pins, "\n".join("%d. %s/%s  (%s, %s)" % (i + 1, p["space"], p["pack"], p["kind"], p.get("visibility") or "public")
+                                       for i, p in enumerate(pins)) or "Nothing pinned. Pin one with: lp space pin <pack>")
+    r = _reg().post("/v1/web/space/pin", {"pack": a.pack, "pinned": not a.unpin}, auth=True)
+    return _out(a, r, "%s %s. Pinned now: %s" % ("Unpinned" if a.unpin else "Pinned", a.pack,
+                                                 ", ".join(p["pack"] for p in r["pinned"]) or "nothing"))
+
+
 def cmd_pack_move(a):
     if "/" not in a.pack:
         raise LpError("give space/pack: lp pack move s1/mypack s2")
@@ -615,6 +627,12 @@ def add_parsers(sub, space_sub, pack_sub):
 
     x = j(space_sub.add_parser("web", help="your space page on logicpacks.io, with a link that opens it signed in"))
     x.set_defaults(fn=cmd_space_web)
+    x = j(space_sub.add_parser("pin", help="pin a pack to the top of your space page (6 at most); no pack = list the pins"))
+    x.add_argument("pack", nargs="?", help="pack, or space/pack when the name is in more than one space")
+    x.set_defaults(fn=cmd_space_pin, unpin=False)
+    x = j(space_sub.add_parser("unpin", help="take a pack off the top of your space page"))
+    x.add_argument("pack")
+    x.set_defaults(fn=cmd_space_pin, unpin=True)
 
     x = j(pack_sub.add_parser("move", help="move a pack to another space (old ref, usage and links keep working)"))
     x.add_argument("pack", help="space/pack")

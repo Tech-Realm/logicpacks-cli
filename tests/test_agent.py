@@ -1,0 +1,256 @@
+"""lp agent against a fake gateway: multi-step tool use (write, edit, lp), permissions, session save + continue/resume,
+and the plain messages when there are no AI tokens (new allowance shape and today's 402/403/429). Usage is shown in tokens."""
+import contextlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import types
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from lp import agent  # noqa: E402
+
+
+def call(name, args, cid="c1"):
+    return {"tool_calls": [{"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]}
+
+
+class Fake:
+    """Scripted answers for /chat/completions; each item is a dict (assistant message parts) or (status, body)."""
+
+    def __init__(self):
+        self.script, self.requests, self.balance = [], [], "0.500000"
+        fake = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, code, obj, headers=None):
+                b = json.dumps(obj).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                for k, v in (headers or {}).items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(b)
+
+            def do_GET(self):
+                if self.headers.get("Authorization") != "Bearer lpk_test":
+                    return self._send(401, {"error": {"message": "bad key", "code": "invalid_token"}})
+                if self.path.endswith("/models"):
+                    return self._send(200, {"data": [{"id": "deepseek-flash", "kind": "chat", "price_usd": {"in": 1.2, "out": 4.8}}]})
+                if self.path.endswith("/check"):
+                    return self._send(200, {"ok": True, "balance_usd": float(fake.balance)})
+                self._send(404, {"error": {"message": "no"}})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                fake.requests.append(body)
+                item = fake.script.pop(0) if fake.script else {"content": "done"}
+                if isinstance(item, tuple):
+                    return self._send(item[0], item[1])
+                if not body.get("stream"):
+                    msg = dict({"role": "assistant", "content": None}, **item)
+                    return self._send(200, {"choices": [{"message": msg}], "usage": {"prompt_tokens": 100, "completion_tokens": 10}},
+                                      {"X-LP-Balance-USD": fake.balance})
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("X-LP-Balance-USD", fake.balance)
+                self.end_headers()
+                chunks = []
+                if item.get("content"):
+                    for part in (item["content"][:3], item["content"][3:]):
+                        chunks.append({"choices": [{"delta": {"content": part}}]})
+                for i, tc in enumerate(item.get("tool_calls") or []):
+                    a = tc["function"]["arguments"]
+                    chunks.append({"choices": [{"delta": {"tool_calls": [{"index": i, "id": tc["id"], "type": "function",
+                                                                           "function": {"name": tc["function"]["name"], "arguments": a[:5]}}]}}]})
+                    chunks.append({"choices": [{"delta": {"tool_calls": [{"index": i, "function": {"arguments": a[5:]}}]}}]})
+                chunks.append({"choices": [], "usage": {"prompt_tokens": 1000, "completion_tokens": 50}})
+                for c in chunks:
+                    self.wfile.write(("data: %s\n\n" % json.dumps(c)).encode())
+                self.wfile.write(b"data: [DONE]\n\n")
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = "http://127.0.0.1:%d/ai/v1" % self.srv.server_port
+
+
+def ns(**kw):
+    d = dict(task=[], prompt=None, cont=False, resume=None, list=False, all=False, model=None, auto=False, cwd=None, json=False)
+    d.update(kw)
+    return types.SimpleNamespace(**d)
+
+
+class AgentTest(unittest.TestCase):
+    def setUp(self):
+        self.fake = Fake()
+        self.home = tempfile.mkdtemp(prefix="lpagent-home-")
+        self.work = os.path.realpath(tempfile.mkdtemp(prefix="lpagent-work-"))
+        self.old = {k: os.environ.get(k) for k in ("LP_HOME", "LOGICPACKS_API_KEY", "LOGICPACKS_BASE_URL", "LP_MACHINE_AI", "NO_COLOR")}
+        os.environ.update({"LP_HOME": self.home, "LOGICPACKS_API_KEY": "lpk_test", "LOGICPACKS_BASE_URL": self.fake.url, "NO_COLOR": "1"})
+
+    def tearDown(self):
+        self.fake.srv.shutdown()
+        for k, v in self.old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        shutil.rmtree(self.home, ignore_errors=True)
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def run_agent(self, **kw):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = agent.cmd_agent(ns(cwd=self.work, **kw))
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_three_step_task_with_write_edit_and_lp(self):
+        f = os.path.join(self.work, "hello.py")
+        self.fake.script = [
+            call("write_file", {"path": "hello.py", "content": "print('hello')\n"}),
+            call("edit_file", {"path": "hello.py", "old_string": "hello", "new_string": "hello lp"}, "c2"),
+            call("bash", {"command": "python3 hello.py"}, "c3"),
+            call("lp", {"args": "--version"}, "c4"),
+            {"content": "Done: hello.py prints hello lp."},
+        ]
+        rc, out, _ = self.run_agent(prompt="make hello.py", auto=True)
+        self.assertEqual(rc, 0)
+        with open(f) as fh:
+            self.assertEqual(fh.read(), "print('hello lp')\n")
+        last = self.fake.requests[-1]["messages"]
+        tool_out = [m["content"] for m in last if m["role"] == "tool"]
+        self.assertIn("hello lp", tool_out[2])
+        self.assertTrue(tool_out[3].startswith("lp "), tool_out[3])
+        self.assertIn("Done: hello.py prints hello lp.", out)
+        self.assertEqual(last[0]["role"], "system")
+        self.assertIn("lp pack find", last[0]["content"])
+        self.assertTrue(self.fake.requests[0]["stream"])
+        self.assertEqual(self.fake.requests[0]["model"], "deepseek-flash")
+        self.assertIn("tokens left", out)
+        self.assertNotIn("$", out.split("Done")[1])
+
+    def test_dangerous_steps_need_approval(self):
+        self.fake.script = [call("write_file", {"path": "x.txt", "content": "no"}), {"content": "I wanted to write x.txt."}]
+        rc, out, _ = self.run_agent(prompt="write x")
+        self.assertEqual(rc, 0)
+        self.assertFalse(os.path.exists(os.path.join(self.work, "x.txt")))
+        tool = [m for m in self.fake.requests[-1]["messages"] if m["role"] == "tool"][0]
+        self.assertTrue(tool["content"].startswith("denied"))
+        # read-only tools and read-only lp commands run without asking
+        self.fake.script = [call("lp", {"args": "pack find pdf --help"}), call("read_file", {"path": "."}, "c2"), {"content": "ok"}]
+        self.run_agent(prompt="look")
+        tools = [m["content"] for m in self.fake.requests[-1]["messages"] if m["role"] == "tool"]
+        self.assertFalse(any(t.startswith("denied") for t in tools[-2:]), tools)
+
+    def test_interactive_answers(self):
+        ui = agent.UI(interactive=True)
+        answers = iter(["n", "a"])
+        import builtins
+        orig = builtins.input
+        builtins.input = lambda *_: next(answers)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertFalse(ui.approve("bash", {}, "$ rm -rf x"))
+                self.assertTrue(ui.approve("bash", {}, "$ ls"))
+                self.assertTrue(ui.approve("bash", {}, "$ ls again"))   # always: no question
+        finally:
+            builtins.input = orig
+        self.assertTrue(agent.lp_is_read_only("pack find invoices"))
+        self.assertTrue(agent.lp_is_read_only("gpu launch --help"))
+        self.assertFalse(agent.lp_is_read_only("gpu launch --gpu 3060"))
+        self.assertFalse(agent.lp_is_read_only("deploy"))
+
+    def test_session_continue_and_resume(self):
+        self.fake.script = [{"content": "First answer."}]
+        self.run_agent(prompt="remember the word kiwi")
+        sid = agent.list_sessions(self.work)[0]["id"]
+        self.fake.script = [{"content": "kiwi"}]
+        rc, out, _ = self.run_agent(prompt="what word?", cont=True)
+        msgs = self.fake.requests[-1]["messages"]
+        self.assertIn("remember the word kiwi", [m.get("content") for m in msgs])
+        self.assertEqual(len(agent.list_sessions(self.work)), 1)
+        self.fake.script = [{"content": "still kiwi"}]
+        self.run_agent(prompt="again?", resume=sid[-4:])
+        s = agent.load_session(sid)
+        self.assertEqual([m["content"] for m in s["messages"] if m["role"] == "user"],
+                         ["remember the word kiwi", "what word?", "again?"])
+        rc, out, _ = self.run_agent(list=True)
+        self.assertIn(sid, out)
+
+    def test_interrupted_tool_round_is_repaired(self):
+        s = {"id": "t", "cwd": self.work, "messages": [{"role": "user", "content": "x"}, dict({"role": "assistant"}, **call("bash", {"command": "ls"}))]}
+        a = agent.Agent(agent.Gateway(), s, agent.UI(auto=True))
+        a._repair()
+        self.assertEqual(s["messages"][-1], {"role": "tool", "tool_call_id": "c1", "content": "not run: interrupted"})
+
+    def test_no_tokens_new_shape(self):
+        self.fake.script = [(402, {"error": {"message": "allowance used", "code": "allowance_used", "resets_at": 1893456000,
+                                             "request_grant_url": "https://logicpacks.io/access#grant",
+                                             "subscription": {"status": "coming_soon"}, "tokens_left": 0, "tokens_total": 2000000}})]
+        rc, out, err = self.run_agent(prompt="hi")
+        self.assertEqual(rc, 3)
+        self.assertIn("No AI tokens left.", err)
+        self.assertIn("Used 2M of 2M tokens.", err)
+        self.assertIn("Usage resets: ", err)
+        self.assertIn("Apply for an AI grant: https://logicpacks.io/access#grant", err)
+        self.assertIn("Subscription: coming soon", err)
+        self.assertNotIn("$", err)
+
+    def test_no_tokens_todays_errors(self):
+        self.fake.script = [(403, {"error": {"message": "AI models ... logicpacks.io/access.", "code": "not_enabled"}})]
+        rc, _, err = self.run_agent(prompt="hi")
+        self.assertEqual(rc, 3)
+        self.assertIn("No AI tokens yet.", err)
+        self.assertIn("Apply for an AI grant: https://logicpacks.io/access", err)
+        self.assertIn("Subscription: coming soon", err)
+        self.fake.script = [(402, {"error": {"message": "out of credits", "code": "out_of_credits", "balance_usd": 0}})]
+        rc, _, err = self.run_agent(prompt="hi")
+        self.assertIn("No AI tokens left.", err)
+        self.assertNotIn("$", err)
+        self.fake.script = [(429, {"error": {"message": "daily limit ($0.25)", "code": "account_day_cap"}})]
+        rc, _, err = self.run_agent(prompt="hi")
+        self.assertIn("Usage resets: ", err)
+        self.assertNotIn("$", err)
+
+    def test_rate_limit_is_retried(self):
+        self.fake.script = [(429, {"error": {"message": "too many requests", "code": "rate_limited"}}), {"content": "ok after retry"}]
+        rc, out, _ = self.run_agent(prompt="hi")
+        self.assertEqual(rc, 0)
+        self.assertIn("ok after retry", out)
+
+    def test_tools_direct(self):
+        t = agent.Tools(self.work, agent.UI())
+        p = os.path.join(self.work, "a.txt")
+        with open(p, "w") as f:
+            f.write("one\ntwo\none\n")
+        self.assertIn("appears 2 times", t.run("edit_file", {"path": "a.txt", "old_string": "one", "new_string": "1"}))
+        self.assertIn("2 replacements", t.run("edit_file", {"path": "a.txt", "old_string": "one", "new_string": "1", "replace_all": True}))
+        self.assertIn("a.txt:2: two", t.run("grep", {"pattern": "tw."}))
+        self.assertIn("a.txt", t.run("glob", {"pattern": "*.txt"}))
+        self.assertIn("     2\ttwo", t.run("read_file", {"path": "a.txt"}))
+        self.assertIn("stopped after 1 s timeout", t.run("bash", {"command": "sleep 5", "timeout": 1}))
+        self.assertIn("[exit code 3]", t.run("bash", {"command": "exit 3"}))
+
+    def test_json_and_compact(self):
+        self.fake.script = [{"content": "a"}, {"content": "b"}]
+        self.run_agent(prompt="one")
+        self.run_agent(prompt="two", cont=True)
+        s = agent.list_sessions(self.work)[0]
+        a = agent.Agent(agent.Gateway(), s, agent.UI(auto=True), quiet=True)
+        self.fake.script = [{"content": "SUMMARY: words one and two"}]
+        self.assertIn("compacted", a.compact())
+        self.assertIn("SUMMARY", agent.load_session(s["id"])["messages"][0]["content"])
+        self.fake.script = [{"content": "fine"}]
+        rc, out, _ = self.run_agent(prompt="three", cont=True, json=True)
+        d = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual((d["ok"], d["answer"]), (True, "fine"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -58,7 +58,8 @@ can call it every time an app starts. `--rotate` replaces it and the old one sto
 `GET /v1/models` (or `logicpacks ai models`) lists what your token can use, with your price. Your price is the provider's
 price times a multiplier (4 today).
 
-- Chat: `deepseek-flash`, `deepseek-v4-pro`. Billed per token; streaming works and is metered the same.
+- Chat: `deepseek-flash`, `deepseek-v4-pro`. Billed per token;
+  streaming works and is metered the same. `GET /ai/v1/models` is the live list with prices.
 - Images: `POST /v1/images/generations` `{model, prompt, resolution}`, one image per call, billed per image.
 - Video: `POST /v1/videos` `{model, prompt, seconds, resolution, ratio, first_image_url?}` returns `{id, status}`; poll
   `GET /v1/videos/<id>` until `completed`, then `GET /v1/videos/<id>/content`. Billed when you submit; a job that fails is
@@ -93,6 +94,8 @@ curl "https://api.logicpacks.io/ai/v1/check?live=1" -H "Authorization: Bearer $L
 - If you do not send `max_tokens`, the answer is capped to what your balance covers instead of being refused.
 - The gateway has a daily spend ceiling across everyone. When it is reached calls answer `503` with code
   `daily_ceiling` and a `Retry-After`; it opens again at 00:00 UTC.
+- Accounts that only ever had the free allowance share a smaller part of that ceiling; when it is used up they get `503`
+  with code `free_ceiling` until 00:00 UTC. Accounts with added credits are not affected.
 - Other answers: `401 invalid_token`, `403 not_enabled`, `400 model_not_allowed`, `413 too_large`,
   `429 rate_limited | token_cap | token_day_cap | too_many_at_once`.
 - Every charged answer carries `X-LP-Charged-USD` and `X-LP-Balance-USD`.
@@ -105,6 +108,25 @@ logicpacks ai sponsor my-space/my-app --per-user 0.25 --total 20
 
 Anyone signed in who runs that pack with their own token is paid for by you: up to the per-user cap each and the total
 cap overall. Past a cap, their own credits are used. You must own the space (or use `<your-handle>/<name>`).
+
+## Video jobs
+
+`GET /ai/v1/videos` lists your recent video jobs for the token's pack (id, model, status, created, cost_usd, refunded), so a
+lost job id can be found again. `GET /ai/v1/videos/<id>` gives the status; when the provider does not answer a status check
+you get the last known state with `"stale": true` instead of an error: poll again, and never submit the job a second time.
+
+## Embeddings
+
+`POST /ai/v1/embeddings` takes the OpenAI format (`model`, `input` as a string or a list of up to 256 strings). Models of
+kind `embedding` in `GET /ai/v1/models` are the ones on offer; the list is empty while no embeddings provider is connected.
+
+## In a LogicPacks machine
+
+Nobody signs in. The launcher gives each machine its own token for the machine's owner (`~/.logicpacks/machine.env`,
+readable by the owner only). `logicpacks credits`, `logicpacks ai check`, `logicpacks ai models` and
+`logicpacks ai token <pack> --write .env` work at once. That token reads the owner's balance and usage and calls models;
+it cannot make or revoke tokens, and it stops working when the machine is deleted. When the account is not enabled the
+commands answer "AI keys are not enabled for this account yet". After `logicpacks login` on the machine your own account is used.
 
 ## API (for launchers and account pages)
 
@@ -126,4 +148,5 @@ A web sign-in (`Authorization: Bearer lpw_...`, the session logicpacks.io gives 
 
 A service that signs people in itself (the machine launcher) can be registered as an issuer. It then fetches the token of
 one of its own accounts with `{"pack": "n8n", "account": "<issuer>/<its user id>"}`, signed as the issuer, and writes the
-returned `env` into that person's app.
+returned `env` into that person's app. From the CLI, signed in as the issuer:
+`logicpacks ai token machine/<id> --account <issuer>/<its user id> --scopes ai,account:read --json` (`--rotate` ends the old token).

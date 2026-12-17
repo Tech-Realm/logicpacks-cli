@@ -76,6 +76,14 @@ def _vault():
 
 
 def secret(name, env_names):
+    # In a LogicPacks machine the env carries the machine owner's key; a sign-in made on this machine (vault) wins over it.
+    if name == LPD_KEY and os.environ.get("LP_MACHINE"):
+        try:
+            v = _vault().get(name)
+            if v:
+                return v
+        except Exception:
+            pass
     for e in env_names:
         if os.environ.get(e):
             return os.environ[e]
@@ -104,7 +112,7 @@ def cf_token():
 def lpd_token():
     t = secret(LPD_KEY, ["LPD_TOKEN", "LOGICPACKS_DEPLOY_TOKEN"])
     if not t:
-        raise LpError("no LogicPacks Deploy account on this machine: run `logicpacks deploy login logicpacks --email you@x.pk`")
+        raise LpError("not signed in to LogicPacks on this machine: run `logicpacks deploy login` (a link + a one-time code)")
     return t
 
 
@@ -219,7 +227,70 @@ def login_cloudflare(a):
         else "none (custom domains need a zone in this account)"))
 
 
+CONNECT = os.environ.get("LPD_CONNECT_URL") or "https://logicpacks.io/m/connect"
+
+
+def connect_link():
+    """The sign-in page. With a key already here (a LogicPacks machine), the link opens as that account, so a guest can sign
+    up in place and keep its machines; otherwise the browser's own LogicPacks session decides."""
+    t = secret(LPD_KEY, ["LPD_TOKEN", "LOGICPACKS_DEPLOY_TOKEN"])
+    if t:
+        try:
+            return lpd("POST", "/v1/machines/connect-link", {}, token=t)["url"]
+        except LpError:
+            pass
+    return CONNECT
+
+
+def _registry_login(handle):
+    """Packs (push, publish, sign) use the pack registry identity: take the same handle there when this machine has none."""
+    cur = util.config().get("handle")
+    if cur:
+        return "pack registry: already @%s" % cur
+    if handle.startswith("guest-"):   # no guest_xxxx publisher names on the registry: the person picks one
+        return "pack registry: to push packs pick a name with `lp login --handle <name>`"
+    h = handle.replace("-", "_")
+    try:
+        import contextlib
+        from . import keycmds
+        with contextlib.redirect_stdout(io.StringIO()):
+            keycmds.login(argparse.Namespace(registry=None, handle=h))
+        return "pack registry: @%s" % h
+    except Exception as e:
+        return "pack registry: not signed in (%s); run `lp login --handle <name>` to push packs" % str(e)[:120]
+
+
+def redeem_code(code):
+    d = lpd("POST", "/v1/machines/connect-redeem", {"code": code}, auth=False)
+    store_secret(LPD_KEY, d.pop("token"), API.split("/")[2])
+    d["stored"] = LPD_KEY + " (local vault)"
+    d["packs"] = _registry_login(d["handle"])
+    return _out(d, "Signed in as @%s (%s): %s compute credits. Backends: `logicpacks deploy --backend-only`. GPU: `lp gpu`. %s." % (
+        d["handle"], d.get("tier"), d.get("credits", "?"), d["packs"][0].upper() + d["packs"][1:]))
+
+
+def login_link(a):
+    link = connect_link()
+    nxt = ("Open the link (sign up there if you are new), copy the code it shows, then run "
+           "`logicpacks deploy login --code XXXX-XXXX` (or give the code to your AI).")
+    if OUT["json"] or not sys.stdin.isatty():
+        return _out({"link": link, "next": nxt}, "Sign in to LogicPacks: open this link\n  %s\n%s" % (link, nxt))
+    say("Sign in to LogicPacks (or sign up for free): open this link\n  %s" % link)
+    try:
+        webbrowser.open(link)
+    except Exception:
+        pass
+    code = input("Paste the code from that page: ").strip()
+    if not code:
+        raise LpError("no code: run `logicpacks deploy login` again when you have it")
+    return redeem_code(code)
+
+
 def login_logicpacks(a):
+    if getattr(a, "code", None):
+        return redeem_code(a.code)
+    if not a.email:   # sign in (or sign up) in the browser: link + one-time code
+        return login_link(a)
     handle = a.handle
     if not handle:
         try:
@@ -1014,8 +1085,9 @@ def add_parsers(sub):
     _sizes(x)
     x.set_defaults(fn=run, dcmd=None)
     s = x.add_subparsers(dest="dcmd")
-    y = s.add_parser("login", parents=[common], help="login cloudflare (token link) | login logicpacks (account for backends)")
-    y.add_argument("provider", choices=["cloudflare", "logicpacks"])
+    y = s.add_parser("login", parents=[common], help="login (LogicPacks account: link + code; backends, GPU, packs) | login cloudflare (token link)")
+    y.add_argument("provider", nargs="?", default="logicpacks", choices=["cloudflare", "logicpacks"])
+    y.add_argument("--code", help="the one-time code from the sign-in page")
     y.add_argument("--token-stdin", action="store_true", help="read the Cloudflare token from stdin")
     y.add_argument("--from-clipboard", action="store_true", help="read the Cloudflare token from the clipboard (never printed)")
     y.add_argument("--link-only", action="store_true", help="print the token link and exit")
@@ -1104,6 +1176,11 @@ MCP_TOOLS = [
                     "copied the token call again with from_clipboard=true: it is read from the clipboard into the local vault and "
                     "never printed or sent to LogicPacks.",
      "inputSchema": {"type": "object", "properties": {"from_clipboard": _B}}},
+    {"name": "deploy_signin", "annotations": dict(_ACT, title="Sign in to LogicPacks"),
+     "description": "Sign the user in to their LogicPacks account (backends on LogicPacks compute, GPU, pushing packs). Call with no "
+                    "code: it returns a link; show it to the user, they sign in or sign up there and get a one-time code. Call "
+                    "again with code=<that code>. In a LogicPacks machine the link opens as the machine's own account.",
+     "inputSchema": {"type": "object", "properties": {"code": _S}}},
     {"name": "deploy_signup", "annotations": dict(_ACT, title="LogicPacks Deploy account"),
      "description": "Create/sign in a LogicPacks Deploy account for backends (limited regions; elsewhere use waitlist=true). "
                     "Ask the user for their email and that they accept https://logicpacks.io/deploy/terms first.",
@@ -1185,6 +1262,9 @@ def mcp_handlers(M):
         return M._json(["deploy", "login", "logicpacks", "--email", a["email"]] + (["--handle", a["handle"]] if a.get("handle") else [])
                        + (["--accept-terms"] if a.get("accept_terms") else []))
 
+    def signin(a):
+        return M._json(["deploy", "login", "logicpacks"] + (["--code", a["code"]] if a.get("code") else []))
+
     def st(a):
         return M._json(["deploy", "status"] + base(a), cwd=cwd(a))
 
@@ -1214,6 +1294,6 @@ def mcp_handlers(M):
 
     def ci(a):
         return M._json(["deploy", "ci"] + base(a) + (["--set-secrets"] if a.get("set_secrets") else []), cwd=cwd(a))
-    return {"deploy": dep, "deploy_login_link": link, "deploy_signup": signup, "deploy_status": st, "deploy_logs": logs,
+    return {"deploy": dep, "deploy_login_link": link, "deploy_signup": signup, "deploy_signin": signin, "deploy_status": st, "deploy_logs": logs,
             "deploy_rollback": rb, "deploy_delete": dl, "deploy_env_set": env, "deploy_domain": dom, "deploy_ci": ci,
             "deploy_credits": cr, "deploy_stats": stats}

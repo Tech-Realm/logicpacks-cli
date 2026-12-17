@@ -16,6 +16,11 @@ that only works at our gateway, is tied to your account and one pack, and spends
 
 An app gets: LOGICPACKS_API_KEY, LOGICPACKS_BASE_URL, and for OpenAI SDKs OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL.
 The gateway address is LP_AI_URL, else "ai_url" in the config, else <registry>/ai.
+
+In a LogicPacks machine nobody has to sign in: the launcher gives the machine its own token for the machine's owner
+(file ~/.logicpacks/machine.env or /lpm-run/ai, readable by the owner only). With no `logicpacks login` on the machine,
+`credits`, `ai check`, `ai models` and `ai token` use it: it reads that account's balance and usage and calls models,
+nothing else, and it cannot make or revoke tokens. `ai token <pack>` then answers with the machine's token for every pack.
 """
 import json
 import os
@@ -33,11 +38,53 @@ def ai_url():
     return (os.environ.get("LP_AI_URL") or util.config().get("ai_url") or util.registry_url() + "/ai").rstrip("/")
 
 
+NOT_ENABLED = "AI keys are not enabled for this account yet"
+
+
+def machine():
+    """The machine's own credential as a dict of its KEY=value lines, or None outside a LogicPacks machine.
+    LOGICPACKS_API_KEY is absent when the gateway has not enabled the owner's account (LP_AI_STATUS says why)."""
+    for f in ([os.environ["LP_MACHINE_AI"]] if os.environ.get("LP_MACHINE_AI") else
+              [os.path.join(util.home(), "machine.env"), "/lpm-run/ai"]):
+        try:
+            with open(f, "r", encoding="utf-8") as fh:
+                d = dict(l.strip().split("=", 1) for l in fh if "=" in l and not l.lstrip().startswith("#"))
+        except (OSError, ValueError):
+            continue
+        return {k.replace("export ", "").strip(): v.strip().strip("'\"") for k, v in d.items()}
+    if os.path.isdir("/lpm-run") or os.path.islink(os.path.join(util.home(), "machine.env")):
+        return {}      # a LogicPacks machine whose owner has no token (yet)
+    return None
+
+
+def signed_in():
+    from . import client
+    return bool(util.config().get("handle")) and os.path.exists(client._id_file())
+
+
+def machine_token():
+    """The machine's token when this machine is not signed in with `logicpacks login`; None when there is no machine credential."""
+    if signed_in():
+        return None
+    m = machine()
+    if m is None:
+        return None
+    if not m.get("LOGICPACKS_API_KEY"):
+        raise LpError(NOT_ENABLED if m.get("LP_AI_STATUS", "not_enabled") == "not_enabled" else
+                      "AI keys are not ready on this machine (%s); try again in a minute" % m.get("LP_AI_STATUS"))
+    return m["LOGICPACKS_API_KEY"]
+
+
 def call(method, path, body=None, token=None, sign=True, timeout=40):
     """One request to the gateway: signed as this machine's account, or with a token. Returns the JSON answer."""
     from . import client, ed25519
     u = urllib.parse.urlsplit(ai_url() + path)
     full = u.path + ("?" + u.query if u.query else "")
+    if sign and not token and "/account/" in path:
+        token = machine_token()        # a machine that nobody signed in to: its own token reads the owner's account
+        if token and method != "GET":
+            raise LpError("this machine's token reads your credits and calls models; to make or revoke tokens sign in: "
+                          "logicpacks login --handle <name>")
     if body is not None and sign and not token:
         body = dict(body, nonce=os.urandom(6).hex())       # the gateway refuses the same signed write twice
     data = json.dumps(body).encode() if body is not None else b""
@@ -60,8 +107,11 @@ def call(method, path, body=None, token=None, sign=True, timeout=40):
         try:
             err = json.loads(e.read().decode()).get("error")
             msg = err.get("message") if isinstance(err, dict) else err
+            code = err.get("code") if isinstance(err, dict) else None
         except Exception:
-            msg = e.reason
+            msg, code = e.reason, None
+        if e.code == 403 and code == "not_enabled":
+            raise LpError(NOT_ENABLED)
         raise LpError("%s (%d)" % (msg, e.code))
     except urllib.error.URLError as e:
         raise LpError("gateway %s unreachable: %s" % (ai_url(), e.reason))
@@ -118,8 +168,20 @@ def cmd_revoke(a):
     _out(a, d, "revoked %s" % a.id)
 
 
-def _token(pack, rotate=False, cap=None, day_cap=None, scopes=None):
+def _token(pack, rotate=False, cap=None, day_cap=None, scopes=None, account=None):
+    mt = None if account else machine_token()
+    if mt:   # in a machine: one token for everything on it (the launcher made it; it cannot make more)
+        if rotate or cap is not None or day_cap is not None or scopes:
+            raise LpError("this machine's token is managed by LogicPacks; for your own tokens sign in: logicpacks login --handle <name>")
+        c = call("GET", "/v1/check", token=mt)
+        if not c.get("enabled"):
+            raise LpError(NOT_ENABLED)
+        return {"id": c["token"]["id"], "token": mt, "hint": c["token"]["hint"], "account": c["account"], "pack": c["pack"],
+                "balance_usd": c["balance_usd"], "machine": True,
+                "env": {k: (mt if v == "<token>" else v) for k, v in c["env"].items()}}
     body = {"pack": pack}
+    if account:
+        body["account"] = account
     if rotate:
         body["rotate"] = True
     if cap is not None:
@@ -132,7 +194,8 @@ def _token(pack, rotate=False, cap=None, day_cap=None, scopes=None):
 
 
 def cmd_token(a):
-    d = _token(a.pack, a.rotate, a.cap, a.day_cap, ["account:read"] if a.account_read else None)
+    scopes = [x for x in (a.scopes or "").split(",") if x] or (["account:read"] if a.account_read else None)
+    d = _token(a.pack, a.rotate, a.cap, a.day_cap, scopes, a.account)
     env = "".join("%s=%s\n" % (k, v) for k, v in d["env"].items())
     if a.write:
         old = ""
@@ -153,13 +216,14 @@ def cmd_check(a):
     tok = a.token or os.environ.get("LOGICPACKS_API_KEY")
     if a.pack:
         tok = _token(a.pack)["token"]
+    tok = tok or machine_token()
     if not tok:
         raise LpError("give a pack (logicpacks ai check <pack>), --token, or set LOGICPACKS_API_KEY")
     d = call("GET", "/v1/check" + ("?live=1" if a.live else ""), token=tok)
     lines = ["%s  token %s  pack %s  account @%s  balance %s" % ("OK " if d["ok"] else "NOT READY", d["token"]["hint"], d["pack"],
                                                                  d["account"], _money(d["balance_usd"]))]
     if not d["enabled"]:
-        lines.append("  managed keys are not enabled for this account yet")
+        lines.append("  " + NOT_ENABLED)
     if d.get("sponsored_by"):
         lines.append("  the pack owner @%s pays for this pack (within their caps)" % d["sponsored_by"])
     for p, v in d["providers"].items():
@@ -204,6 +268,50 @@ def cmd_sponsors(a):
     _out(a, d, "\n".join(lines) or "you sponsor no packs")
 
 
+def _own_key(a):
+    """The provider key to store: from the local vault (--key-name), an environment variable (--key-env) or stdin. Never argv."""
+    if a.key_name:
+        from . import vault
+        v = vault.Vault().get(a.key_name)
+        if not v:
+            raise LpError("no key named %s in your vault (logicpacks key ls)" % a.key_name)
+        return v if isinstance(v, str) else v.decode()
+    if a.key_env:
+        v = os.environ.get(a.key_env)
+        if not v:
+            raise LpError("environment variable %s is empty" % a.key_env)
+        return v.strip()
+    if a.key_stdin:
+        return sys.stdin.readline().strip()
+    return None
+
+
+def cmd_pack_key(a):
+    if a.off:
+        d = call("DELETE", "/v1/account/pack-keys?" + urllib.parse.urlencode({"pack": a.pack}), {"pack": a.pack})
+        return _out(a, d, "the key of %s is destroyed on the gateway; calls on it stop now" % a.pack)
+    if not a.provider or not a.models or a.per_user is None or a.total is None:
+        raise LpError("give --provider, --models a,b, --per-user TOKENS and --total TOKENS (and the key: --key-name, --key-env or --key-stdin)")
+    body = {"pack": a.pack, "provider": a.provider, "models": [m.strip() for m in a.models.split(",") if m.strip()],
+            "per_user_cap_tokens": a.per_user, "total_cap_tokens": a.total, "key": _own_key(a)}
+    if a.per_user_day:
+        body["per_user_day_cap_tokens"] = a.per_user_day
+    d = call("PUT", "/v1/account/pack-keys", body)
+    _out(a, d, "%s: your %s key (%s) answers %s for signed-in users: up to %s tokens each, %s in total (used %s)" % (
+        d["pack"], d["provider"], d["key"], ", ".join(d["models"]), d["per_user_cap_tokens"], d["total_cap_tokens"], d["used_tokens"]))
+
+
+def cmd_pack_keys(a):
+    d = call("GET", "/v1/account/pack-keys")
+    lines = []
+    for k in d["pack_keys"]:
+        lines.append("  %-28s %-10s %s  %s  %d of %d tokens, %d calls, %d users" % (
+            k["pack"], k["provider"], k["key"] or "destroyed", "on " if k["enabled"] and k["stored"] else "off", k["used_tokens"],
+            k["total_cap_tokens"], k["calls"], len(k["users"])))
+        lines += ["      @%-24s %d tokens, %d calls" % (u["account"], u["tokens"], u["calls"]) for u in k["users"][:20]]
+    _out(a, d, "\n".join(lines) or "you store no pack keys (providers: %s)" % ", ".join(d["providers"]))
+
+
 def add_parsers(sub):
     c = sub.add_parser("credits", help="your LogicPacks credits: balance, usage, tokens (managed keys)")
     c.add_argument("--json", action="store_true")
@@ -234,6 +342,8 @@ def add_parsers(sub):
     x.add_argument("--cap", type=float, help="lifetime spend cap in USD (-1 removes it)")
     x.add_argument("--day-cap", type=float, help="daily spend cap in USD (-1 removes it)")
     x.add_argument("--account-read", action="store_true", help="a read-only token for the account pack: it reads your balance and usage and cannot call models")
+    x.add_argument("--scopes", help="comma list: ai (call models), account:read (read balance and usage)")
+    x.add_argument("--account", help="issuers only (the machine launcher): the token of one of your own accounts, <your-handle>/<id>")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=cmd_token)
     x = ss.add_parser("check", help="is the token valid, which models, credits left; --live pings upstream")
@@ -256,3 +366,25 @@ def add_parsers(sub):
     x = ss.add_parser("sponsors", help="packs you pay for")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=cmd_sponsors)
+    if os.environ.get("LP_PACK_KEYS") != "1":
+        # `ai pack-key` / `ai pack-keys` (a pack owner's own provider key, stored sealed on the gateway) are held back from
+        # the public CLI until the public "your keys stay on your machine" wording has its exception line. Internal testing:
+        # LP_PACK_KEYS=1. Usage: ai pack-key <space/pack> --provider openai --key-name|--key-env|--key-stdin --models a,b
+        # --per-user TOKENS --total TOKENS | --off ; ai pack-keys
+        return
+    x = ss.add_parser("pack-key", help="your own provider key answers for signed-in users of your pack, within token caps")
+    x.add_argument("pack")
+    x.add_argument("--provider")
+    x.add_argument("--models", help="comma-separated model ids the key may be used for")
+    x.add_argument("--per-user", type=int, help="tokens each signed-in user may use")
+    x.add_argument("--total", type=int, help="tokens all users together may use")
+    x.add_argument("--per-user-day", type=int)
+    x.add_argument("--key-name", help="name of the key in your local vault")
+    x.add_argument("--key-env", help="environment variable that holds the key")
+    x.add_argument("--key-stdin", action="store_true", help="read the key from the first line of stdin")
+    x.add_argument("--off", action="store_true")
+    x.add_argument("--json", action="store_true")
+    x.set_defaults(fn=cmd_pack_key)
+    x = ss.add_parser("pack-keys", help="pack keys you store and who used them")
+    x.add_argument("--json", action="store_true")
+    x.set_defaults(fn=cmd_pack_keys)

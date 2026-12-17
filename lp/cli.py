@@ -480,6 +480,8 @@ def build_parser():
     _gpu.add_parsers(sub)
     from . import credits as _credits   # logicpacks credits / ai: managed keys (a token per pack, metered on your credits)
     _credits.add_parsers(sub)
+    from . import agent as _agent   # lp agent: a light multi-turn agent on the user's LogicPacks AI tokens
+    _agent.add_parsers(sub)
     from . import lab as _lab   # lp lab setup|check <lesson>: course labs (scripts from logicpacks.io/labs)
     _lab.add_parsers(sub)
     _add_recipient_parsers(sub)
@@ -543,6 +545,17 @@ def _utf8_streams():
             pass
 
 
+def _offer_agent():
+    """Bare `lp` in a terminal: offer the agent (never in scripts, pipes or CI)."""
+    try:
+        if os.environ.get("LP_NO_AGENT_OFFER") or os.environ.get("CI") or not (sys.stdin.isatty() and sys.stdout.isatty()):
+            return False
+        ans = input("\nStart lp agent here, an AI that can use these commands for you? [y/N] ")
+    except (EOFError, KeyboardInterrupt, OSError):
+        return False
+    return ans.strip().lower() in ("y", "yes")
+
+
 KEYS_SUB = ("status", "host", "managed", "cap", "caps")
 
 
@@ -575,7 +588,10 @@ def main(argv=None):
     a = p.parse_args(argv)
     if not getattr(a, "fn", None):
         p.print_help()
-        return 2
+        if not av and _offer_agent():
+            a = p.parse_args(["agent"])
+        else:
+            return 2
     if a.cmd not in ("self-update", "keyd", "run", "mcp") and not os.environ.get("LP_NO_UPDATE_CHECK"):
         try:
             from . import selfupdate
