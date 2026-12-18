@@ -1,16 +1,18 @@
-"""LogicPacks Machines (hosted): `logicpacks machine up` gives you a persistent Linux machine on LogicPacks community
+"""LogicPacks Workspaces (hosted): `logicpacks workspace up` gives you a persistent Linux workspace on LogicPacks community
 hardware, reachable with plain ssh (no other install), with snapshots and archive storage. Same account and credits as
 LogicPacks Deploy.
 
-    uvx logicpacks@latest machine up                    a machine (image base, size small) + how to connect
-    logicpacks machine up --from python|node|ai|cyber   an official image, or one of your snapshots
-    logicpacks machine up --repo github.com/o/r         with the repo cloned (logicpacks add --clone)
-    logicpacks machine ssh [name]                       a shell (or: ssh -p 2200 m.logicpacks.io)
-    logicpacks machine snapshot [name] | snapshots | restore <snapshot> | archive [machine] | stop | start | destroy
-    logicpacks machine credits | keys [add PUBKEY] | ports add <port> | images
+    uvx logicpacks@latest workspace up                    a workspace (image base, size small) + how to connect
+    logicpacks workspace up --from python|node|ai|cyber   an official image, or one of your snapshots
+    logicpacks workspace up --repo github.com/o/r         with the repo cloned (logicpacks add --clone)
+    logicpacks workspace ssh [name]                       a shell (or: ssh -p 2200 m.logicpacks.io)
+    logicpacks workspace snapshot [name] | snapshots | restore <snapshot> | archive [machine] | stop | start | destroy
+    logicpacks workspace credits | keys [add PUBKEY] | ports add <port> | images
 
-Without an account, `machine up` creates one tied to your ssh key (guest tier; `--handle` picks the name). Agents: the
+Without an account, `workspace up` creates one tied to your ssh key (guest tier; `--handle` picks the name). Agents: the
 same commands with --json, or the MCP tools machine_up, machine_ssh_info, machine_snapshot, machine_restore, machine_list.
+Workspaces, invites and AI keys on a workspace (`workspace t3 new --folder DIR --share EMAIL`, `workspace share`, `workspace ai-key`):
+lp/machine/t3.py, MCP tools machine_t3_new, machine_t3_list, machine_share, machine_shares, machine_ai_key_new.
 """
 import json
 import os
@@ -40,7 +42,7 @@ def call(method, path="", body=None, auth=True, timeout=600):
         h["Authorization"] = "Bearer " + D.lpd_token()
     code, d = D.http(method, api_base() + path, body, h, timeout=timeout)
     if code >= 300:
-        raise LpError("LogicPacks Machines: %s" % (d.get("error") or d), code=2)
+        raise LpError("LogicPacks Workspaces: %s" % (d.get("error") or d), code=2)
     return d
 
 
@@ -128,8 +130,8 @@ def ssh_argv(name=None, extra=None):
 
 
 def connect_text(m):
-    lines = ["machine %s (%s, %s) is %s" % (m["name"], m["image"], m["size"], m["state"]),
-             "  shell:        logicpacks machine ssh %s     (or: ssh -p %d %s@%s)" % (m["name"], FRONT_PORT, m["name"], FRONT_HOST)]
+    lines = ["workspace %s (%s, %s) is %s" % (m["name"], m["image"], m["size"], m["state"]),
+             "  shell:        logicpacks workspace ssh %s     (or: ssh -p %d %s@%s)" % (m["name"], FRONT_PORT, m["name"], FRONT_HOST)]
     if m.get("ssh_direct"):
         lines.append("  direct TCP:   %s" % m["ssh_direct"])
         lines.append("  VS Code / Cursor Remote-SSH, add to ~/.ssh/config:\n" + "\n".join("    " + l for l in m["ssh_config"].splitlines()))
@@ -194,7 +196,7 @@ def _cur(a):
         return a.machine
     ms = call("GET")["machines"]
     if not ms:
-        raise LpError("no machine yet: logicpacks machine up")
+        raise LpError("no workspace yet: logicpacks workspace up")
     return sorted(ms, key=lambda m: m.get("last_active") or 0)[-1]["name"]
 
 
@@ -205,7 +207,7 @@ def cmd_info(a):
 
 def cmd_snapshot(a):
     s = call("POST", "/%s/snapshot" % _cur(a), {"name": a.name})["snapshot"]
-    return out(s, "snapshot %s saved. Continue from it on a new machine: logicpacks machine up --from %s" % (s["name"], s["name"]))
+    return out(s, "snapshot %s saved. Continue from it on a new workspace: logicpacks workspace up --from %s" % (s["name"], s["name"]))
 
 
 def cmd_snapshots(a):
@@ -221,19 +223,19 @@ def cmd_restore(a):
     names = {m["name"]: m for m in call("GET")["machines"]}
     if a.what in names and names[a.what]["state"] == "archived":
         m = call("POST", "/%s/restore" % a.what, {})["machine"]
-        return out(m, "machine %s is back from the archive.\n%s" % (a.what, connect_text(m)))
+        return out(m, "workspace %s is back from the archive.\n%s" % (a.what, connect_text(m)))
     m = call("POST", "/%s/restore" % _cur(a), {"snapshot": a.what})["machine"]
-    return out(m, "machine %s restored to snapshot %s" % (m["name"], a.what))
+    return out(m, "workspace %s restored to snapshot %s" % (m["name"], a.what))
 
 
 def cmd_simple(a):
     name = getattr(a, "name", None) or _cur(a)
     if a.act == "destroy":
         d = call("DELETE", "/" + name, {})
-        return out(d, "machine %s deleted (named snapshots stay: logicpacks machine snapshots)" % name)
+        return out(d, "workspace %s deleted (named snapshots stay: logicpacks workspace snapshots)" % name)
     m = call("POST", "/%s/%s" % (name, a.act), {})["machine"]
-    extra = {"archive": " (%s MB compressed; logicpacks machine restore %s brings it back)" % (m.get("archive_mb", 0), name)}.get(a.act, "")
-    return out(m, "machine %s: %s%s" % (name, m["state"], extra))
+    extra = {"archive": " (%s MB compressed; logicpacks workspace restore %s brings it back)" % (m.get("archive_mb", 0), name)}.get(a.act, "")
+    return out(m, "workspace %s: %s%s" % (name, m["state"], extra))
 
 
 def cmd_credits(a):
@@ -267,7 +269,7 @@ def cmd_images(a):
 
 # ------------------------------------------------------------------ parser hooks (lp/machine/cli.py)
 def want_hosted(a):
-    """`machine up` goes to LogicPacks Machines when no own/rented provider is asked for: no image, a hosted image name,
+    """`workspace up` goes to LogicPacks Workspaces when no own/rented provider is asked for: no image, a hosted image name,
     --size / --from / --repo / --hosted, or --provider logicpacks."""
     if getattr(a, "provider", "auto") == "logicpacks" or getattr(a, "hosted", False):
         return True
@@ -278,12 +280,12 @@ def want_hosted(a):
 
 
 def add_up_args(x):
-    x.add_argument("--size", choices=["small", "medium", "large"], help="LogicPacks machine size (small 0.5 vCPU/512 MB, 1 credit/h)")
-    x.add_argument("--from", dest="source", help="LogicPacks machine: an image (base, python, node, fullstack, data, ai, cyber) or your snapshot")
-    x.add_argument("--repo", help="LogicPacks machine: clone this GitHub repo there (logicpacks add --clone)")
-    x.add_argument("--name", help="LogicPacks machine name")
-    x.add_argument("--new", action="store_true", help="LogicPacks machine: always a new machine (default: resume your last one)")
-    x.add_argument("--hosted", action="store_true", help="use LogicPacks Machines (default when no image/provider is given)")
+    x.add_argument("--size", choices=["small", "medium", "large"], help="LogicPacks workspace size (small 0.5 vCPU/512 MB, 1 credit/h)")
+    x.add_argument("--from", dest="source", help="LogicPacks workspace: an image (base, python, node, fullstack, data, ai, cyber) or your snapshot")
+    x.add_argument("--repo", help="LogicPacks workspace: clone this GitHub repo there (logicpacks add --clone)")
+    x.add_argument("--name", help="LogicPacks workspace name")
+    x.add_argument("--new", action="store_true", help="LogicPacks workspace: always a new workspace (default: resume your last one)")
+    x.add_argument("--hosted", action="store_true", help="use LogicPacks Workspaces (default when no image/provider is given)")
     x.add_argument("--handle", help="LogicPacks account handle for a first sign-in")
     x.add_argument("--accept-terms", action="store_true", help="accept %s (first sign-in)" % TERMS)
 
@@ -298,41 +300,43 @@ def add_parsers(ms):
             D.OUT["json"] = bool(getattr(a, "json", False))
             return fn(a)
         return run
-    x = J(ms.add_parser("snapshot", help="(LogicPacks machine) save a snapshot: instant, keeps everything on the machine"))
+    x = J(ms.add_parser("snapshot", help="(LogicPacks workspace) save a snapshot: instant, keeps everything on the workspace"))
     x.add_argument("name", nargs="?")
     x.add_argument("--machine")
     x.set_defaults(fn=wrap(cmd_snapshot))
-    x = J(ms.add_parser("snapshots", help="(LogicPacks machine) your snapshots"))
+    x = J(ms.add_parser("snapshots", help="(LogicPacks workspace) your snapshots"))
     x.set_defaults(fn=wrap(cmd_snapshots))
-    x = J(ms.add_parser("restore", help="(LogicPacks machine) restore <snapshot> into your machine, or bring an archived machine back"))
+    x = J(ms.add_parser("restore", help="(LogicPacks workspace) restore <snapshot> into your workspace, or bring an archived workspace back"))
     x.add_argument("what")
     x.add_argument("--machine")
     x.set_defaults(fn=wrap(cmd_restore))
-    for act, h in (("archive", "compress a machine to archive storage (frees the fast disk; restore brings it back)"),
-                   ("stop", "stop a machine (no credits while stopped; files stay)"), ("start", "start a stopped machine"),
-                   ("destroy", "delete a machine (named snapshots stay)")):
-        x = J(ms.add_parser(act, help="(LogicPacks machine) " + h))
+    for act, h in (("archive", "compress a workspace to archive storage (frees the fast disk; restore brings it back)"),
+                   ("stop", "stop a workspace (no credits while stopped; files stay)"), ("start", "start a stopped workspace"),
+                   ("destroy", "delete a workspace (named snapshots stay)")):
+        x = J(ms.add_parser(act, help="(LogicPacks workspace) " + h))
         x.add_argument("name", nargs="?")
         x.set_defaults(fn=wrap(cmd_simple), act=act)
-    x = J(ms.add_parser("info", help="(LogicPacks machine) connection info: ssh command, direct TCP port, VS Code config"))
+    x = J(ms.add_parser("info", help="(LogicPacks workspace) connection info: ssh command, direct TCP port, VS Code config"))
     x.add_argument("name", nargs="?")
     x.set_defaults(fn=wrap(cmd_info))
-    x = J(ms.add_parser("hosted", help="(LogicPacks machine) list your LogicPacks machines, snapshots and credits"))
+    x = J(ms.add_parser("hosted", help="(LogicPacks workspace) list your LogicPacks workspaces, snapshots and credits"))
     x.set_defaults(fn=wrap(cmd_ls))
-    x = J(ms.add_parser("credits", help="(LogicPacks machine) credits balance and burn"))
+    x = J(ms.add_parser("credits", help="(LogicPacks workspace) credits balance and burn"))
     x.set_defaults(fn=wrap(cmd_credits))
-    x = J(ms.add_parser("keys", help="(LogicPacks machine) ssh keys that open your account: keys | keys add [PUBKEY]"))
+    x = J(ms.add_parser("keys", help="(LogicPacks workspace) ssh keys that open your account: keys | keys add [PUBKEY]"))
     x.add_argument("action", nargs="?", choices=["ls", "add"], default="ls")
     x.add_argument("pubkey", nargs="?")
     x.add_argument("--label")
     x.set_defaults(fn=wrap(cmd_keys))
-    x = J(ms.add_parser("ports", help="(LogicPacks machine) public TCP ports: ports | ports add <port>"))
+    x = J(ms.add_parser("ports", help="(LogicPacks workspace) public TCP ports: ports | ports add <port>"))
     x.add_argument("action", nargs="?", choices=["ls", "add"], default="ls")
     x.add_argument("port", nargs="?", type=int)
     x.add_argument("--machine")
     x.set_defaults(fn=wrap(cmd_ports))
-    x = J(ms.add_parser("catalog", help="(LogicPacks machine) official images: base, python, node, fullstack, data, ai, cyber"))
+    x = J(ms.add_parser("catalog", help="(LogicPacks workspace) official images: base, python, node, fullstack, data, ai, cyber"))
     x.set_defaults(fn=wrap(cmd_images))
+    from . import t3   # workspaces, invites and AI keys on a machine: t3 new|ls|stop|open|activity, share, shares, unshare, ai-key
+    t3.add_parsers(ms)
 
 
 # ------------------------------------------------------------------ MCP
@@ -340,27 +344,27 @@ _S = {"type": "string"}
 _RO = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": True}
 _ACT = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True}
 MCP_TOOLS = [
-    {"name": "machine_up", "annotations": dict(_ACT, title="Get a LogicPacks machine"),
-     "description": "Give the user a persistent Linux machine on LogicPacks (ssh access, snapshots, archive; free credits). Resumes "
-                    "their last machine unless new=true. image: base|python|node|fullstack|data|ai|cyber or one of their "
+    {"name": "machine_up", "annotations": dict(_ACT, title="Get a LogicPacks workspace"),
+     "description": "Give the user a persistent Linux workspace on LogicPacks (ssh access, snapshots, archive; free credits). Resumes "
+                    "their last workspace unless new=true. image: base|python|node|fullstack|data|ai|cyber or one of their "
                     "snapshots. repo: github.com/owner/repo to clone there (logicpacks add --clone). Returns the ssh command, "
-                    "the direct TCP port and a VS Code Remote-SSH config. Free machines run on community hardware: "
+                    "the direct TCP port and a VS Code Remote-SSH config. Free workspaces run on community hardware: "
                     "tell the user to expect outages and snapshot often.",
      "inputSchema": {"type": "object", "properties": {"image": _S, "size": {"type": "string", "enum": ["small", "medium", "large"]},
                                                       "repo": _S, "name": _S, "new": {"type": "boolean"}, "handle": _S}}},
-    {"name": "machine_ssh_info", "annotations": dict(_RO, title="Machine connection info"),
-     "description": "How to connect to the user's LogicPacks machine (default: the last used): ssh command, direct TCP port, "
+    {"name": "machine_ssh_info", "annotations": dict(_RO, title="Workspace connection info"),
+     "description": "How to connect to the user's LogicPacks workspace (default: the last used): ssh command, direct TCP port, "
                     "VS Code / Cursor Remote-SSH config.",
      "inputSchema": {"type": "object", "properties": {"name": _S}}},
-    {"name": "machine_snapshot", "annotations": dict(_ACT, title="Snapshot a machine"),
-     "description": "Save an instant snapshot of the user's LogicPacks machine (everything on it). Continue from it later with "
+    {"name": "machine_snapshot", "annotations": dict(_ACT, title="Snapshot a workspace"),
+     "description": "Save an instant snapshot of the user's LogicPacks workspace (everything on it). Continue from it later with "
                     "machine_up image=<snapshot> or machine_restore.",
      "inputSchema": {"type": "object", "properties": {"name": _S, "machine": _S}}},
-    {"name": "machine_restore", "annotations": dict(_ACT, title="Restore a machine"),
-     "description": "Restore the user's machine to a snapshot (snapshot=<name>), or bring an archived machine back (snapshot=<machine name>).",
+    {"name": "machine_restore", "annotations": dict(_ACT, title="Restore a workspace"),
+     "description": "Restore the user's workspace to a snapshot (snapshot=<name>), or bring an archived workspace back (snapshot=<workspace name>).",
      "inputSchema": {"type": "object", "required": ["snapshot"], "properties": {"snapshot": _S, "machine": _S}}},
-    {"name": "machine_list", "annotations": dict(_RO, title="List machines"),
-     "description": "The user's LogicPacks machines (state, image, size), snapshots, credits and storage.",
+    {"name": "machine_list", "annotations": dict(_RO, title="List workspaces"),
+     "description": "The user's LogicPacks workspaces (state, image, size), snapshots, credits and storage.",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
 

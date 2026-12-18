@@ -451,10 +451,18 @@ def build_parser():
     x = sub.add_parser("grants", help="list grants (given and received)")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("keycmds", "grants"))
-    x = sub.add_parser("login", help="sign in: pick your @handle (asks, with a suggestion) and register this machine's key")
-    x.add_argument("--handle")
+    x = sub.add_parser("login", help="sign in to LogicPacks in the browser; this computer gets its own key (deploy, agent, MCP, CI). "
+                                     "--handle NAME: the pack-registry signing key instead")
+    x.add_argument("--handle", help="pack registry: pick your @handle and register this computer's signing key (publishing packs)")
     x.add_argument("--registry")
-    x.set_defaults(fn=_lazy("keycmds", "login"))
+    x.add_argument("--no-browser", action="store_true", help="print the link only (SSH sessions, servers)")
+    x.add_argument("--start", action="store_true", help="for agents: print the link and code as JSON, then run --finish")
+    x.add_argument("--finish", action="store_true", help="for agents: wait for the approval started with --start")
+    x.add_argument("--force", action="store_true", help=argparse.SUPPRESS)
+    x.add_argument("--json", action="store_true")
+    x.set_defaults(fn=_lazy("lplogin", "login"))
+    x = sub.add_parser("logout", help="forget this computer's LogicPacks key (lp login)")
+    x.set_defaults(fn=_lazy("lplogin", "logout"))
     x = sub.add_parser("whoami", help="the principal this machine acts as: @handle, or ~device (no account)")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("identity", "cmd_whoami"))
@@ -463,8 +471,8 @@ def build_parser():
     x.add_argument("--url", help="use an existing public URL instead of starting a tunnel")
     x.add_argument("--named", help="named tunnel token file (default: quick tunnel)")
     x.set_defaults(fn=_lazy("tunnel", "cmd_host"))
-    x = sub.add_parser("ssh", add_help=False, help="a shell on your LogicPacks machine over the fast route: lp ssh [machine] [command...]; "
-                                                   "lp ssh --config adds ~/.ssh/config entries (ssh <machine>.lp, scp, VS Code)")
+    x = sub.add_parser("ssh", add_help=False, help="a shell on your LogicPacks workspace over the fast route: lp ssh [workspace] [command...]; "
+                                                   "lp ssh --config adds ~/.ssh/config entries (ssh <workspace>.lp, scp, VS Code)")
     x.add_argument("words", nargs=argparse.REMAINDER)
     x.set_defaults(fn=_lazy("sshcmd", "cmd_ssh"))
     from .machine import cli as machine_cli  # lp machine (compute layer), lp/machine/
@@ -476,10 +484,14 @@ def build_parser():
     _stats.add_parsers(sub)
     from . import deploy as _deploy   # logicpacks deploy: frontends to your Cloudflare, backends to LogicPacks Deploy
     _deploy.add_parsers(sub)
+    from . import cflogin as _cflogin   # lp cloudflare login|status|logout|use: the user's own Cloudflare (wrangler device sign-in)
+    _cflogin.add_parsers(sub)
     from . import gpu as _gpu   # logicpacks gpu: prices, grants, launches (own Vast account or sponsored credits)
     _gpu.add_parsers(sub)
     from . import credits as _credits   # logicpacks credits / ai: managed keys (a token per pack, metered on your credits)
     _credits.add_parsers(sub)
+    from . import accesskeys as _accesskeys   # lp access-keys: managed keys on logicpacks.io/access (`lp keys` is the vault overlay)
+    _accesskeys.add_parsers(sub)
     from . import agent as _agent   # lp agent: a light multi-turn agent on the user's LogicPacks AI tokens
     _agent.add_parsers(sub)
     from . import lab as _lab   # lp lab setup|check <lesson>: course labs (scripts from logicpacks.io/labs)
@@ -559,8 +571,23 @@ def _offer_agent():
 KEYS_SUB = ("status", "host", "managed", "cap", "caps")
 
 
+def _machine_env(path="/etc/lpm/env"):
+    """Inside a LogicPacks machine: LPD_TOKEN, LP_MACHINE and LP_HANDLE from the machine's own env file when this shell
+    did not load it (a terminal that is not a login shell, e.g. the Workspace's integrated terminal)."""
+    if os.environ.get("LPD_TOKEN") or not os.path.isfile(path):
+        return
+    try:
+        for line in open(path):
+            k, _, v = line.strip().replace("export ", "", 1).partition("=")
+            if k in ("LPD_TOKEN", "LP_MACHINE", "LP_HANDLE") and v:
+                os.environ.setdefault(k, v.strip().strip("'\""))
+    except OSError:
+        pass
+
+
 def main(argv=None):
     _utf8_streams()
+    _machine_env()
     av = list(sys.argv[1:] if argv is None else argv)
     if av and av[0] == "ssh":   # lp ssh (lp/sshcmd.py): its own small parser; ssh starts `lp ssh --proxy` once per connection
         from . import sshcmd

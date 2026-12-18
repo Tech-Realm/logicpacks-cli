@@ -9,7 +9,8 @@ CLI itself.
   lp agent --auto                approve every step without asking (careful)
 
 In a session: /help lists the commands. Ctrl-C stops the current answer or command; Ctrl-C again at the prompt (or Ctrl-D) quits.
-The key: LOGICPACKS_API_KEY, else this LogicPacks machine's own key, else your signed-in account (logicpacks login).
+The key: LOGICPACKS_API_KEY, else this LogicPacks machine's own key, else this computer's `lp login` key, else your
+signed-in pack-registry account.
 Usage is shown in tokens.
 """
 import argparse
@@ -35,15 +36,16 @@ from . import __version__, util
 from .util import LpError
 
 DEFAULT_MODEL = "deepseek-flash"
-GRANT_URL = "https://logicpacks.io/access"
+GRANT_URL = "https://logicpacks.io/access?request=ai"
+TOKENS_PER_USD = 450000              # the access layer shows AI grants as tokens at this rate (logicpacks.io/access)
 MAX_TOOL_OUT = 30000
 MAX_STEPS = 60                      # tool rounds in one turn before it stops and asks
 COMPACT_AT = 90000                  # estimated tokens of history before an automatic /compact
 PROJECT_FILES = ("AGENTS.md", "LOGICPACKS.md", "CLAUDE.md")
 ALLOWANCE_CODES = {"out_of_credits", "not_enabled", "account_day_cap", "key_day_limit", "key_total_limit", "token_cap",
                    "token_day_cap", "free_ceiling", "no_grant", "needs_grant", "allowance_used", "out_of_tokens",
-                   "insufficient_quota", "account_blocked", "usage_limit", "allowance_exhausted", "grant_used"}
-DAY_CODES = {"account_day_cap", "key_day_limit", "token_day_cap", "free_ceiling"}
+                   "insufficient_quota", "account_blocked", "usage_limit", "allowance_exhausted", "grant_used", "daily_ceiling"}
+DAY_CODES = {"account_day_cap", "key_day_limit", "token_day_cap", "free_ceiling", "daily_ceiling"}
 
 RULES = """Work like this:
 1. Before you start, list what is missing: keys, credits, files, decisions. Ask for all of it in one message. If the idea has a problem, say so plainly.
@@ -117,8 +119,8 @@ def next_utc_midnight():
 
 def is_allowance(status, err):
     code = (err or {}).get("code") or ""
-    if (err or {}).get("request_grant_url") or (err or {}).get("resets_at") or (err or {}).get("subscription"):
-        return status in (402, 403, 429) or code in ALLOWANCE_CODES
+    if (err or {}).get("limit") or (err or {}).get("request_grant_url") or (err or {}).get("subscription"):
+        return status in (402, 403, 429, 503) or code in ALLOWANCE_CODES
     if status == 402:
         return True
     return code in ALLOWANCE_CODES
@@ -127,14 +129,18 @@ def is_allowance(status, err):
 def allowance_text(status, err, ever=None):
     """The plain message for 'no tokens': when usage comes back (if it does), where to apply for a grant, subscription."""
     err = err or {}
-    code = err.get("code") or ""
-    none_yet = code in ("not_enabled", "no_grant", "needs_grant") or ever is False
+    code, limit = err.get("code") or "", err.get("limit") or ""
+    none_yet = limit == "no_grant" or code in ("not_enabled", "no_grant", "needs_grant") or ever is False
     if code == "account_blocked":
         head = "This account cannot use AI right now."
     elif none_yet:
         head = "No AI tokens yet."
-    elif code in ("key_day_limit", "key_total_limit", "token_cap", "token_day_cap"):
-        head = "This key reached its limit."
+    elif code == "daily_ceiling":
+        head = "AI is paused for today: everyone's daily limit is reached."
+    elif limit == "key_total" or code in ("key_total_limit", "token_cap"):
+        head = "This key used all the tokens it may use."
+    elif limit == "daily" or code in DAY_CODES:
+        head = "Today's AI tokens are used up."
     else:
         head = "No AI tokens left."
     lines = [head]
@@ -142,7 +148,9 @@ def allowance_text(status, err, ever=None):
     if total:
         lines.append("Used %s of %s tokens." % (fmt_tokens(max(0, int(total) - int(left or 0))), fmt_tokens(total)))
     resets = err.get("resets_at")
-    if not resets and code in DAY_CODES:
+    if not resets and isinstance(err.get("resets_in_s"), (int, float)):
+        resets = time.time() + err["resets_in_s"]
+    if not resets and (limit == "daily" or code in DAY_CODES):
         resets = next_utc_midnight()
     if resets:
         lines.append("Usage resets: %s" % _when(resets))
@@ -180,8 +188,11 @@ class Gateway:
             if key:
                 base = (credits.machine() or {}).get("LOGICPACKS_BASE_URL") or base
         if not key:
+            from . import lplogin
+            key = lplogin.stored_key()      # `lp login`: this computer's own key
+        if not key:
             if not credits.signed_in():
-                raise Allowance("Sign in first: logicpacks deploy login   (or: logicpacks login --handle <name>)\n" +
+                raise Allowance("Sign in first: lp login\n" +
                                 allowance_text(403, {"code": "not_enabled"}))
             try:
                 d = credits._token("cli")
@@ -273,33 +284,19 @@ class Gateway:
         return d
 
     def refresh(self, used_tokens=0):
-        """Read the balance again (a free GET) and remember where we started, to measure what a token really costs."""
+        """Read the balance again (a free GET)."""
         try:
             self.check()
         except (LpError, Allowance, ValueError, OSError):
-            return
-        if self.balance_usd is not None and self._start is None:
-            self._start = (self.balance_usd, used_tokens)
+            pass
 
-    _start = None
-
-    def tokens_left(self, model, used_tokens=0):
-        """Tokens left: the gateway's own figure when it gives one. Else the balance turned into tokens: at the rate measured in
-        this run once enough was used (agents re-send history, which the provider caches cheaply), before that at a typical
-        agent mix of this model's prices (mostly cached input)."""
+    def tokens_left(self, model=None, used_tokens=0):
+        """Tokens left: the gateway's own figure when it gives one, else the balance in tokens at the rate the access page uses."""
         if self.allow.get("tokens_left") is not None:
             return int(self.allow["tokens_left"]), self.allow.get("tokens_total") or self.allow.get("allowance_tokens")
         if self.balance_usd is None:
             return None, None
-        if self._start and used_tokens - self._start[1] > 20000 and self._start[0] > self.balance_usd:
-            per_tok = (self._start[0] - self.balance_usd) / float(used_tokens - self._start[1])
-            return int(self.balance_usd / per_tok), None
-        p = self.load_prices().get(model)
-        if not p:
-            return None, None
-        cached = p.get("cached") if isinstance(p.get("cached"), (int, float)) else p.get("in")
-        per_m = 0.9 * float(cached or 0) + 0.08 * float(p.get("in") or 0) + 0.02 * float(p.get("out") or 0)
-        return (int(self.balance_usd / per_m * 1e6) if per_m > 0 else None), None
+        return int(max(0.0, self.balance_usd) * TOKENS_PER_USD), None
 
     def chat(self, body, on_text=None):
         """One completion. Streams when on_text is given. Returns (message dict, usage dict)."""
@@ -371,7 +368,7 @@ TOOLS = [
     _schema("bash", "Run a shell command in the working folder and get its output (stdout+stderr, exit code). Use for git, tests, "
             "installs, builds. Default timeout 120 s, max 600.", {"command": S, "timeout": I}, ["command"]),
     _schema("lp", "Run the LogicPacks CLI (this same lp). Give the arguments after `lp`, e.g. `pack find \"pdf invoices\"`, "
-            "`machine ls`, `gpu prices`, `deploy --help`.", {"args": S, "timeout": I}, ["args"]),
+            "`workspace ls`, `gpu prices`, `deploy --help`.", {"args": S, "timeout": I}, ["args"]),
     _schema("read_file", "Read a text file with line numbers. offset = first line (1-based), limit = number of lines.",
             {"path": S, "offset": I, "limit": I}, ["path"]),
     _schema("write_file", "Create or overwrite a file with the full content.", {"path": S, "content": S}, ["path", "content"]),
@@ -386,12 +383,14 @@ TOOLS = [
             "in_progress or done.", {"todos": {"type": "array", "items": {"type": "object", "properties": {
                 "content": S, "status": {"type": "string", "enum": ["pending", "in_progress", "done"]}}, "required": ["content", "status"]}}},
             ["todos"]),
-    _schema("open_url", "Open a link in the person's browser (in a LogicPacks machine the browser terminal shows it).", {"url": S}, ["url"]),
+    _schema("open_url", "Open a link in the person's browser (in a LogicPacks workspace the browser terminal shows it).", {"url": S}, ["url"]),
 ]
 SAFE = {"read_file", "glob", "grep", "list_dir", "todo_write"}
 LP_READ = ("pack find", "pack use", "pack lint", "pack diff", "packs", "whoami", "credits", "ai check", "ai models", "machine ls",
            "machine status", "machine images", "gpu prices", "gpu offers", "gpu credits", "gpu ls", "spaces search", "spaces categories",
-           "status", "doctor", "grants", "invites", "runs", "keys", "key ls", "routes", "--version", "agent --list")
+           "status", "doctor", "grants", "invites", "runs", "keys", "key ls", "routes", "--version", "agent --list",
+           "machine t3 ls", "machine t3 activity", "machine shares", "machine ai-key ls", "access-keys ls") + tuple("workspace" + c[7:] for c in ("machine ls", "machine status", "machine images", "machine t3 ls",
+           "machine t3 activity", "machine shares", "machine ai-key ls"))   # lp workspace = lp machine (the new name)
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", "dist", "build", ".next"}
 
 
@@ -481,6 +480,7 @@ class Tools:
         if argv[2:3] == ["agent"] and "--list" not in argv:
             return "error: do not start another agent from inside the agent"
         env = dict(os.environ, LP_NO_UPDATE_CHECK="1", LP_NO_NOTICES="1", NO_COLOR="1")
+        env.setdefault("LP_AGENT", "lp-agent")   # secrets lp makes (AI keys) go to a 0600 file, not into the chat or the session
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         if ".pyz" not in root:
             env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
@@ -681,25 +681,40 @@ def project_instructions(cwd):
     return "\n\n".join(reversed(found))[:40000]
 
 
+WORKSPACES = (
+    "Multiplayer Coding projects in this workspace (the code editor, one per folder, each with its own URL):\n"
+    "- 'start a project in folder X and give me a URL' -> lp `workspace t3 new --folder X` (prints the sign-in URL; "
+    "give it to the person). Other starts: `--scratch`, `--git <url>`, `--zip <file>`, `--title T`.\n"
+    "- '... and share it with Y' (an email or @handle) -> add `--share Y --role developer` (viewer if they should only look). "
+    "It prints an invite link; when it says it was not emailed, give the person the link to send.\n"
+    "- share something already running -> `workspace share t3:<id> Y` (or a port: `workspace share 3000 Y`); list projects with "
+    "`workspace t3 ls`, invites with `workspace shares --activity`, revoke with `workspace unshare <invite>`.\n"
+    "- what someone did in a project -> `workspace t3 activity <id>`; a fresh link -> `workspace t3 open <id>`; stop -> `workspace t3 stop <id>`.\n"
+    "- a managed AI key for someone or a script -> `workspace ai-key new <label>` (bills the person's account; it is saved to a "
+    "file, never print or paste the key itself); `workspace ai-key ls`, `workspace ai-key revoke <label>`.\n"
+    "Sharing and new keys reach other people or spend: say what you will do, then do it when asked.")
+
+
 def system_prompt(cwd, model):
     machine = in_machine()
     parts = [
         "You are lp agent, the LogicPacks agent in the person's terminal (lp %s, model %s). You work in %s on %s. Today is %s." % (
-            __version__, model, cwd, "a LogicPacks machine (Linux)" if machine else sys.platform, time.strftime("%Y-%m-%d")),
+            __version__, model, cwd, "a LogicPacks workspace (Linux)" if machine else sys.platform, time.strftime("%Y-%m-%d")),
         "Be brief. Do the work with the tools instead of describing it. Read a file before you edit it. Prefer edit_file over "
         "write_file for changes. Run tests or the program to check your work. Never print secrets or API keys; never ask the person "
         "to paste a raw key in chat (use `lp key add` and sealed placeholders through `lp run`). For multi-step work keep a todo list.",
-        "LogicPacks: use the lp tool for packs (ready, verified outcomes), machines, GPUs, deploys, credits and keys. Before you build "
+        "LogicPacks: use the lp tool for packs (ready, verified outcomes), workspaces, GPUs, deploys, credits and keys. Before you build "
         "something yourself, run `lp pack find \"<topic>\"`. Use `lp <cmd> --help` when unsure about flags. Commands:\n" + lp_reference(),
         RULES,
         "AI usage is counted in tokens. Never talk about dollars for the person's AI allowance. If they ask for more: "
         "apply for an AI grant at %s; subscriptions are coming soon." % GRANT_URL,
     ]
     if machine:
-        parts.append("This is a LogicPacks machine. Links: `open <url>` (or the open_url tool) shows an Open button in the browser "
+        parts.append("This is a LogicPacks workspace. Links: `open <url>` (or the open_url tool) shows an Open button in the browser "
                      "terminal. Files to the person's device: `download <file>`. A web app on a port: `lpm-serve` gives a public link "
                      "(never trycloudflare). A login that calls back to localhost: if a code is shown paste it, else the person copies "
                      "the page address and you run `lpm-callback '<address>'`. AI from scripts: `lpm-ai`. Deploy: `logicpacks deploy`.")
+        parts.append(WORKSPACES)
     inst = project_instructions(cwd)
     if inst:
         parts.append("Project instructions (follow them):\n" + inst)
@@ -883,8 +898,6 @@ class Agent:
         if est_tokens(self.s["messages"]) > COMPACT_AT:
             self.out(dim("  (the conversation is long: compacting it)"))
             self.compact()
-        if self.gw._start is None and not self.quiet:
-            self.gw.refresh(self._used())
         self.s["messages"].append({"role": "user", "content": text})
         final, t_in, t_out = "", 0, 0
         try:
@@ -1021,7 +1034,7 @@ def slash(agent, line):
         left, total = agent.gw.tokens_left(agent.model, agent._used())
         if left is not None:
             say(("%s of %s tokens left" % (fmt_tokens(left), fmt_tokens(total))) if total else
-                "about %s tokens left at %s prices" % (fmt_tokens(left), agent.model))
+                "about %s tokens left" % fmt_tokens(left))
         if agent.gw.allow.get("resets_at"):
             say("usage resets: %s" % _when(agent.gw.allow["resets_at"]))
         say("More tokens: apply for an AI grant at %s · Subscription: coming soon" % GRANT_URL)

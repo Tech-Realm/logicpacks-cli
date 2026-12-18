@@ -120,12 +120,12 @@ you get the last known state with `"stale": true` instead of an error: poll agai
 `POST /ai/v1/embeddings` takes the OpenAI format (`model`, `input` as a string or a list of up to 256 strings). Models of
 kind `embedding` in `GET /ai/v1/models` are the ones on offer; the list is empty while no embeddings provider is connected.
 
-## In a LogicPacks machine
+## In a LogicPacks workspace
 
-Nobody signs in. The launcher gives each machine its own token for the machine's owner (`~/.logicpacks/machine.env`,
+Nobody signs in. The launcher gives each workspace its own token for the workspace's owner (`~/.logicpacks/machine.env`,
 readable by the owner only). `logicpacks credits`, `logicpacks ai check`, `logicpacks ai models` and
 `logicpacks ai token <pack> --write .env` work at once. That token reads the owner's balance and usage and calls models;
-it cannot make or revoke tokens, and it stops working when the machine is deleted. When the account is not enabled the
+it cannot make or revoke tokens, and it stops working when the workspace is deleted. When the account is not enabled the
 commands answer "AI keys are not enabled for this account yet". After `logicpacks login` on the machine your own account is used.
 
 ## API (for launchers and account pages)

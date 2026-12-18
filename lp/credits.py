@@ -71,7 +71,7 @@ def machine_token():
         return None
     if not m.get("LOGICPACKS_API_KEY"):
         raise LpError(NOT_ENABLED if m.get("LP_AI_STATUS", "not_enabled") == "not_enabled" else
-                      "AI keys are not ready on this machine (%s); try again in a minute" % m.get("LP_AI_STATUS"))
+                      "AI keys are not ready on this workspace (%s); try again in a minute" % m.get("LP_AI_STATUS"))
     return m["LOGICPACKS_API_KEY"]
 
 
@@ -83,7 +83,7 @@ def call(method, path, body=None, token=None, sign=True, timeout=40):
     if sign and not token and "/account/" in path:
         token = machine_token()        # a machine that nobody signed in to: its own token reads the owner's account
         if token and method != "GET":
-            raise LpError("this machine's token reads your credits and calls models; to make or revoke tokens sign in: "
+            raise LpError("this workspace's token reads your credits and calls models; to make or revoke tokens sign in: "
                           "logicpacks login --handle <name>")
     if body is not None and sign and not token:
         body = dict(body, nonce=os.urandom(6).hex())       # the gateway refuses the same signed write twice
@@ -172,7 +172,7 @@ def _token(pack, rotate=False, cap=None, day_cap=None, scopes=None, account=None
     mt = None if account else machine_token()
     if mt:   # in a machine: one token for everything on it (the launcher made it; it cannot make more)
         if rotate or cap is not None or day_cap is not None or scopes:
-            raise LpError("this machine's token is managed by LogicPacks; for your own tokens sign in: logicpacks login --handle <name>")
+            raise LpError("this workspace's token is managed by LogicPacks; for your own tokens sign in: logicpacks login --handle <name>")
         c = call("GET", "/v1/check", token=mt)
         if not c.get("enabled"):
             raise LpError(NOT_ENABLED)
@@ -343,7 +343,7 @@ def add_parsers(sub):
     x.add_argument("--day-cap", type=float, help="daily spend cap in USD (-1 removes it)")
     x.add_argument("--account-read", action="store_true", help="a read-only token for the account pack: it reads your balance and usage and cannot call models")
     x.add_argument("--scopes", help="comma list: ai (call models), account:read (read balance and usage)")
-    x.add_argument("--account", help="issuers only (the machine launcher): the token of one of your own accounts, <your-handle>/<id>")
+    x.add_argument("--account", help="issuers only (the workspace launcher): the token of one of your own accounts, <your-handle>/<id>")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=cmd_token)
     x = ss.add_parser("check", help="is the token valid, which models, credits left; --live pings upstream")

@@ -1,12 +1,13 @@
-"""logicpacks deploy: frontends to YOUR Cloudflare Pages, backends to LogicPacks Deploy (early access, limited regions).
+"""lp deploy: your frontend and backend on LogicPacks, one URL per app (<app>-<you>.<apps domain>), previews per branch.
 
-Your Cloudflare token stays on this machine (local vault, OS keychain) and is used here only, by wrangler and the
-Cloudflare API. LogicPacks Deploy never receives it. A custom domain on a backend creates a tunnel in YOUR account
-and sends only that one tunnel's run token to your app's box.
+Two steps: `lp login` (browser; this computer gets its own LogicPacks key) and `lp deploy`. Inside a LogicPacks machine
+only the second. The frontend's build output is hosted by LogicPacks behind Cloudflare's cache (versioned, instant
+rollback); the backend runs on LogicPacks Deploy behind the same host. No Cloudflare account or token is needed.
+Bring your own Cloudflare Pages instead with --cloudflare (then your token stays on this computer, as before).
 
-  logicpacks deploy login cloudflare        token link with the right permissions; paste (or --from-clipboard)
-  logicpacks deploy login logicpacks        a LogicPacks Deploy account for backends (email + handle)
-  logicpacks deploy [--path P]              detect frontend / backend / both, deploy, print URLs
+  lp login                                  sign in in the browser (CI: the LOGICPACKS_API_KEY secret)
+  logicpacks deploy [--path P]              detect frontend / backend / both, deploy, print the URL
+  logicpacks deploy --cloudflare            frontend to YOUR Cloudflare Pages (logicpacks deploy login cloudflare first)
   logicpacks deploy status | logs | rollback | delete | stop | start
   logicpacks deploy env set KEY=VALUE ... | env unset KEY | env ls
   logicpacks deploy domain add example.com [--backend] | domain rm | domain ls
@@ -102,17 +103,43 @@ def store_secret(name, value, host):
     v.put(name, value, m)
 
 
-def cf_token():
+_CFS = {}   # this run's Cloudflare credentials: "token" (vault / env) or "oauth" (the user's wrangler login) + account
+
+
+def cf_token(login=True):
+    """The user's Cloudflare credentials: an API token from the local vault/env (older flow), else their own wrangler
+    sign-in (lp cloudflare login). login=True starts the sign-in (prints the link for the user) when neither exists."""
     t = secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"])
-    if not t:
-        raise LpError("no Cloudflare token yet: run `logicpacks deploy login cloudflare` (opens a pre-filled token page)")
-    return t
+    if t:
+        _CFS["src"] = "token"
+        return t
+    if not _CFS.get("oauth"):
+        from . import cflogin
+        st = cflogin.ensure(cflogin.Out(OUT["json"])) if login else cflogin.whoami()
+        if st["state"] != "connected":
+            raise LpError("not signed in to Cloudflare: run `lp cloudflare login` (a link and a code, no token to make)")
+        _CFS.update(oauth=cflogin.token(), account=st["account"])
+    _CFS["src"] = "oauth"
+    return _CFS["oauth"]
+
+
+def cf_connected():
+    """True when Cloudflare calls can run without asking the user (vault token, or a wrangler sign-in here)."""
+    if secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]) or _CFS.get("oauth"):
+        return True
+    try:
+        from . import cflogin
+        return cflogin.whoami()["state"] == "connected"
+    except LpError:
+        return False
 
 
 def lpd_token():
-    t = secret(LPD_KEY, ["LPD_TOKEN", "LOGICPACKS_DEPLOY_TOKEN"])
+    """A deploy token (LogicPacks machines, older sign-ins, app-scoped CI tokens) or this computer's LogicPacks key (lp login)."""
+    t = secret(LPD_KEY, ["LPD_TOKEN", "LOGICPACKS_DEPLOY_TOKEN"]) or secret("LOGICPACKS_API_KEY", ["LOGICPACKS_API_KEY"])
     if not t:
-        raise LpError("not signed in to LogicPacks on this machine: run `logicpacks deploy login` (a link + a one-time code)")
+        raise LpError("not signed in to LogicPacks on this computer: run `lp login` (opens the browser). "
+                      "CI: set the LOGICPACKS_API_KEY secret (a key from logicpacks.io/access?tab=keys)")
     return t
 
 
@@ -160,6 +187,10 @@ def lpd(method, path, body=None, raw=None, token=None, timeout=120, auth=True):
 def account_id(token=None):
     if os.environ.get("CLOUDFLARE_ACCOUNT_ID"):
         return os.environ["CLOUDFLARE_ACCOUNT_ID"]
+    if token is None:
+        token = cf_token()
+    if _CFS.get("src") == "oauth":
+        return _CFS["account"]["id"]
     c = util.config()
     if c.get("deploy_cf_account"):
         return c["deploy_cf_account"]
@@ -490,6 +521,10 @@ def build_frontend(fe, api_url):
         return d
     npm = _npm()
     if not npm:
+        prebuilt = os.path.join(d, fe["out"])
+        if os.path.isfile(os.path.join(prebuilt, "index.html")):
+            say("  npm not found: uploading the build already in %s (run the build yourself if it is old)" % os.path.relpath(prebuilt))
+            return prebuilt
         raise LpError("Node.js (npm) is needed to build the frontend")
     env = dict(os.environ)
     if api_url:
@@ -525,13 +560,11 @@ def deploy_frontend(fe, name, branch, api_url):
     acc = account_id(tok)
     out = build_frontend(fe, api_url)
     proj = pages_project(acc, name, tok)
-    npx = shutil.which("npx") or shutil.which("npx.cmd")
-    if not npx:
-        raise LpError("npx (Node.js) is needed for wrangler")
+    from . import cflogin
     pbranch = "main" if branch in PROD else branch
     say("  uploading to your Cloudflare Pages project %s (branch %s) ..." % (name, pbranch))
-    env = dict(os.environ, CLOUDFLARE_API_TOKEN=tok, CLOUDFLARE_ACCOUNT_ID=acc, WRANGLER_SEND_METRICS="false", CI="1")
-    r = subprocess.run([npx, "--yes", "wrangler@4", "pages", "deploy", out, "--project-name", name, "--branch", pbranch,
+    env = dict(cflogin.env(), CLOUDFLARE_API_TOKEN=tok, CLOUDFLARE_ACCOUNT_ID=acc, CI="1")
+    r = subprocess.run(cflogin.wrangler() + ["pages", "deploy", out, "--project-name", name, "--branch", pbranch,
                         "--commit-dirty=true"], env=env, capture_output=True, text=True)
     if r.returncode != 0:
         raise LpError("wrangler pages deploy failed:\n" + (r.stdout + r.stderr)[-3000:])
@@ -539,6 +572,35 @@ def deploy_frontend(fe, name, branch, api_url):
     sub = proj.get("subdomain") or "%s.pages.dev" % name
     url = "https://" + sub if pbranch == "main" else "https://%s.%s" % (re.sub(r"[^a-z0-9-]", "-", pbranch.lower())[:28].strip("-"), sub)
     return {"project": name, "branch": pbranch, "url": url, "deployment_url": m[-1] if m else None}
+
+
+def pack_site(out):
+    """The build output as a tar.gz (no .git, node_modules, env files, links)."""
+    buf = io.BytesIO()
+    n = 0
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for base, dirs, files in os.walk(out):
+            dirs[:] = [x for x in dirs if x not in (".git", "node_modules", ".logicpacks", "__pycache__", ".venv", "venv")]
+            for f in files:
+                p = os.path.join(base, f)
+                if os.path.islink(p) or f == ".DS_Store" or f.startswith("._") or f == ".env" or f.startswith(".env."):
+                    continue
+                tf.add(p, arcname=os.path.relpath(p, out).replace(os.sep, "/"))
+                n += 1
+    blob = buf.getvalue()
+    if len(blob) > 60 * 1024 * 1024:
+        raise LpError("the site upload is %d MB (limit 60 MB compressed); big media belongs elsewhere" % (len(blob) >> 20))
+    return blob, n
+
+
+def deploy_site(fe, name, branch, api_url, spa=True):
+    """Frontend -> LogicPacks hosting (no Cloudflare account needed): build here, upload the output, live at once."""
+    out = build_frontend(fe, api_url)
+    blob, n = pack_site(out)
+    say("  uploading frontend (%d files, %d KB) to LogicPacks ..." % (n, len(blob) // 1024))
+    q = "?branch=%s&spa=%s" % (urllib.parse.quote(branch), "1" if spa else "0")
+    d = lpd("POST", "/v1/apps/%s/site%s" % (name, q), raw=blob, timeout=300)
+    return {"url": d["url"], "release": d["release"], "files": d["files"], "bytes": d["bytes"], "hosted": "logicpacks"}
 
 
 # ------------------------------------------------------------------ backend -> LogicPacks Deploy
@@ -590,7 +652,7 @@ def deploy_backend(be, name, branch, start=None, wait=True, size=None, always_on
 # ------------------------------------------------------------------ commands
 def _out(obj, text=None):
     if OUT["json"]:
-        sys.stdout.write(json.dumps(obj, indent=2, default=str) + "\n")
+        sys.stdout.write(json.dumps(obj, default=str) + "\n")   # one line: --json output is a stream of JSON lines (events, then the result)
     elif text:
         print(text)
     return 0
@@ -657,8 +719,13 @@ def cmd_deploy(a):
             _env_set_file(name, a.env_file)
         res["backend"] = deploy_backend(be, name, branch, start=a.start or conf.get("start"), size=a.size,
                                         always_on=a.always_on)
-    if fe:
+    cloudflare = bool(getattr(a, "cloudflare", False) or conf.get("frontend_on") == "cloudflare") and not getattr(a, "hosted", False)
+    if fe and cloudflare:
         res["frontend"] = deploy_frontend(fe, name, branch, (res.get("backend") or {}).get("url"))
+        conf["frontend_on"] = "cloudflare"
+    elif fe:
+        res["frontend"] = deploy_site(fe, name, branch, (res.get("backend") or {}).get("url"), spa=not getattr(a, "no_spa", False))
+        conf.pop("frontend_on", None)
     conf.update({"app": name})
     if fe:
         conf["frontend_dir"] = os.path.relpath(fe["dir"], root)
@@ -666,11 +733,29 @@ def cmd_deploy(a):
         conf["backend_dir"] = os.path.relpath(be["dir"], root)
     save_conf(root, conf)
     lines = ["", "Live:"]
-    if res.get("frontend"):
-        lines.append("  frontend  %s   (your Cloudflare Pages)" % res["frontend"]["url"])
+    f = res.get("frontend") or {}
+    if f.get("hosted"):
+        lines.append("  frontend  %s   (release %s, %d files)" % (f["url"], f["release"], f["files"]))
+    elif f:
+        lines.append("  frontend  %s   (your Cloudflare Pages)" % f["url"])
     if res.get("backend"):
-        lines.append("  backend   %s   (LogicPacks Deploy, release %s)" % (res["backend"]["url"], res["backend"]["release"]))
+        lines.append("  backend   %s   (LogicPacks Deploy, release %s%s)" % (res["backend"]["url"], res["backend"]["release"],
+                     "; same host: paths the site does not have go to the backend" if f.get("hosted") else ""))
     return _out(res, "\n".join(lines))
+
+
+def _pages_ok(a):
+    """This repo's frontend is on the user's Cloudflare Pages and we can reach it without asking (token or sign-in)."""
+    if secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]):
+        return True
+    try:
+        on = load_conf(_root(a)).get("frontend_on") == "cloudflare"
+    except Exception:
+        on = False
+    if on and cf_connected():
+        cf_token(login=False)
+        return True
+    return False
 
 
 def _app_for(a):
@@ -685,7 +770,7 @@ def cmd_status(a):
         out["backend"] = lpd("GET", "/v1/apps/%s" % name)
     except LpError as e:
         out["backend"] = {"error": str(e)}
-    if secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]):
+    if _pages_ok(a):
         try:
             acc = account_id()
             p = cf("GET", "/accounts/%s/pages/projects/%s" % (acc, name))
@@ -710,6 +795,10 @@ def cmd_status(a):
         print("  backend  %-10s %-8s release %-3s %s" % (d["branch"], d["state"], d["release"], d["url"]))
     if b.get("domains"):
         print("  backend domains: %s" % ", ".join(b["domains"]))
+    for st in ((b.get("site") or {}).get("sites") or []):
+        print("  frontend %-10s release %-3s %s%s" % (st["branch"], st["release"], st["url"], "  (SPA)" if st.get("spa") else ""))
+    for cd in ((b.get("site") or {}).get("custom_domains") or []):
+        print("  domain   %s  %s" % (cd["hostname"], cd["status"]))
     if b.get("error"):
         print("  backend: %s" % b["error"])
     if hs and b.get("deployments"):
@@ -743,7 +832,16 @@ def cmd_rollback(a):
             if a.backend_only:
                 raise
             out["backend"] = {"skipped": str(e)}
-    if not a.backend_only and secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]):
+    hosted = None
+    if not a.backend_only:
+        try:
+            hosted = lpd("POST", "/v1/apps/%s/site/rollback?branch=%s" % (name, urllib.parse.quote(branch)),
+                         {"release": a.site_to} if getattr(a, "site_to", None) else {})
+            out["frontend"] = {"rolled_back_to": "release %s" % hosted["release"], "url": hosted["url"]}
+        except LpError as e:
+            if "no site" not in str(e):
+                out["frontend"] = {"skipped": str(e)}
+    if not hosted and not a.backend_only and _pages_ok(a):
         acc = account_id()
         try:
             env = "production" if branch in PROD else "preview"
@@ -761,7 +859,7 @@ def cmd_rollback(a):
     if (out.get("backend") or {}).get("ok"):
         lines.append("backend  -> release %s  %s" % (out["backend"]["release"], out["backend"]["url"]))
     if (out.get("frontend") or {}).get("rolled_back_to"):
-        lines.append("frontend -> %s" % out["frontend"]["rolled_back_to"][:8])
+        lines.append("frontend -> %s" % out["frontend"]["rolled_back_to"][:16])
     for k in ("backend", "frontend"):
         if (out.get(k) or {}).get("skipped"):
             lines.append("%s: %s" % (k, out[k]["skipped"]))
@@ -779,10 +877,11 @@ def cmd_delete(a):
         q = "?branch=%s" % urllib.parse.quote(a.branch) if a.branch else ""
         if not a.branch:
             _domains_cleanup(name)
+            out["domains_removed"] = _worker_cleanup(name)
         out["backend"] = lpd("DELETE", "/v1/apps/%s%s" % (name, q))
     except LpError as e:
         out["backend"] = {"skipped": str(e)}
-    if a.frontend and not a.branch and secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]):
+    if a.frontend and not a.branch and _pages_ok(a):
         acc = account_id()
         try:
             p = cf("GET", "/accounts/%s/pages/projects/%s" % (acc, name))
@@ -883,9 +982,175 @@ def _tunnel_name(name, host):
     return ("lpd-%s-%s" % (name, re.sub(r"[^a-z0-9-]", "-", host)))[:60]
 
 
+WORKER_JS = """// LogicPacks: your domain in front of your LogicPacks app (made by `lp deploy domain add`; remove: lp deploy domain rm)
+export default {
+  async fetch(req, env) {
+    const u = new URL(req.url), host = u.host;
+    u.protocol = "https:"; u.hostname = env.ORIGIN; u.port = "";
+    const h = new Headers(req.headers);
+    h.set("X-Forwarded-Host", host);
+    const r = await fetch(u.toString(), {method: req.method, headers: h, body: req.body, redirect: "manual"});
+    const out = new Response(r.body, r);
+    out.headers.delete("Strict-Transport-Security");
+    const loc = out.headers.get("Location");
+    if (loc) out.headers.set("Location", loc.split("https://" + env.ORIGIN).join("https://" + host));
+    return out;
+  }
+};
+"""
+
+
+def _worker_name(name, host):
+    return ("lpd-%s-%s" % (name, re.sub(r"[^a-z0-9-]", "-", host)))[:63].strip("-")
+
+
+def _app_origin(name):
+    """The app's own host on LogicPacks (<app>-<handle>.<apps domain>): site or backend, production."""
+    d = lpd("GET", "/v1/apps/%s" % name)
+    for st in ((d.get("site") or {}).get("sites") or []):
+        if st.get("branch") in PROD:
+            return st["url"].split("/")[2]
+    for dep in d.get("deployments") or []:
+        if dep.get("branch") in PROD:
+            return dep["url"].split("/")[2]
+    raise LpError("%s has no production deploy yet: run `lp deploy` first" % name)
+
+
+def _worker_domains(acc, name=None):
+    pre = ("lpd-%s-" % name) if name else "lpd-"
+    return [d for d in cf("GET", "/accounts/%s/workers/domains" % acc) or [] if (d.get("service") or "").startswith(pre)]
+
+
+def _multipart(parts):
+    b = "----lp%s" % secrets.token_hex(8)
+    out = io.BytesIO()
+    for fname, ctype, data, fn in parts:
+        out.write(("--%s\r\nContent-Disposition: form-data; name=\"%s\"%s\r\nContent-Type: %s\r\n\r\n" % (
+            b, fname, '; filename="%s"' % fn if fn else "", ctype)).encode())
+        out.write(data if isinstance(data, bytes) else data.encode())
+        out.write(b"\r\n")
+    out.write(("--%s--\r\n" % b).encode())
+    return out.getvalue(), "multipart/form-data; boundary=" + b
+
+
+def _cf_raw(method, path, raw, ctype):
+    code, d = http(method, CF + path, None, {"Authorization": "Bearer " + cf_token(), "Content-Type": ctype}, raw=raw)
+    if not d.get("success", code < 300):
+        msg = "; ".join("%s %s" % (e.get("code"), e.get("message")) for e in d.get("errors") or []) or str(d)[:300]
+        raise LpError("Cloudflare %s %s: %s" % (method, path.split("?")[0], msg))
+    return d.get("result")
+
+
+def _zone_hint(host, acc_name):
+    apex = ".".join(host.split(".")[-2:])
+    return ("%s is not a domain in your Cloudflare account (%s). Add it there first (free plan is fine): "
+            "https://dash.cloudflare.com/?to=/:account/add-site , enter %s, then at your registrar change the nameservers to the two "
+            "Cloudflare shows; when Cloudflare says Active, run this again. Cloudflare then makes the DNS record and the certificate. "
+            "(If you cannot move the DNS: lp deploy --cloudflare puts the frontend on your Pages, which takes a plain CNAME.)"
+            % (host, acc_name, apex))
+
+
+def cmd_domain_worker(a, name, host):
+    """Your domain on your LogicPacks app, in YOUR Cloudflare account (your own sign-in, no token, no LogicPacks zone):
+    a small Worker on the domain passes requests to <app>-<you>.<apps domain>. Cloudflare makes the DNS record and the
+    certificate (Workers Custom Domain), so the domain must be a zone in your account."""
+    cf_token()
+    acc = account_id()
+    acc_name = (_CFS.get("account") or {}).get("name") or acc
+    if a.dcmd2 == "ls":
+        doms = [{"hostname": d["hostname"], "worker": d["service"], "zone": d.get("zone_name"), "kind": "worker"} for d in _worker_domains(acc, name)]
+        return _out({"app": name, "account": {"id": acc, "name": acc_name}, "domains": doms},
+                    "\n".join("%s  (Worker %s, zone %s)" % (d["hostname"], d["worker"], d["zone"]) for d in doms) or "(no custom domains)")
+    if not re.match(r"^([a-z0-9-]+\.)+[a-z]{2,}$", host):
+        raise LpError("give a hostname like www.example.com or example.com")
+    wn = _worker_name(name, host)
+    if a.dcmd2 == "rm":
+        gone = []
+        for d in cf("GET", "/accounts/%s/workers/domains?hostname=%s" % (acc, host)) or []:
+            if d.get("hostname") == host and (d.get("service") or "").startswith("lpd-"):
+                cf("DELETE", "/accounts/%s/workers/domains/%s" % (acc, d["id"]))
+                gone.append(d["service"])
+        for w in set(gone) or {wn}:
+            try:
+                cf("DELETE", "/accounts/%s/workers/scripts/%s?force=true" % (acc, w))
+            except LpError:
+                pass
+        return _out({"ok": True, "removed": host, "hostname": host, "status": "removed"}, "removed %s (and its Worker) from your Cloudflare" % host)
+    if a.dcmd2 == "check":
+        ds = [d for d in cf("GET", "/accounts/%s/workers/domains?hostname=%s" % (acc, host)) or [] if d.get("hostname") == host]
+        live = False
+        try:
+            c, _ = http("HEAD", "https://%s/" % host, timeout=15)
+            live = c < 500
+        except LpError:
+            pass
+        st = "active" if ds and live else "pending" if ds else "missing"
+        return _out({"hostname": host, "status": st, "worker": ds[0]["service"] if ds else None, "url": "https://" + host},
+                    "%s: %s" % (host, {"active": "live at https://" + host, "pending": "attached; the certificate can take a few minutes",
+                                       "missing": "not attached (lp deploy domain add %s)" % host}[st]))
+    # add
+    origin = _app_origin(name)
+    z = _zone_for(host)
+    if not z:
+        raise LpError(_zone_hint(host, acc_name))
+    say("  %s -> %s through a Worker in your Cloudflare account %s ..." % (host, origin, acc_name))
+    meta = {"main_module": "worker.js", "compatibility_date": "2025-01-01",
+            "bindings": [{"type": "plain_text", "name": "ORIGIN", "text": origin}]}
+    raw, ct = _multipart([("metadata", "application/json", json.dumps(meta), None),
+                          ("worker.js", "application/javascript+module", WORKER_JS, "worker.js")])
+    _cf_raw("PUT", "/accounts/%s/workers/scripts/%s" % (acc, wn), raw, ct)
+    try:
+        cf("POST", "/accounts/%s/workers/scripts/%s/subdomain" % (acc, wn), {"enabled": False})
+    except LpError:
+        pass
+    try:
+        cf("PUT", "/accounts/%s/workers/domains" % acc, {"hostname": host, "service": wn, "zone_id": z["id"],
+                                                          "environment": "production", "override_existing_dns_record": bool(getattr(a, "replace", False))})
+    except LpError as e:
+        try:
+            cf("DELETE", "/accounts/%s/workers/scripts/%s?force=true" % (acc, wn))
+        except LpError:
+            pass
+        if "100117" in str(e) or "already" in str(e).lower():
+            raise LpError("%s already has a DNS record in your zone %s. Remove it in Cloudflare DNS, or run again with --replace "
+                          "(replaces that record)." % (host, z["name"]))
+        raise
+    msg = ("%s -> your app (%s), through Worker %s in your Cloudflare account %s. Cloudflare made the DNS record; the certificate "
+           "takes a minute or two. Check: lp deploy domain check %s" % (host, origin, wn, acc_name, host))
+    return _out({"ok": True, "hostname": host, "kind": "worker", "target": origin, "worker": wn, "zone": z["name"],
+                 "account": {"id": acc, "name": acc_name}, "status": "pending", "dns_auto": True, "dns": [],
+                 "url": "https://" + host, "message": msg}, msg)
+
+
+def cmd_domain_hosted(a, name, host):
+    """A custom domain on our zone (Cloudflare for SaaS): one CNAME (and a TXT when asked) at your DNS, no token."""
+    if a.dcmd2 == "ls":
+        d = lpd("GET", "/v1/apps/%s/domains" % name)
+        return _out({"domains": d}, "\n".join("%s  %s" % (x["hostname"], x["status"]) for x in d) or "(no custom domains)")
+    if not re.match(r"^([a-z0-9-]+\.)+[a-z]{2,}$", host):
+        raise LpError("give a hostname like www.example.com")
+    if a.dcmd2 == "rm":
+        d = lpd("DELETE", "/v1/apps/%s/domains/%s" % (name, host))
+        return _out(d, "removed %s" % host)
+    d = lpd("POST", "/v1/apps/%s/domains" % name, {"hostname": host}) if a.dcmd2 == "add" else lpd("GET", "/v1/apps/%s/domains/%s" % (name, host))
+    lines = ["%s: %s" % (host, d["status"])]
+    if d["status"] != "active":
+        lines.append("Add at your DNS provider (DNS only / grey cloud if it is on Cloudflare):")
+        lines += ["  %-6s %s  ->  %s" % (r["type"], r["name"], r["value"]) for r in d.get("dns") or []]
+        lines.append("We check every few minutes; `lp deploy domain check %s` shows the state." % host)
+    else:
+        lines.append("live at https://%s" % host)
+    return _out(d, "\n".join(lines))
+
+
 def cmd_domain(a):
     root = _root(a)
     name = app_name(root, a, load_conf(root))
+    if not (getattr(a, "cloudflare", False) or load_conf(root).get("frontend_on") == "cloudflare" or getattr(a, "backend", False)
+            and secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"])):
+        return cmd_domain_worker(a, name, (a.hostname or "").lower().strip("."))
+    if a.dcmd2 == "check":
+        raise LpError("check is for domains on LogicPacks hosting; with --cloudflare look in your Cloudflare dashboard")
     acc = account_id()
     host = (a.hostname or "").lower().strip(".")
     fe, be = detect(root)
@@ -908,13 +1173,25 @@ def cmd_domain(a):
         cf("POST", "/accounts/%s/pages/projects/%s/domains" % (acc, name), {"name": host})
         sub = cf("GET", "/accounts/%s/pages/projects/%s" % (acc, name))["subdomain"]
         z = _zone_for(host)
+        dns_auto, dns = False, [{"type": "CNAME", "name": host, "value": sub}]
         if z:
-            _dns_upsert(z, host, sub)
-            msg = "%s -> %s (frontend). DNS record added in your zone %s; Cloudflare issues the certificate in a few minutes." % (host, sub, z["name"])
+            try:
+                _dns_upsert(z, host, sub)
+                dns_auto = True
+            except LpError:
+                dns_auto = bool([r for r in cf("GET", "/zones/%s/dns_records?name=%s" % (z["id"], host)) or [] if sub in r.get("content", "")])
+        if dns_auto:
+            msg = "%s -> %s (frontend). DNS record in your zone %s; Cloudflare issues the certificate in a few minutes." % (host, sub, z["name"])
+        elif z:
+            msg = ("%s attached to the Pages project. Add this record in your Cloudflare DNS for %s (proxied, orange cloud): "
+                   "CNAME %s -> %s" % (host, z["name"], host, sub))
         else:
             msg = ("%s attached to the Pages project. Your DNS is not in this Cloudflare account: add a CNAME %s -> %s at your DNS "
                    "provider (if that DNS is on another Cloudflare account, make the record DNS only / grey cloud)." % (host, host, sub))
-        return _out({"ok": True, "hostname": host, "target": sub, "dns_auto": bool(z), "kind": "frontend"}, msg)
+        return _out({"ok": True, "hostname": host, "kind": "pages", "target": sub, "dns_auto": dns_auto, "status": "active" if dns_auto else "pending",
+                     "dns": [] if dns_auto else dns, "url": "https://" + host, "message": msg}, msg)
+    if _CFS.get("src") == "oauth" and backend:   # the user's own sign-in (no DNS/tunnel rights): a Worker on their domain in front of the app
+        return cmd_domain_worker(a, name, host)
     if a.dcmd2 == "add":
         z = _zone_for(host)
         if not z:
@@ -973,7 +1250,65 @@ def _domains_cleanup(name):
             _tunnel_rm(acc, name, h)
 
 
+def _worker_cleanup(name):
+    """Before deleting an app: its custom-domain Workers in the user's Cloudflare (when signed in here)."""
+    if not cf_connected():
+        return []
+    try:
+        cf_token(login=False)
+        acc = account_id()
+        gone = []
+        for d in _worker_domains(acc, name):
+            cf("DELETE", "/accounts/%s/workers/domains/%s" % (acc, d["id"]))
+            try:
+                cf("DELETE", "/accounts/%s/workers/scripts/%s?force=true" % (acc, d["service"]))
+            except LpError:
+                pass
+            gone.append(d["hostname"])
+        return gone
+    except LpError:
+        return []
+
+
 # ------------------------------------------------------------------ CI
+WORKFLOW_KEY = """# LogicPacks Deploy: main -> production, every other branch -> a preview; deleting a branch removes its preview.
+# One secret: LOGICPACKS_API_KEY (a LogicPacks key with "Machines and apps", from logicpacks.io/access?tab=keys).
+name: logicpacks-deploy
+on:
+  push:
+    branches: ["**"]
+  delete:
+concurrency:
+  group: logicpacks-deploy-${{ github.event.ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  deploy:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: pip install "%(pip)s"
+      - run: logicpacks deploy --app %(app)s --branch "${{ github.ref_name }}"
+        env:
+          LOGICPACKS_API_KEY: ${{ secrets.LOGICPACKS_API_KEY }}
+          LP_MASTER_BACKEND: file
+  cleanup-preview:
+    if: github.event_name == 'delete' && github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install "%(pip)s"
+      - run: logicpacks deploy delete --app %(app)s --branch "${{ github.event.ref }}" --yes || true
+        env:
+          LOGICPACKS_API_KEY: ${{ secrets.LOGICPACKS_API_KEY }}
+          LP_MASTER_BACKEND: file
+"""
+
 WORKFLOW = """# LogicPacks Deploy: main -> production, every other branch -> a preview; deleting a branch removes its preview.
 # Secrets (set once): LOGICPACKS_DEPLOY_TOKEN (scoped to this app), CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
 name: logicpacks-deploy
@@ -1018,6 +1353,8 @@ jobs:
 def cmd_ci(a):
     root = _root(a)
     name = app_name(root, a, load_conf(root))
+    if not (getattr(a, "cloudflare", False) or load_conf(root).get("frontend_on") == "cloudflare"):
+        return cmd_ci_key(a, root, name)
     fe, be = detect(root)
     pip = a.pip or "logicpacks>=1.0.22"
     p = os.path.join(root, ".github", "workflows", "logicpacks-deploy.yml")
@@ -1051,6 +1388,35 @@ def cmd_ci(a):
     return _out({"workflow": p, "commands": out_cmds, "secrets_set": bool(a.set_secrets)}, "\n".join(lines))
 
 
+def cmd_ci_key(a, root, name):
+    pip = a.pip or "logicpacks>=1.0.26"
+    p = os.path.join(root, ".github", "workflows", "logicpacks-deploy.yml")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        f.write(WORKFLOW_KEY % {"app": name, "pip": pip})
+    repo = (" --repo " + a.repo) if a.repo else ""
+    lines = ["wrote %s" % os.path.relpath(p, root), ""]
+    if a.set_secrets:
+        key = secret("LOGICPACKS_API_KEY", ["LOGICPACKS_API_KEY"])
+        if not key:
+            raise LpError("no LogicPacks key on this computer: run `lp login` first (or paste a key with gh secret set LOGICPACKS_API_KEY)")
+        if not shutil.which("gh"):
+            raise LpError("GitHub CLI (gh) is needed for --set-secrets")
+        r = subprocess.run(["gh", "secret", "set", "LOGICPACKS_API_KEY"] + (["--repo", a.repo] if a.repo else []), input=key, cwd=root,
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            raise LpError("gh secret set failed: %s" % r.stderr[-500:])
+        lines.append("Repo secret LOGICPACKS_API_KEY set with your gh login (this computer's key; a separate key per repo is")
+        lines.append("cleaner: make one with only \"Machines and apps\" on logicpacks.io/access?tab=keys).")
+    else:
+        lines += ["Set ONE repo secret (no Cloudflare token needed):",
+                  "  gh secret set LOGICPACKS_API_KEY%s     # paste a key from logicpacks.io/access?tab=keys (Machines and apps)" % repo,
+                  "  (or: lp deploy ci --set-secrets   uses this computer's lp login key)"]
+    lines += ["", "Then commit .github/workflows/logicpacks-deploy.yml and push: main -> production, other branches -> previews,",
+              "a deleted branch removes its preview."]
+    return _out({"workflow": p, "secret": "LOGICPACKS_API_KEY", "secrets_set": bool(a.set_secrets)}, "\n".join(lines))
+
+
 def cmd_whoami(a):
     d = lpd("GET", "/v1/me")
     d["cloudflare"] = "token in local vault" if secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]) else "not set"
@@ -1064,12 +1430,19 @@ def run(a):
           "stop": cmd_stop_start, "start": cmd_stop_start, "env": cmd_env, "domain": cmd_domain, "ci": cmd_ci,
           "whoami": cmd_whoami, "waitlist": cmd_waitlist, "plan": cmd_plan, "credits": cmd_credits,
           "settings": cmd_settings, "stats": cmd_stats}.get(a.dcmd, cmd_deploy)
-    return fn(a)
+    if not OUT["json"]:
+        return fn(a)
+    try:
+        return fn(a)
+    except LpError as e:   # --json: the error is a JSON line too (stable shape for agents and the Workspace)
+        sys.stdout.write(json.dumps({"event": "error", "state": "failed", "error": str(e)}) + "\n")
+        sys.stdout.flush()
+        return e.code or 1
 
 
 def add_parsers(sub):
-    x = sub.add_parser("deploy", help="deploy this repo: frontend to YOUR Cloudflare Pages, backend to LogicPacks Deploy "
-                                      "(early access, limited regions); previews per branch, env, domains, logs, rollback, CI",
+    x = sub.add_parser("deploy", help="deploy this repo (after lp login): frontend + backend on LogicPacks, one URL, previews per "
+                                      "branch, env, domains, logs, rollback, CI; --cloudflare: frontend to your own Pages",
                        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--app", help="app name (default: folder name, then .logicpacks/deploy.json)")
@@ -1082,6 +1455,9 @@ def add_parsers(sub):
     x.add_argument("--start", help="backend start command (default: detected; must listen on $PORT)")
     x.add_argument("--env-file", help="send these KEY=VALUE lines as the app's env (e.g. .env) before deploying")
     x.add_argument("--path", default=".", help="repo folder (default: .)")
+    x.add_argument("--cloudflare", action="store_true", help="frontend to YOUR Cloudflare Pages (your token) instead of LogicPacks hosting")
+    x.add_argument("--hosted", action="store_true", help="back to LogicPacks hosting after --cloudflare")
+    x.add_argument("--no-spa", action="store_true", help="unknown paths answer 404 (404.html) instead of index.html")
     _sizes(x)
     x.set_defaults(fn=run, dcmd=None)
     s = x.add_subparsers(dest="dcmd")
@@ -1105,6 +1481,7 @@ def add_parsers(sub):
             y.add_argument("--tail", type=int, default=200)
         if n == "rollback":
             y.add_argument("--to", type=int, help="backend release number")
+            y.add_argument("--site-to", type=int, help="frontend (site) release number")
             y.add_argument("--frontend-only", action="store_true")
             y.add_argument("--backend-only", action="store_true")
         if n == "delete":
@@ -1116,15 +1493,19 @@ def add_parsers(sub):
     y.add_argument("--env-file")
     y.add_argument("--no-restart", action="store_true")
     y.add_argument("--path", default=".")
-    y = s.add_parser("domain", parents=[common], help="domain add|rm|ls <host>: DNS in your Cloudflare zone via your token")
-    y.add_argument("dcmd2", choices=["add", "rm", "ls"])
+    y = s.add_parser("domain", parents=[common], help="domain add|check|rm|ls <host>: your domain in YOUR Cloudflare (lp cloudflare "
+                                                      "login: a link and a code, no token); Cloudflare makes the DNS record and certificate")
+    y.add_argument("dcmd2", choices=["add", "check", "rm", "ls"])
+    y.add_argument("--cloudflare", action="store_true")
     y.add_argument("hostname", nargs="?")
     y.add_argument("--backend", action="store_true", help="point the domain at the backend (default: frontend when there is one)")
+    y.add_argument("--replace", action="store_true", help="replace a DNS record that already exists for that name (your zone)")
     y.add_argument("--path", default=".")
     y = s.add_parser("ci", parents=[common], help="write a GitHub Action (main -> production, branches -> previews) + secrets commands")
     y.add_argument("--path", default=".")
     y.add_argument("--repo", help="owner/name for gh secret set (default: this checkout)")
     y.add_argument("--set-secrets", action="store_true", help="run the gh secret set commands now (your gh login)")
+    y.add_argument("--cloudflare", action="store_true", help="the older workflow: frontend to your Cloudflare Pages (3 secrets)")
     y.add_argument("--pip", help=argparse.SUPPRESS)
     y = s.add_parser("waitlist", parents=[common], help="not open in your region yet: join the waitlist; --paid: the paid-tier waitlist (email stored only)")
     y.add_argument("--email", required=True)
@@ -1163,11 +1544,12 @@ _B = {"type": "boolean"}
 _ACT = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True}
 MCP_TOOLS = [
     {"name": "deploy", "annotations": dict(_ACT, title="Deploy"),
-     "description": "Deploy the repo at `path`: frontend (Vite/static/Next static export) to the USER'S OWN Cloudflare Pages, backend "
-                    "(FastAPI/Flask/Express) to LogicPacks Deploy (early access, limited regions). main/master = production, other "
-                    "branches = preview URLs. Needs deploy_login_link first (Cloudflare token stays on this machine) and, for "
-                    "backends, a LogicPacks Deploy account (deploy_signup). Returns the URLs.",
+     "description": "Deploy the repo at `path`: frontend (Vite/static/Next static export; built here) hosted by LogicPacks and "
+                    "backend (FastAPI/Flask/Express) on LogicPacks Deploy, both at one URL <app>-<handle>.<apps domain>. "
+                    "main/master = production, other branches = preview URLs. Needs a sign-in first: deploy_signin (inside a "
+                    "LogicPacks workspace nothing). cloudflare=true sends the frontend to the user's own Pages instead. Returns the URL.",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S, "frontend_only": _B, "backend_only": _B,
+                                                      "cloudflare": _B,
                                                       "start": _S, "env_file": _S,
                                                       "size": {"type": "string", "enum": ["small", "medium", "large"]},
                                                       "always_on": _B}}},
@@ -1177,10 +1559,11 @@ MCP_TOOLS = [
                     "never printed or sent to LogicPacks.",
      "inputSchema": {"type": "object", "properties": {"from_clipboard": _B}}},
     {"name": "deploy_signin", "annotations": dict(_ACT, title="Sign in to LogicPacks"),
-     "description": "Sign the user in to their LogicPacks account (backends on LogicPacks compute, GPU, pushing packs). Call with no "
-                    "code: it returns a link; show it to the user, they sign in or sign up there and get a one-time code. Call "
-                    "again with code=<that code>. In a LogicPacks machine the link opens as the machine's own account.",
-     "inputSchema": {"type": "object", "properties": {"code": _S}}},
+     "description": "Sign this computer in to the user's LogicPacks account (lp login): call with no arguments, show the user "
+                    "verify_url and user_code (they sign in there and click Allow), then call again with wait=true; it returns "
+                    "when they allowed it. The key stays in the local vault. Inside a LogicPacks workspace it says the workspace "
+                    "is already signed in. (code=<one-time code> is the older link-and-code sign-in.)",
+     "inputSchema": {"type": "object", "properties": {"wait": _B, "code": _S}}},
     {"name": "deploy_signup", "annotations": dict(_ACT, title="LogicPacks Deploy account"),
      "description": "Create/sign in a LogicPacks Deploy account for backends (limited regions; elsewhere use waitlist=true). "
                     "Ask the user for their email and that they accept https://logicpacks.io/deploy/terms first.",
@@ -1192,7 +1575,7 @@ MCP_TOOLS = [
      "description": "Backend logs (stdout/stderr) for a branch (default main).",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S, "tail": {"type": "integer"}}}},
     {"name": "deploy_rollback", "annotations": dict(_ACT, title="Roll back"),
-     "description": "Roll back to the previous good release (backend) and previous Pages deployment (frontend).",
+     "description": "Roll back to the previous good release: backend and frontend (instant).",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S, "to": {"type": "integer"}}}},
     {"name": "deploy_delete", "annotations": dict(_ACT, destructiveHint=True, title="Delete deployment"),
      "description": "Delete a preview (branch) or the whole app (backend; frontend=true also deletes the Pages project). Ask first.",
@@ -1203,10 +1586,19 @@ MCP_TOOLS = [
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "set": {"type": "object"}, "unset": {"type": "array", "items": _S},
                                                       "env_file": _S}}},
     {"name": "deploy_domain", "annotations": dict(_ACT, title="Custom domain"),
-     "description": "add|rm|ls a custom domain: DNS records in the user's own Cloudflare zone with their local token. backend=true "
-                    "points it at the backend (tunnel in the user's account).",
-     "inputSchema": {"type": "object", "required": ["action"], "properties": {"action": {"type": "string", "enum": ["add", "rm", "ls"]},
-                                                                             "hostname": _S, "backend": _B, "path": _S, "app": _S}}},
+     "description": "add|check|rm|ls the user's own domain for the app, in THEIR Cloudflare account (no token, no DNS records to type "
+                    "when the domain is a zone there: Cloudflare makes the record and certificate). If it returns state=signin_needed, "
+                    "show the user url and code (Cloudflare sign-in), call cloudflare_login with action=wait, then call this again. "
+                    "replace=true replaces an existing DNS record of that name.",
+     "inputSchema": {"type": "object", "required": ["action"], "properties": {"action": {"type": "string", "enum": ["add", "check", "rm", "ls"]},
+                                                                             "hostname": _S, "backend": _B, "replace": _B, "path": _S, "app": _S}}},
+    {"name": "cloudflare_login", "annotations": dict(_ACT, title="Connect the user's Cloudflare"),
+     "description": "Sign in to the user's OWN Cloudflare account (Cloudflare's wrangler sign-in; no API token). action=start returns "
+                    "url and code: tell the user 'open <url>, enter <code> and approve'. Then call action=wait (returns when approved, "
+                    "state=connected with account name/id, or state=failed). action=status: connected account or the pending link. "
+                    "action=logout signs out here. Needed for custom domains and `deploy` with cloudflare=true.",
+     "inputSchema": {"type": "object", "required": ["action"], "properties": {"action": {"type": "string", "enum": ["start", "wait", "status", "logout"]},
+                                                                             "account": _S}}},
     {"name": "deploy_credits", "annotations": dict(_ACT, readOnlyHint=True, title="Compute credits"),
      "description": "Compute credits for LogicPacks Deploy backends: balance, burn per hour now and for always-on apps, projected "
                     "run-out, use per app this month, reset date. 1 credit = 1 app-hour at the smallest size, metered while awake; "
@@ -1219,9 +1611,39 @@ MCP_TOOLS = [
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "period": {"type": "string", "enum": ["week", "month"]}}}},
     {"name": "deploy_ci", "annotations": dict(_ACT, title="CI/CD"),
      "description": "Write .github/workflows/logicpacks-deploy.yml (main -> production, branches -> previews, deleted branch -> "
-                    "preview removed) and return the exact `gh secret set` commands (set_secrets=true runs them with the user's gh).",
+                    "preview removed). One repo secret: LOGICPACKS_API_KEY (set_secrets=true sets it with the user's gh from this "
+                    "computer's lp login key).",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "set_secrets": _B}}},
 ]
+
+
+def json_lines(out):
+    """Parse --json output: one or more JSON values (event lines, then the result). Returns the last, with earlier ones as events."""
+    dec, i, objs = json.JSONDecoder(), 0, []
+    while True:
+        while i < len(out) and out[i] in " \r\n\t":
+            i += 1
+        if i >= len(out):
+            break
+        try:
+            o, i = dec.raw_decode(out, i)
+        except ValueError:
+            break
+        objs.append(o)
+    if not objs:
+        return None
+    last = objs[-1]
+    if len(objs) > 1 and isinstance(last, dict):
+        last = dict(last, events=objs[:-1])
+    return last
+
+
+def _jlines(M, args, **kw):
+    rc, out, err = M._lp(args + ["--json"], **kw)
+    d = json_lines(out)
+    if rc != 0 or d is None:
+        raise M.ToolError((d or {}).get("error") if isinstance(d, dict) and d.get("error") else (err or out).strip()[-2000:])
+    return d
 
 
 def mcp_handlers(M):
@@ -1245,6 +1667,8 @@ def mcp_handlers(M):
             args += ["--size", a["size"]]
         if a.get("always_on") is not None:
             args += ["--always-on" if a["always_on"] else "--sleep-when-idle"]
+        if a.get("cloudflare"):
+            args += ["--cloudflare"]
         return M._json(args, cwd=cwd(a), timeout=1800)
 
     def stats(a):
@@ -1263,7 +1687,9 @@ def mcp_handlers(M):
                        + (["--accept-terms"] if a.get("accept_terms") else []))
 
     def signin(a):
-        return M._json(["deploy", "login", "logicpacks"] + (["--code", a["code"]] if a.get("code") else []))
+        if a.get("code"):
+            return M._json(["deploy", "login", "logicpacks", "--code", a["code"]])
+        return M._json(["login", "--finish" if a.get("wait") else "--start"], timeout=700)
 
     def st(a):
         return M._json(["deploy", "status"] + base(a), cwd=cwd(a))
@@ -1289,11 +1715,29 @@ def mcp_handlers(M):
         return out or M._json(["deploy", "env", "ls"] + base(a), cwd=cwd(a))
 
     def dom(a):
-        return M._json(["deploy", "domain", a["action"]] + ([a["hostname"]] if a.get("hostname") else []) + base(a) +
-                       (["--backend"] if a.get("backend") else []), cwd=cwd(a))
+        if a["action"] in ("add", "rm", "ls") and not secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]):
+            st = _jlines(M, ["cloudflare", "status"])
+            if st.get("state") != "connected":
+                ev = st if st.get("state") == "waiting" else _jlines(M, ["cloudflare", "login", "--start"], timeout=700)
+                return dict(ev, state="signin_needed" if ev.get("url") else ev.get("state"),
+                            next="show the user url and code, call cloudflare_login action=wait, then call deploy_domain again")
+        return _jlines(M, ["deploy", "domain", a["action"]] + ([a["hostname"]] if a.get("hostname") else []) + base(a) +
+                       (["--backend"] if a.get("backend") else []) + (["--replace"] if a.get("replace") else []), cwd=cwd(a), timeout=900)
+
+    def cfl(a):
+        act = a["action"]
+        if act == "start":
+            return _jlines(M, ["cloudflare", "login", "--start"], timeout=700)
+        if act == "wait":
+            return _jlines(M, ["cloudflare", "login", "--wait"], timeout=400)
+        if act == "logout":
+            return _jlines(M, ["cloudflare", "logout"])
+        if a.get("account"):
+            return _jlines(M, ["cloudflare", "use", a["account"]])
+        return _jlines(M, ["cloudflare", "status"])
 
     def ci(a):
         return M._json(["deploy", "ci"] + base(a) + (["--set-secrets"] if a.get("set_secrets") else []), cwd=cwd(a))
     return {"deploy": dep, "deploy_login_link": link, "deploy_signup": signup, "deploy_signin": signin, "deploy_status": st, "deploy_logs": logs,
-            "deploy_rollback": rb, "deploy_delete": dl, "deploy_env_set": env, "deploy_domain": dom, "deploy_ci": ci,
+            "deploy_rollback": rb, "deploy_delete": dl, "deploy_env_set": env, "deploy_domain": dom, "deploy_ci": ci, "cloudflare_login": cfl,
             "deploy_credits": cr, "deploy_stats": stats}

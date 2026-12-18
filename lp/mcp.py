@@ -121,6 +121,8 @@ from .gpu import MCP_TOOLS as GPU_TOOLS  # noqa: E402
 TOOLS += [t for t in GPU_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 from .machine.hosted import MCP_TOOLS as MACHINE_TOOLS  # noqa: E402
 TOOLS += [t for t in MACHINE_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
+from .machine.t3 import MCP_TOOLS as T3_TOOLS  # noqa: E402  (workspaces, invites, AI keys on a machine)
+TOOLS += [t for t in T3_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 CLIENT = {"name": ""}
 
 
@@ -417,8 +419,8 @@ HANDLERS.update(_gpu_handlers())
 
 
 def _machine_handlers():
-    from .machine import hosted
-    return hosted.mcp_handlers(sys.modules[__name__])
+    from .machine import hosted, t3
+    return dict(hosted.mcp_handlers(sys.modules[__name__]), **t3.mcp_handlers(sys.modules[__name__]))
 
 
 HANDLERS.update(_machine_handlers())

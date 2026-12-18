@@ -99,10 +99,23 @@ def cmd_whoami(a):
             me = _reg(8).get("/v1/me", auth=True)
         except LpError as e:
             me = {"error": str(e)}
+    from . import lplogin
+    acc = lplogin.account(check=not getattr(a, "offline", False))
     data = {"principal": principal(), "handle": c.get("handle"), "device": c.get("device"), "registry": util.registry_url(),
-            "identity": client.have_identity(), "registry_view": me}
+            "identity": client.have_identity(), "registry_view": me, "logicpacks": acc}
     kind = "@" + c["handle"] if c.get("handle") else (c.get("device") + " (device, no account)" if c.get("device") else "-")
-    txt = "principal: %s\nregistry: %s\nidentity: %s" % (kind, util.registry_url(),
+    if acc.get("source") == "machine":
+        line = "@%s (inside LogicPacks workspace %s)" % (acc.get("handle") or "?", acc.get("machine"))
+    elif acc.get("source"):
+        line = "@%s (%s%s)" % (acc.get("handle") or acc.get("deploy_handle") or "?", acc["source"],
+                               ", key \"%s\": %s" % (acc["key"], ", ".join(acc.get("services") or [])) if acc.get("key") else "")
+    else:
+        line = "not signed in (run: lp login)"
+    if acc.get("tier"):
+        line += "\n  plan %s, %s compute credits, apps: %s" % (acc["tier"], acc.get("credits"), ", ".join(acc.get("apps") or []) or "-")
+    if acc.get("check"):
+        line += "\n  (could not check: %s)" % acc["check"]
+    txt = "logicpacks: %s\npack registry: %s\nregistry: %s\nsigning key: %s" % (line, kind, util.registry_url(),
                                                         "yes" if client.have_identity() else "no (lp login --handle <name>, or lp join <link>)")
     if me and me.get("renamed_from"):
         txt += "\nrenamed from: @%s" % me["renamed_from"]

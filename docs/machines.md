@@ -1,4 +1,7 @@
-# Machines: `lp machine` (for agents)
+# Workspaces and machines: `lp workspace` (old name `lp machine`)
+
+`lp workspace` and `lp machine` are the same command (same subcommands, flags and JSON); `lp workspace` is the new name.
+Your LogicPacks workspace is the hosted one below; the rest of this page is machines for agents on your own or rented compute.
 
 Need a GPU, Blender, a real browser, DaVinci Resolve, ComfyUI, ffmpeg/whisper, a clean dev box or an Android phone?
 Don't set one up. Ask for one:
@@ -29,9 +32,9 @@ lp machine down <id>                           # destroy (do this when done; it 
 lp machine ls | status <id> | spend | images | offers --gpu 4090
 ```
 
-## A shell on your LogicPacks machine: three ways in
+## A shell on your LogicPacks workspace: three ways in
 
-Your LogicPacks machine (`logicpacks machine up` with no image, or the first `ssh`) is reached the same three ways everywhere:
+Your LogicPacks workspace (`logicpacks workspace up` with no image, or the first `ssh`) is reached the same three ways everywhere:
 
 ```bash
 curl -fsSL https://ssh.logicpacks.io | sh     # one line, Mac and Linux: straight to a shell (Windows: irm https://ssh.logicpacks.io/ps | iex)
@@ -42,11 +45,11 @@ https://logicpacks.io/m                       # in the browser, nothing to insta
 With lp installed the one line is `lp ssh`:
 
 ```bash
-lp ssh                      # your last machine (a new key gets the welcome and a first machine)
-lp ssh work                 # the machine named work
+lp ssh                      # your last workspace (a new key gets the welcome and a first workspace)
+lp ssh work                 # the workspace named work
 lp ssh work ls -la          # run a command there
 lp ssh ls                   # the front door's commands: ls, new python, snapshot NAME, credits ...
-lp ssh -- htop              # any other command in your last machine
+lp ssh -- htop              # any other command in your last workspace
 lp ssh --config             # adds Host entries to ~/.ssh/config: then  ssh work.lp,  scp f work.lp:,  VS Code Remote-SSH host work.lp
 ```
 

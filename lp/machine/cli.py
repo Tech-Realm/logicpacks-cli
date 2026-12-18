@@ -422,10 +422,14 @@ def _provider_name(v):
 
 
 def add_parser(sub):
-    m = sub.add_parser("machine", help="machines for agents: GPU (Vast), Proxmox, sandbox, Android; pre-set images, spend-capped")
+    # `lp workspace` (2026-12-18: users read "workspace"); `lp machine` is the old name and keeps working (same
+    # subcommands, flags and JSON). argparse lists it as "workspace (machine)".
+    m = sub.add_parser("workspace", aliases=["machine"],
+                       help="your LogicPacks workspace, and machines for agents: GPU (Vast), Proxmox, sandbox, Android; "
+                            "pre-set images, spend-capped (old name: lp machine)")
     ms = m.add_subparsers(dest="mcmd", metavar="COMMAND")
 
-    x = ms.add_parser("up", help="a machine: no image = your LogicPacks machine (ssh, snapshots; uvx logicpacks@latest machine up); "
+    x = ms.add_parser("up", help="a workspace: no image = your LogicPacks workspace (ssh, snapshots; uvx logicpacks@latest workspace up); "
                                   "or an image on your own/rented compute")
     x.add_argument("image", nargs="?")
     x.add_argument("--gpu", help="4090 | 3090 | a6000 | h100 | any (forces a GPU provider)")
@@ -519,7 +523,7 @@ def add_parser(sub):
     x.add_argument("cmd", nargs="...")
     x.set_defaults(fn=cmd_exec)
 
-    x = ms.add_parser("ssh", help="interactive shell (no id: your LogicPacks machine)")
+    x = ms.add_parser("ssh", help="interactive shell (no id: your LogicPacks workspace)")
     x.add_argument("id", nargs="?")
     x.set_defaults(fn=cmd_ssh)
 

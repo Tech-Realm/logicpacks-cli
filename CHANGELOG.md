@@ -5,6 +5,14 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** at most one release a day, batched, each with notes here. A second release the same day only for a security fix or a broken install, and its GitHub release notes say why.
 
+## 1.0.26 (2026-12-18)
+
+- New: `lp login` signs you in through the browser (a link and an Allow button; no code to copy), and `lp deploy` then deploys with no other setup. Frontends are built and hosted by LogicPacks at the same address as the backend (behind a global cache), with previews (`lp deploy --preview`), instant rollback (`lp deploy rollback`) and one CI secret for GitHub Actions. Limits, an abuse check and takedown apply to hosted sites. See docs/deploys.md.
+- New: `lp cloudflare login | status | logout` signs in to your OWN Cloudflare account (Cloudflare's device sign-in: a link with the code filled in), with `--json` lines for agents and no terminal needed; MCP tool `cloudflare_login`. Your Cloudflare credentials stay on your computer or workspace, never with LogicPacks.
+- New: `lp deploy domain add | ls | rm <host>` puts your own domain in front of a deployed app as a small Worker in your Cloudflare account (Cloudflare makes the DNS record and the certificate; the domain must be a zone in that account). `--json` output is stable for tools.
+- Machines are now called workspaces: `lp workspace …` is the new name of `lp machine …` (same subcommands, flags and JSON; `lp machine` keeps working). Help and messages say workspace; Multiplayer Coding folders (`lp workspace t3 …`) are projects. MCP tool names are unchanged.
+- `lp agent`: tokens left are shown at the same rate as logicpacks.io/access; the used-up answer follows the gateway's `limit` field (no grant yet, today's tokens used up, key limit, AI paused for today) and links to the AI grant form (`/access?request=ai`).
+
 ## 1.0.25 (2026-12-17)
 
 - New: `lp agent` (also `logicpacks agent`): a light AI agent in your terminal on your LogicPacks AI tokens. Multi-turn sessions with streaming answers; tools for the shell, files (read, write, exact edit), search, web pages, links, a todo list and the LogicPacks CLI itself; asks before changing anything (`--auto` to approve all); `-p "task"` for one task, `--continue` / `--resume <id>` to go on with a saved session; `/help /clear /compact /cost /model /resume /auto`. Usage is shown in tokens; when there are none it says when usage resets, where to apply for an AI grant, and that subscriptions are coming soon. `lp` with nothing after it offers to start it. See docs/agent.md.

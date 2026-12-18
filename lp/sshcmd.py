@@ -206,23 +206,23 @@ def cmd_config(a):
         f.write(merge_config(old, block))
     os.replace(tmp, path)
     print("Added to %s:" % path)
-    print("  ssh lp                 your last machine")
+    print("  ssh lp                 your last workspace")
     for n in (names or [])[:8]:
         print("  ssh %-18s also scp, rsync, VS Code / Cursor Remote-SSH host %s.lp" % (n + ".lp", n))
     if names is None:
-        print("Could not list your machines yet (no account on this key, or offline). Run `lp ssh` once, then `lp ssh --config` again.")
+        print("Could not list your workspaces yet (no account on this key, or offline). Run `lp ssh` once, then `lp ssh --config` again.")
     elif not names:
-        print("No machines yet: `lp ssh new`, then `lp ssh --config` again to add its name.")
+        print("No workspaces yet: `lp ssh new`, then `lp ssh --config` again to add its name.")
     else:
-        print("Made a new machine later? Run `lp ssh --config` again.")
+        print("Made a new workspace later? Run `lp ssh --config` again.")
     return 0
 
 
 def build_parser(prog="lp ssh"):
-    p = argparse.ArgumentParser(prog=prog, description="A shell on your LogicPacks machine over the fast route "
+    p = argparse.ArgumentParser(prog=prog, description="A shell on your LogicPacks workspace over the fast route "
                                 "(your own ssh, carried to the closest edge). No ssh on this computer? Open %s" % BROWSER,
                                 epilog="examples: lp ssh | lp ssh work | lp ssh work ls -la | lp ssh new python | lp ssh ls | lp ssh --config")
-    p.add_argument("--config", action="store_true", help="add Host entries to ~/.ssh/config (ssh <machine>.lp, scp, VS Code Remote-SSH)")
+    p.add_argument("--config", action="store_true", help="add Host entries to ~/.ssh/config (ssh <workspace>.lp, scp, VS Code Remote-SSH)")
     p.add_argument("--remove", action="store_true", help="with --config: take the entries out again")
     p.add_argument("--direct", action="store_true", help="plain ssh to port %d, no fast route" % PORT)
     p.add_argument("--print", dest="show", action="store_true", help="print the ssh command instead of running it")

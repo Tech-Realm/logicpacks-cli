@@ -218,6 +218,36 @@ class AgentTest(unittest.TestCase):
         self.assertIn("Usage resets: ", err)
         self.assertNotIn("$", err)
 
+    def test_documented_used_up_shape(self):
+        # logicpacks-access: {"error": {message, type, code, limit, resets_at, resets_in_s, request_grant_url, subscription}}
+        self.fake.script = [(429, {"error": {"message": "This key reached its daily limit.", "type": "rate_limit_error", "code": "key_day_limit",
+                                             "limit": "daily", "resets_at": "2026-12-18T00:00:00Z", "resets_in_s": 85750,
+                                             "request_grant_url": "https://logicpacks.io/access?request=ai", "subscription": "coming_soon"}})]
+        rc, _, err = self.run_agent(prompt="hi")
+        self.assertEqual(rc, 3)
+        self.assertIn("Today's AI tokens are used up.", err)
+        self.assertIn("Usage resets: ", err)
+        self.assertIn("Apply for an AI grant: https://logicpacks.io/access?request=ai", err)
+        self.assertIn("Subscription: coming soon", err)
+        self.fake.script = [(403, {"error": {"message": "no grant", "code": "not_enabled", "limit": "no_grant", "resets_at": None,
+                                             "request_grant_url": "https://logicpacks.io/access?request=ai", "subscription": "coming_soon"}})]
+        rc, _, err = self.run_agent(prompt="hi")
+        self.assertEqual(err.strip().splitlines()[:2], ["No AI tokens yet.", "Apply for an AI grant: https://logicpacks.io/access?request=ai"])
+        self.assertNotIn("Usage resets", err)
+        self.fake.script = [(503, {"error": {"message": "daily ceiling", "code": "daily_ceiling", "limit": "daily",
+                                             "resets_at": "2026-12-18T00:00:00Z", "subscription": "coming_soon"}})]
+        rc, _, err = self.run_agent(prompt="hi")
+        self.assertEqual(rc, 3)
+        self.assertIn("paused for today", err)
+        self.assertEqual(len(self.fake.requests), 3)     # not retried
+
+    def test_tokens_left_uses_the_access_rate(self):
+        g = agent.Gateway(key="lpk_test", base=self.fake.url)
+        g.balance_usd = 1.0
+        self.assertEqual(g.tokens_left(), (450000, None))
+        g.allow.update(tokens_left=1200000, tokens_total=2000000)
+        self.assertEqual(agent.fmt_tokens(g.tokens_left()[0]), "1.2M")
+
     def test_rate_limit_is_retried(self):
         self.fake.script = [(429, {"error": {"message": "too many requests", "code": "rate_limited"}}), {"content": "ok after retry"}]
         rc, out, _ = self.run_agent(prompt="hi")

@@ -41,12 +41,12 @@ The agent follows `AGENTS.md`, `LOGICPACKS.md` or `CLAUDE.md` in the folder (and
 It looks for a ready pack (`lp pack find`) before building something itself, asks before anything that spends credits,
 and shows proof when it says it is done.
 
-In a LogicPacks machine it also knows the browser terminal: links open with an Open button, `download <file>` sends a
+In a LogicPacks workspace it also knows the browser terminal: links open with an Open button, `download <file>` sends a
 file to your device, `lpm-serve` gives a web app a link, and `lpm-callback` finishes a sign-in that calls back to localhost.
 
 ## Key and tokens
 
-The key comes from `LOGICPACKS_API_KEY`, else the LogicPacks machine you are in, else your signed-in account
+The key comes from `LOGICPACKS_API_KEY`, else the LogicPacks workspace you are in, else your signed-in account
 (`logicpacks deploy login` or `logicpacks login`). It is never printed. After each answer you see the tokens used and the
 tokens left. When there are no tokens (none yet, or used up) the agent says when usage resets, if it does, where to
 apply for an AI grant (https://logicpacks.io/access), and that subscriptions are coming soon.

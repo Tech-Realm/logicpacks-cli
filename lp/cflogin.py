@@ -1,0 +1,525 @@
+"""lp cloudflare login | status | logout | use: the user's OWN Cloudflare account, signed in with Cloudflare's own
+wrangler OAuth (device code: a link and a code, no localhost callback, no API token to make).
+
+The login lives where wrangler keeps it (this computer, or the user's machine). LogicPacks servers never see it.
+lp reads a short-lived access token from `wrangler auth token` in-process when it calls the Cloudflare API for the user
+(custom domains); it is never printed or stored by lp.
+
+--json streams one JSON object per line (stable shape, for agents, the machine page and the Workspace):
+  {"event": "login",     "state": "waiting",   "url": ..., "code": ..., "expires_in": 300, "message": ...}
+  {"event": "status",    "state": "connected", "account": {"id": ..., "name": ...}, "accounts": [...], "email": ...}
+  {"event": "status",    "state": "signed_out"}
+  {"event": "progress",  "state": "starting",  "message": ...}
+  {"event": "error",     "state": "failed",    "error": ...}
+The last line is always a "status" or "error" event (except `login --start`, which ends at "login").
+"""
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+from . import util
+from .util import LpError
+
+NODE_DIRS = ["/lpm/node/bin", os.path.expanduser("~/.logicpacks/node/bin")]   # /lpm/node: the machines' shared read-only Node + wrangler
+STATE = "cloudflare-login.json"
+URL_RE = re.compile(r"https://dash\.cloudflare\.com/oauth2/device/verify\S*")
+CODE_RE = re.compile(r"enter the code:\s*\n\s*([A-Za-z0-9-]{4,})")
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+TTL = 300
+
+
+def _home():
+    return os.environ.get("LP_HOME") or os.path.expanduser("~/.logicpacks")
+
+
+def _state_path():
+    return os.path.join(_home(), STATE)
+
+
+def env():
+    e = dict(os.environ, WRANGLER_SEND_METRICS="false", WRANGLER_HIDE_BANNER="true", NO_COLOR="1", FORCE_COLOR="0")
+    path = e.get("PATH", "")
+    for d in NODE_DIRS:
+        if os.path.isdir(d) and d not in path.split(os.pathsep):
+            path = path + os.pathsep + d
+    e["PATH"] = path
+    return e
+
+
+_WR = None
+
+
+def wrangler():
+    """The wrangler command: LP_WRANGLER, the machines' shared copy, one on PATH that knows --device, else npx wrangler@4."""
+    global _WR
+    if _WR:
+        return _WR
+    e = env()
+    cands = []
+    if os.environ.get("LP_WRANGLER"):
+        cands.append(os.environ["LP_WRANGLER"].split())
+    for d in NODE_DIRS:
+        if os.path.exists(os.path.join(d, "wrangler")):   # our own copy: known to have --device, no probe (slow machines)
+            _WR = [os.path.join(d, "wrangler")]
+            return _WR
+    w = shutil.which("wrangler", path=e["PATH"])
+    if w:
+        cands.append([w])
+    for c in cands:
+        try:
+            h = subprocess.run(c + ["login", "--help"], env=e, capture_output=True, text=True, timeout=60)
+            if "--device" in h.stdout + h.stderr:
+                _WR = c
+                return c
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+    npx = shutil.which("npx", path=e["PATH"]) or shutil.which("npx.cmd", path=e["PATH"])
+    if npx:
+        _WR = [npx, "--yes", "wrangler@4"]
+        return _WR
+    raise LpError("Node.js is needed for the Cloudflare sign-in (wrangler): install Node 20+ (https://nodejs.org), then run this again")
+
+
+def _run(args, timeout=90):
+    try:
+        r = subprocess.run(wrangler() + args, env=env(), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise LpError("wrangler %s took too long" % " ".join(args[:2]))
+    return r.returncode, r.stdout, r.stderr
+
+
+def _json_out(txt):
+    i = txt.find("{")
+    if i < 0:
+        return None
+    try:
+        return json.loads(txt[i:txt.rfind("}") + 1])
+    except ValueError:
+        return None
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except (OSError, TypeError):
+        return False
+    try:   # a finished child that nobody reaped is a zombie: count it as gone
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().split(")")[-1].split()[0] != "Z"
+    except OSError:
+        return True
+
+
+def _read(p, default=None):
+    try:
+        with open(p) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _write(p, d):
+    os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, p)
+
+
+def _rm(*ps):
+    for p in ps:
+        try:
+            if p:
+                os.remove(p)
+        except OSError:
+            pass
+
+
+def _cache_path():
+    return os.path.join(_home(), "cloudflare-account.json")
+
+
+def _out_marker():
+    return os.path.join(_home(), "cloudflare-logout.pid")
+
+
+def _logtxt(s):
+    try:
+        with open(s["log"]) as f:
+            return ANSI.sub("", f.read())
+    except (OSError, KeyError, TypeError):
+        return ""
+
+
+def _pending():
+    """The sign-in started here and still running: {pid, log, started, expires, url?, code?} (url/code read from its log)."""
+    s = _read(_state_path())
+    if not s or not s.get("pid") or not _alive(s["pid"]) or time.time() > s.get("expires", 0):
+        return None
+    if not s.get("code"):
+        txt = _logtxt(s)
+        u, c = URL_RE.search(txt), CODE_RE.search(txt)
+        if u and c:
+            s.update(url=u.group(0), code=c.group(1), expires=time.time() + TTL)
+            _write(_state_path(), s)
+    return s
+
+
+def _drop_pending(kill=True):
+    s = _read(_state_path())
+    if s and kill and s.get("pid") and _alive(s["pid"]):
+        try:
+            os.killpg(s["pid"], signal.SIGTERM)
+        except OSError:
+            try:
+                os.kill(s["pid"], signal.SIGTERM)
+            except OSError:
+                pass
+    _rm(_state_path(), (s or {}).get("log"))
+
+
+def wrangler_config():
+    """wrangler's own sign-in file (it holds the user's OAuth tokens; lp only checks that it is there)."""
+    h = os.path.expanduser("~")
+    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(h, ".config")
+    for p in (os.path.join(xdg, ".wrangler", "config", "default.toml"),
+              os.path.join(h, "Library", "Preferences", ".wrangler", "config", "default.toml"),
+              os.path.join(h, ".wrangler", "config", "default.toml")):
+        try:
+            with open(p) as f:
+                if "refresh_token" in f.read():
+                    return p
+        except OSError:
+            continue
+    return None
+
+
+def account_pick(accounts):
+    want = util.config().get("cloudflare_account")
+    for a in accounts:
+        if want and want in (a.get("id"), a.get("name")):
+            return a
+    return accounts[0] if accounts else None
+
+
+def whoami():
+    """Ask wrangler (slow on small machines: 10-30 s). {"state": "connected", account, accounts, email} or signed_out.
+    Caches the answer for the fast status."""
+    code, out, err = _run(["whoami", "--json"], timeout=120)
+    d = _json_out(out) or {}
+    if not d.get("loggedIn"):
+        _rm(_cache_path())
+        return {"event": "status", "state": "signed_out"}
+    accs = [{"id": a.get("id"), "name": a.get("name")} for a in d.get("accounts") or []]
+    src = "api token in the environment" if d.get("authType") and "OAuth" not in d["authType"] else "wrangler login"
+    st = {"event": "status", "state": "connected", "account": account_pick(accs), "accounts": accs, "email": d.get("email"), "source": src}
+    _write(_cache_path(), dict(st, checked=time.time()))
+    return st
+
+
+def _refresh_bg():
+    """Refresh the cached account in the background (one at a time)."""
+    lock = os.path.join(_home(), "cloudflare-refresh.pid")
+    old = _read(lock, {})
+    if old.get("pid") and _alive(old["pid"]) and time.time() - old.get("t", 0) < 180:
+        return
+    f = os.path.abspath(__file__)
+    i = f.find(".pyz" + os.sep)
+    e = dict(os.environ)
+    if i > 0:
+        argv = [sys.executable, f[:i + 4]]
+    else:
+        argv = [sys.executable, "-m", "lp"]
+        e["PYTHONPATH"] = os.path.dirname(os.path.dirname(f)) + os.pathsep + e.get("PYTHONPATH", "")
+    argv += ["cloudflare", "status", "--refresh", "--json"]
+    try:
+        pr = subprocess.Popen(argv, env=e, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              start_new_session=True, close_fds=True)
+        _write(lock, {"pid": pr.pid, "t": time.time()})
+    except OSError:
+        pass
+
+
+def _waiting(p):
+    if not p.get("code"):
+        return {"event": "progress", "state": "starting", "message": "starting the Cloudflare sign-in", "elapsed": int(time.time() - p["started"])}
+    return {"event": "login", "state": "waiting", "url": p["url"], "code": p["code"], "url_complete": _complete(p["url"], p["code"]),
+            "expires_in": max(0, int(p["expires"] - time.time())), "message": _ask(p["url"], p["code"])}
+
+
+def _complete(url, code):
+    return "%s?user_code=%s" % (url, code)
+
+
+def status(refresh=False):
+    """Fast: from files only (no wrangler). refresh=True asks wrangler (and updates the cache)."""
+    p = _pending()
+    if p:
+        return _waiting(p)
+    s, ok = _read(_state_path()), False
+    if s:   # a sign-in that ended: approved, or not
+        txt = _logtxt(s)
+        _rm(_state_path(), s.get("log"))
+        ok = "Successfully logged in" in txt
+        if not ok and not wrangler_config():
+            why = "the code expired before it was approved" if time.time() > s.get("expires", 0) else \
+                (re.sub(r"\s+", " ", txt.strip())[-300:] or "the sign-in did not finish")
+            return {"event": "error", "state": "failed", "error": why}
+        _rm(_cache_path())
+    lo = _read(_out_marker(), {})
+    if lo.get("pid") and _alive(lo["pid"]):
+        return {"event": "status", "state": "signed_out"}
+    if refresh:
+        return whoami()
+    if ok or os.environ.get("CLOUDFLARE_API_TOKEN") or wrangler_config():
+        c = _read(_cache_path())
+        if c and time.time() - c.get("checked", 0) < 6 * 3600:
+            c.pop("checked", None)
+            return c
+        _refresh_bg()
+        if c:
+            c.pop("checked", None)
+            return c
+        return {"event": "status", "state": "connected", "account": None, "accounts": [], "checking": True,
+                "message": "connected; reading the account name"}
+    return {"event": "status", "state": "signed_out"}
+
+
+def token():
+    """A short-lived Cloudflare access token from the user's wrangler login (refreshed by wrangler). Never printed."""
+    code, out, err = _run(["auth", "token", "--json"], timeout=120)
+    d = _json_out(out) or {}
+    if not d.get("token"):
+        raise LpError("not signed in to Cloudflare: run `lp cloudflare login`")
+    return d["token"]
+
+
+ASK = ("Ask the user to open %s (the code %s is filled in), press Continue, then Authorize on the Cloudflare page "
+       "(Cloudflare sign-in, 5 minutes).")
+
+
+def _ask(url, code):
+    return ASK % (_complete(url, code), code)
+
+
+class Out:
+    def __init__(self, as_json):
+        self.json = as_json
+
+    def __call__(self, ev, text=None):
+        if self.json:
+            sys.stdout.write(json.dumps(ev) + "\n")
+        else:
+            t = text if text is not None else _text(ev)
+            if t:
+                sys.stdout.write(t + "\n")
+        sys.stdout.flush()
+
+
+def _text(ev):
+    s = ev.get("state")
+    if ev.get("event") == "login":
+        return ("Ask the user to open this link and approve: %s\n  code: %s (filled in; they press Continue, then Authorize; "
+                "expires in %d min)" % (ev.get("url_complete") or ev["url"], ev["code"], max(1, ev.get("expires_in", 300) // 60)))
+    if s == "connected":
+        a = ev.get("account") or {}
+        if not a:
+            return "Cloudflare: connected (account name not read yet)"
+        more = "" if len(ev.get("accounts") or []) < 2 else "   (%d accounts; pick one: lp cloudflare use <id or name>)" % len(ev["accounts"])
+        return "Cloudflare: connected, account %s (%s)%s" % (a.get("name"), a.get("id"), more)
+    if s == "signed_out":
+        return "Cloudflare: not connected (lp cloudflare login)"
+    if s == "failed":
+        return "Cloudflare: %s" % ev.get("error")
+    return ev.get("message")
+
+
+def spawn_login():
+    """Start a device-code sign-in in the background and return at once (the pending file has url/code once wrangler printed them)."""
+    p = _pending()
+    if p:
+        return p
+    _drop_pending()
+    _rm(_out_marker())
+    os.makedirs(_home(), mode=0o700, exist_ok=True)
+    log = os.path.join(_home(), "cloudflare-login.log")
+    lf = open(log, "w")
+    try:
+        pr = subprocess.Popen(wrangler() + ["login", "--device", "--browser=false"], env=env(), stdin=subprocess.DEVNULL,
+                              stdout=lf, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True)
+    finally:
+        lf.close()
+    s = {"pid": pr.pid, "log": log, "started": time.time(), "expires": time.time() + TTL + 600}   # + time to print the link
+    _write(_state_path(), s)
+    return s
+
+
+def start_login(out):
+    """Start (or reuse) the sign-in and wait until wrangler printed the link and code."""
+    p = spawn_login()
+    t0, said = time.time(), False
+    while time.time() - t0 < 600:   # a first npx run downloads wrangler first
+        p2 = _pending()
+        if p2 and p2.get("code"):
+            return p2
+        if not p2:
+            raise LpError("wrangler login ended before it gave a link: %s" % _logtxt(p).strip()[-600:])
+        if not said and time.time() - t0 > 4:
+            out({"event": "progress", "state": "starting", "message": "starting the Cloudflare sign-in (a first run downloads wrangler)"})
+            said = True
+        time.sleep(0.3)
+    _drop_pending()
+    raise LpError("wrangler login gave no link in 10 minutes")
+
+
+def wait_login(out, p):
+    while _alive(p["pid"]) and time.time() < p["expires"] + 5:
+        time.sleep(1)
+    st = status()
+    if st["state"] == "connected" and not st.get("account"):
+        st = whoami()
+    return st
+
+
+def ensure(out, wait=True):
+    """For deploy/domain commands: connected status, or start the sign-in, print the link and wait for it."""
+    st = status()
+    if st["state"] == "connected" and st.get("account"):
+        return st
+    if st["state"] == "connected":
+        st = whoami()
+        if st["state"] == "connected":
+            return st
+    p = start_login(out)
+    out(_waiting(p))
+    if not wait:
+        raise LpError("Cloudflare sign-in started; run the command again after the user approved", code=3)
+    st = wait_login(out, p)
+    if st["state"] != "connected":
+        raise LpError("Cloudflare: %s" % st.get("error"))
+    out(st)
+    return st
+
+
+def logout(bg=False):
+    """Sign out here: stop a pending sign-in, revoke wrangler's token (wrangler logout) and forget the cached account.
+    bg=True returns at once (the machine page); wrangler logout finishes in the background."""
+    _drop_pending()
+    _rm(_cache_path())
+    cfg = util.config()
+    if cfg.pop("cloudflare_account", None):
+        util.save_config(cfg)
+    if not wrangler_config():
+        return
+    if bg:
+        try:
+            pr = subprocess.Popen(wrangler() + ["logout"], env=env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+            _write(_out_marker(), {"pid": pr.pid, "t": time.time()})
+        except (OSError, LpError):
+            pass
+    else:
+        _run(["logout"], timeout=120)
+        _rm(_out_marker())
+
+
+def card(action):
+    """The machine page's Cloudflare card: one JSON line, never waits on wrangler (status from files, login and logout
+    start in the background). Called as: python3 -c "...cflogin.card('<action>')" with the lp zipapp on sys.path."""
+    try:
+        if action == "login":
+            st = status()
+            if st["state"] not in ("connected",):
+                spawn_login()
+                st = status()
+        elif action == "logout":
+            logout(bg=True)
+            st = {"event": "status", "state": "signed_out"}
+        else:
+            st = status()
+    except LpError as e:
+        st = {"event": "error", "state": "failed", "error": str(e)}
+    st.pop("email", None)
+    sys.stdout.write(json.dumps(st) + "\n")
+    sys.stdout.flush()
+
+
+def cmd(a):
+    out = Out(getattr(a, "json", False))
+    c = a.cfcmd or "status"
+    try:
+        if c == "status":
+            out(status(refresh=getattr(a, "refresh", False)))
+            return 0
+        if c == "logout":
+            logout()
+            out({"event": "status", "state": "signed_out"}, "Cloudflare: signed out here (wrangler logout)")
+            return 0
+        if c == "use":
+            st = whoami()
+            if st["state"] != "connected":
+                raise LpError("not signed in to Cloudflare: run `lp cloudflare login`")
+            hit = [x for x in st["accounts"] if a.account in (x["id"], x["name"])]
+            if not hit:
+                raise LpError("no account %r; you have: %s" % (a.account, ", ".join("%s (%s)" % (x["name"], x["id"]) for x in st["accounts"])))
+            cfg = util.config()
+            cfg["cloudflare_account"] = hit[0]["id"]
+            util.save_config(cfg)
+            st["account"] = hit[0]
+            _write(_cache_path(), dict(st, checked=time.time()))
+            out(st)
+            return 0
+        # login
+        if a.wait_only:
+            p = _pending()
+            if not p:
+                st = status()
+                if st["state"] == "connected" and not st.get("account"):
+                    st = whoami()
+                out(st)
+                return 0 if st["state"] in ("connected", "signed_out") else 1
+        else:
+            if a.force:
+                _drop_pending()
+            else:
+                st = status()
+                if st["state"] == "connected":
+                    out(st if st.get("account") else whoami())
+                    return 0
+            p = start_login(out)
+            out(_waiting(p))
+            if a.start:
+                return 0
+        st = wait_login(out, p)
+        out(st)
+        return 0 if st["state"] == "connected" else 1
+    except LpError as e:
+        out({"event": "error", "state": "failed", "error": str(e)})
+        return 1
+
+
+def add_parsers(sub):
+    x = sub.add_parser("cloudflare", help="your own Cloudflare account (wrangler sign-in: a link and a code, no token): "
+                                          "login | status | logout | use <account>",
+                       description=__doc__, formatter_class=__import__("argparse").RawDescriptionHelpFormatter)
+    x.set_defaults(fn=cmd, cfcmd=None, json=False)
+    s = x.add_subparsers(dest="cfcmd")
+    for n, h in (("login", "print a Cloudflare link + code for the user, wait until they approve"),
+                 ("status", "connected account (or the pending link)"), ("logout", "sign out here (wrangler logout)"),
+                 ("use", "pick the account lp uses when you have several")):
+        y = s.add_parser(n, help=h)
+        y.add_argument("--json", action="store_true", help="one JSON event per line")
+        y.set_defaults(fn=cmd)
+        if n == "status":
+            y.add_argument("--refresh", action="store_true", help="ask Cloudflare now (slow on small workspaces) instead of the cached answer")
+        if n == "login":
+            y.add_argument("--start", action="store_true", help="print the link and return; the sign-in keeps waiting in the background")
+            y.add_argument("--wait", dest="wait_only", action="store_true", help="wait for a sign-in started with --start")
+            y.add_argument("--force", action="store_true", help="sign in again even when connected")
+        if n == "use":
+            y.add_argument("account", help="account id or name")
