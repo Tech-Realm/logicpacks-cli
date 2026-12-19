@@ -98,7 +98,14 @@ def raw_config():
 
 
 def set_config(key, value, interactive=None):
-    """Set a top-level numeric cap (or dotted key). Loosening a cap needs a person at a TTY."""
+    """Set a top-level numeric cap (or dotted key). Loosening a cap needs a person at a TTY.
+    daily_cap_credits / max_credits_h set daily_cap_usd / max_price_usd_h in credits (1 credit = 0.01)."""
+    if key in ("daily_cap_credits", "max_credits_h"):
+        try:
+            value = float(value) / 100.0
+        except ValueError:
+            raise LpError("%s needs a number" % key)
+        key = {"daily_cap_credits": "daily_cap_usd", "max_credits_h": "max_price_usd_h"}[key]
     cfg = config()
     raw = raw_config()
     parts = key.split(".")

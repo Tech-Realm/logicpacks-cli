@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from .. import util
+from .. import money, util
 from ..util import LpError
 
 
@@ -20,7 +20,7 @@ def _reap_quietly():
         return
     try:
         from . import core
-        core.reap()
+        core.reap(orphan_every=600)
     except Exception:
         pass
 
@@ -38,7 +38,7 @@ def cmd_up(a):
         _j(_public(rec))
     else:
         print("%s ready (%s on %s%s). Health: %s" % (rec["id"], rec["image"], rec["provider"],
-              ", %s $%.3f/h" % (rec.get("gpu"), rec["dph"]) if rec.get("dph") else "", (rec.get("health") or {}).get("line", "skipped")))
+              ", %s %s" % (rec.get("gpu"), money.money(rec["dph"], "/h")) if rec.get("dph") else "", (rec.get("health") or {}).get("line", "skipped")))
         print("  lp machine exec %s -- <cmd>     lp machine down %s     (auto-destroy: idle %s min, deadline %s UTC)"
               % (rec["id"], rec["id"], rec["idle_minutes"], time.strftime("%H:%M", time.gmtime(rec["deadline"]))))
     return 0
@@ -122,11 +122,14 @@ def cmd_ls(a):
     if not recs:
         print("no machines (lp machine up <image>; lp machine images)")
         return 0
-    print("%-22s %-8s %-12s %-10s %-14s %-8s %-9s %s" % ("ID", "PROV", "IMAGE", "STATE", "GPU", "$/H", "COST", "ENDS(UTC)"))
+    u = money.usd()
+    print("%-22s %-8s %-12s %-10s %-14s %-9s %-10s %s" % ("ID", "PROV", "IMAGE", "STATE", "GPU", "$/H" if u else "CREDITS/H",
+                                                         "COST" if u else "CREDITS", "ENDS(UTC)"))
     for r in recs:
-        print("%-22s %-8s %-12s %-10s %-14s %-8s %-9s %s" % (
+        print("%-22s %-8s %-12s %-10s %-14s %-9s %-10s %s" % (
             r["id"], r["provider"], r["image"], r.get("state"), (r.get("gpu") or "-")[:14],
-            ("%.3f" % r["dph"]) if r.get("dph") else "free", "$%.3f" % store.cost_of(r),
+            (("%.3f" % r["dph"]) if u else "%.1f" % money.credits(r["dph"])) if r.get("dph") else "free",
+            ("$%.3f" % store.cost_of(r)) if u else "%.1f" % money.credits(store.cost_of(r)),
             time.strftime("%m-%d %H:%M", time.gmtime(r.get("ended") or r["deadline"]))))
     return 0
 
@@ -214,7 +217,7 @@ def cmd_down(a):
     for mid in ids:
         try:
             r = core.down(mid, reason=a.reason or "lp machine down")
-            print("%s destroyed (cost $%.4f)" % (r["id"], store.cost_of(r)))
+            print("%s destroyed (cost %s)" % (r["id"], money.money(store.cost_of(r))))
         except LpError as e:
             sys.stderr.write("lp: %s: %s\n" % (mid, e))
             rc = 1
@@ -283,7 +286,9 @@ def cmd_offers(a):
         _j(rows)
     else:
         for r in rows:
-            print("%(offer)-10s %(gpu)-14s $%(dph)-7s bid>$%(min_bid)-7s rel=%(reliability)s cuda=%(cuda)s %(gpu_ram_gb)sGB %(geo)s" % r)
+            print("%-10s %-14s %-16s bid>%-16s rel=%s cuda=%s %sGB %s" % (r["offer"], r["gpu"], money.money(r["dph"] or 0, "/h"),
+                                                                       money.money(r["min_bid"] or 0, "/h"), r["reliability"], r["cuda"],
+                                                                       r["gpu_ram_gb"], r["geo"]))
     return 0
 
 
@@ -304,12 +309,15 @@ def cmd_spend(a):
     if a.json:
         _j(s)
         return 0
-    print("today (UTC): $%.4f spent, $%.4f worst case committed by live machines, daily cap $%.2f" %
-          (s["today_spent_usd"], s["today_committed_usd"], s["daily_cap_usd"]))
-    print("all time:    $%.4f   vast credit: %s (floor $%.2f)" % (s["total_spent_usd"], s["vast_credit_usd"], s["credit_floor_usd"]))
+    M = money.money
+    vc = s["vast_credit_usd"]
+    print("today (UTC): %s spent, %s worst case committed by live machines, daily cap %s" %
+          (M(s["today_spent_usd"]), M(s["today_committed_usd"]), M(s["daily_cap_usd"])))
+    print("all time:    %s   GPU account balance: %s (floor %s)" % (M(s["total_spent_usd"]), M(vc) if isinstance(vc, (int, float)) else vc,
+                                                                  M(s["credit_floor_usd"])))
     for m in s["machines"]:
         if m.get("dph"):
-            print("  %-22s %-14s $%.3f/h  $%.4f  %s  %s" % (m["id"], m.get("gpu") or "", m["dph"], m["cost_usd"], m["state"], m.get("end_reason") or ""))
+            print("  %-22s %-14s %s  %s  %s  %s" % (m["id"], m.get("gpu") or "", M(m["dph"], "/h"), M(m["cost_usd"]), m["state"], m.get("end_reason") or ""))
     print("ledger: %s  (SPEND.md next to it)" % s["ledger"])
     return 0
 

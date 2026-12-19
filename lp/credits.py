@@ -6,12 +6,12 @@ that only works at our gateway, is tied to your account and one pack, and spends
   logicpacks credits tokens                  your tokens (never the token itself)
   logicpacks credits revoke <token-id>
 
-  logicpacks ai token <pack> [--env | --write .env] [--rotate] [--cap USD] [--day-cap USD]
+  logicpacks ai token <pack> [--env | --write .env] [--rotate] [--cap-credits N] [--day-cap-credits N]
                                              the token of <you, pack>: made on first use, the same one after that
   logicpacks ai check [<pack> | --token lpk_...] [--live]
                                              is the token valid, which models, credits left; --live also pings upstream
   logicpacks ai models [<pack>]              models and prices
-  logicpacks ai sponsor <space/pack> --per-user USD --total USD      you pay for every signed-in user of your pack, capped
+  logicpacks ai sponsor <space/pack> --per-user-credits N --total-credits N   you pay for every signed-in user of your pack
   logicpacks ai sponsor <space/pack> --off   |   logicpacks ai sponsors
 
 An app gets: LOGICPACKS_API_KEY, LOGICPACKS_BASE_URL, and for OpenAI SDKs OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL.
@@ -22,6 +22,7 @@ In a LogicPacks machine nobody has to sign in: the launcher gives the machine it
 `credits`, `ai check`, `ai models` and `ai token` use it: it reads that account's balance and usage and calls models,
 nothing else, and it cannot make or revoke tokens. `ai token <pack>` then answers with the machine's token for every pack.
 """
+import argparse
 import json
 import os
 import sys
@@ -30,7 +31,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__, util
+from . import __version__, net, util
 from .util import LpError
 
 
@@ -101,7 +102,7 @@ def call(method, path, body=None, token=None, sign=True, timeout=40):
     req = urllib.request.Request("%s://%s%s" % (u.scheme, u.netloc, full), data=data if method not in ("GET", "HEAD") else None,
                                  method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode() or "{}")
     except urllib.error.HTTPError as e:
         try:
@@ -119,19 +120,59 @@ def call(method, path, body=None, token=None, sign=True, timeout=40):
 
 def _out(a, obj, text):
     if getattr(a, "json", False):
-        print(json.dumps(obj, indent=2))
+        from . import money
+        print(json.dumps(money.scrub(obj), indent=2))   # dollar fields become credit fields (lp/money.py)
     else:
         print(text)
 
 
+def _usd(credits_v, usd_v):
+    """A cap given in credits (new flags) or dollars (older flags) as the dollars the gateway stores; -1 stays -1 (remove)."""
+    from . import money
+    if credits_v is not None:
+        return credits_v if credits_v < 0 else round(credits_v * money.CREDIT_USD, 6)
+    return usd_v
+
+
 def _money(v):
-    return "$%.4f" % (v or 0)
+    from . import money
+    return money.money(v)
+
+
+def _balance(v):
+    """A balance as people see it: credits and about how many AI tokens (dollars only with LP_MONEY=usd)."""
+    from . import money
+    if money.usd():
+        return money.money(v)
+    t = money.tokens(v)
+    tt = "%.1fM" % (t / 1e6) if t >= 1e6 else ("{:,}".format(t))
+    return "%s (~%s AI tokens)" % (money.cr(v), tt)
+
+
+def _both(f1, f2):
+    """Two independent gateway reads at the same time (each raises as before)."""
+    import threading
+    box = {}
+
+    def run(k, f):
+        try:
+            box[k] = (True, f())
+        except BaseException as e:   # re-raised below in the caller's thread
+            box[k] = (False, e)
+    t = threading.Thread(target=run, args=(2, f2), daemon=True)
+    t.start()
+    run(1, f1)
+    t.join()
+    for k in (1, 2):
+        if not box[k][0]:
+            raise box[k][1]
+    return box[1][1], box[2][1]
 
 
 def cmd_credits(a):
-    me = call("GET", "/v1/account/me")
-    use = call("GET", "/v1/account/usage?by=day&days=30")["usage"]
-    lines = ["@%s  %s  plan %s" % (me["handle"], _money(me["balance_usd"]), me["plan"]),
+    me, use = _both(lambda: call("GET", "/v1/account/me"), lambda: call("GET", "/v1/account/usage?by=day&days=30"))
+    use = use["usage"]
+    lines = ["@%s  %s  plan %s" % (me["handle"], _balance(me["balance_usd"]), me["plan"]),
              "gateway %s   tokens %d" % (me["gateway"], me["tokens"])]
     if not use:
         lines.append("no usage in the last 30 days")
@@ -195,7 +236,7 @@ def _token(pack, rotate=False, cap=None, day_cap=None, scopes=None, account=None
 
 def cmd_token(a):
     scopes = [x for x in (a.scopes or "").split(",") if x] or (["account:read"] if a.account_read else None)
-    d = _token(a.pack, a.rotate, a.cap, a.day_cap, scopes, a.account)
+    d = _token(a.pack, a.rotate, _usd(getattr(a, "cap_credits", None), a.cap), _usd(getattr(a, "day_cap_credits", None), a.day_cap), scopes, a.account)
     env = "".join("%s=%s\n" % (k, v) for k, v in d["env"].items())
     if a.write:
         old = ""
@@ -204,12 +245,12 @@ def cmd_token(a):
                 old = "".join(l for l in f if l.split("=", 1)[0].strip() not in d["env"])
         util.write_private(a.write, old + ("" if not old or old.endswith("\n") else "\n") + env)
         return _out(a, {"written": a.write, "token_id": d["id"], "pack": d["pack"]},
-                    "wrote %d values to %s (token %s for %s, balance %s)" % (len(d["env"]), a.write, d["hint"], d["pack"], _money(d["balance_usd"])))
+                    "wrote %d values to %s (token %s for %s, balance %s)" % (len(d["env"]), a.write, d["hint"], d["pack"], _balance(d["balance_usd"])))
     if a.env:
         sys.stdout.write(env)
         return
     _out(a, d, "%s\n\npack %s   account @%s   balance %s\ncheck: logicpacks ai check %s --live" % (d["token"], d["pack"], d["account"],
-                                                                                                 _money(d["balance_usd"]), d["pack"]))
+                                                                                                 _balance(d["balance_usd"]), d["pack"]))
 
 
 def cmd_check(a):
@@ -221,14 +262,16 @@ def cmd_check(a):
         raise LpError("give a pack (logicpacks ai check <pack>), --token, or set LOGICPACKS_API_KEY")
     d = call("GET", "/v1/check" + ("?live=1" if a.live else ""), token=tok)
     lines = ["%s  token %s  pack %s  account @%s  balance %s" % ("OK " if d["ok"] else "NOT READY", d["token"]["hint"], d["pack"],
-                                                                 d["account"], _money(d["balance_usd"]))]
+                                                                 d["account"], _balance(d["balance_usd"]))]
     if not d["enabled"]:
         lines.append("  " + NOT_ENABLED)
     if d.get("sponsored_by"):
         lines.append("  the pack owner @%s pays for this pack (within their caps)" % d["sponsored_by"])
     for p, v in d["providers"].items():
         live = v.get("live")
-        lines.append("  %-10s %s  x%g  %s%s" % (p, "on " if v["configured"] else "off", v["multiplier"], ", ".join(v["models"]) or "no models",
+        from . import money
+        mult = ("  x%g" % v["multiplier"]) if money.usd() and "multiplier" in v else ""
+        lines.append("  %-10s %s%s  %s%s" % (p, "on " if v["configured"] else "off", mult, ", ".join(v["models"]) or "no models",
                                                "" if not live else ("   live: ok %d ms" % live["ms"] if live["ok"] else "   live: FAILED %s" % live.get("error", ""))))
     lines.append("  base url %s" % d["gateway"]["base_url"])
     _out(a, d, "\n".join(lines))
@@ -243,8 +286,14 @@ def cmd_models(a):
     lines = []
     for m in d["data"]:
         pr = m["price_usd"]
-        price = ("in %s / out %s per 1M tokens at peak" % (pr["in"], pr["out"]) if m["kind"] == "chat" else
-                 ", ".join("%s $%s" % (k, v) for k, v in pr.items()) + " per " + m["unit"])
+        from . import money
+        if money.usd():
+            price = ("in %s / out %s per 1M tokens at peak" % (pr["in"], pr["out"]) if m["kind"] == "chat" else
+                     ", ".join("%s $%s" % (k, v) for k, v in pr.items()) + " per " + m["unit"])
+        elif m["kind"] == "chat":   # $ per 1M tokens -> credits per 1k tokens
+            price = "in %s / out %s per 1k tokens at peak" % (money.cr(float(pr["in"]) / 1000), money.cr(float(pr["out"]) / 1000))
+        else:
+            price = ", ".join("%s %s" % (k, money.cr(float(v))) for k, v in pr.items()) + " per " + m["unit"]
         lines.append("  %-24s %-6s %s" % (m["id"], m["kind"], price))
     _out(a, d, "\n".join(lines))
 
@@ -253,9 +302,10 @@ def cmd_sponsor(a):
     if a.off:
         d = call("DELETE", "/v1/account/sponsors?" + urllib.parse.urlencode({"pack": a.pack}), {"pack": a.pack})
         return _out(a, d, "stopped paying for %s" % a.pack)
-    if a.per_user is None or a.total is None:
-        raise LpError("give both caps: --per-user USD --total USD (or --off)")
-    d = call("PUT", "/v1/account/sponsors", {"pack": a.pack, "per_user_cap_usd": a.per_user, "total_cap_usd": a.total})
+    per_user, total = _usd(getattr(a, "per_user_credits", None), a.per_user), _usd(getattr(a, "total_credits", None), a.total)
+    if per_user is None or total is None:
+        raise LpError("give both caps: --per-user-credits N --total-credits N (or --off)")
+    d = call("PUT", "/v1/account/sponsors", {"pack": a.pack, "per_user_cap_usd": per_user, "total_cap_usd": total})
     _out(a, d, "you pay for signed-in users of %s: up to %s each, %s in total (spent %s)" % (
         d["pack"], _money(d["per_user_cap_usd"]), _money(d["total_cap_usd"]), _money(d["spent_usd"])))
 
@@ -339,8 +389,10 @@ def add_parsers(sub):
     x.add_argument("--env", action="store_true", help="print KEY=value lines for an env file")
     x.add_argument("--write", metavar="FILE", help="write or update the values in an env file (0600)")
     x.add_argument("--rotate", action="store_true", help="replace the token; the old one stops working")
-    x.add_argument("--cap", type=float, help="lifetime spend cap in USD (-1 removes it)")
-    x.add_argument("--day-cap", type=float, help="daily spend cap in USD (-1 removes it)")
+    x.add_argument("--cap-credits", type=float, help="lifetime spend cap in credits (-1 removes it)")
+    x.add_argument("--day-cap-credits", type=float, help="daily spend cap in credits (-1 removes it)")
+    x.add_argument("--cap", type=float, help=argparse.SUPPRESS)       # older: the same caps in dollars
+    x.add_argument("--day-cap", type=float, help=argparse.SUPPRESS)
     x.add_argument("--account-read", action="store_true", help="a read-only token for the account pack: it reads your balance and usage and cannot call models")
     x.add_argument("--scopes", help="comma list: ai (call models), account:read (read balance and usage)")
     x.add_argument("--account", help="issuers only (the workspace launcher): the token of one of your own accounts, <your-handle>/<id>")
@@ -358,8 +410,10 @@ def add_parsers(sub):
     x.set_defaults(fn=cmd_models)
     x = ss.add_parser("sponsor", help="pay for every signed-in user of your pack, with a per-user and a total cap")
     x.add_argument("pack")
-    x.add_argument("--per-user", type=float)
-    x.add_argument("--total", type=float)
+    x.add_argument("--per-user-credits", type=float, help="cap per signed-in user, in credits")
+    x.add_argument("--total-credits", type=float, help="cap for all users together, in credits")
+    x.add_argument("--per-user", type=float, help=argparse.SUPPRESS)   # older: the same caps in dollars
+    x.add_argument("--total", type=float, help=argparse.SUPPRESS)
     x.add_argument("--off", action="store_true")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=cmd_sponsor)

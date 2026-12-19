@@ -9,7 +9,6 @@ import os
 import subprocess
 import sys
 import time
-import urllib.request
 
 from . import __version__, util
 from .util import LpError
@@ -22,6 +21,7 @@ def manifest_url():
 
 
 def _get(url, timeout):
+    import urllib.request
     req = urllib.request.Request(url, headers={"User-Agent": "lp/%s" % __version__, "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
@@ -103,20 +103,24 @@ def cmd_self_update(a):
 
 
 def maybe_notify():
-    """At most once a day, 2 s timeout, stderr only. LP_NO_UPDATE_CHECK=1 disables."""
+    """The "update available" line from the last check (instant). At most once a day the check itself runs in the background
+    (returned as a function for the caller to start on a thread): no command waits for it any more. LP_NO_UPDATE_CHECK=1 disables."""
     if os.environ.get("LP_NO_UPDATE_CHECK") or not sys.stderr.isatty():
-        return
+        return None
     c = util.config()
-    now = time.time()
-    if now - c.get("update_checked", 0) < 86400:
-        v = c.get("update_latest")
-    else:
-        try:
-            v = latest(timeout=2).get("version")
-        except Exception:
-            v = None
-        c["update_checked"] = now
-        c["update_latest"] = v
-        util.save_config(c)
+    v = c.get("update_latest")
     if v and vtuple(v) > vtuple(__version__):
         sys.stderr.write("lp: update available %s -> %s (%s)\n" % (__version__, v, UPGRADE_PIP if pip_installed() else "lp self-update"))
+    if time.time() - c.get("update_checked", 0) < 86400:
+        return None
+
+    def refresh():
+        try:
+            nv = latest(timeout=3).get("version")
+        except Exception:
+            nv = None
+        c2 = util.config()
+        c2["update_checked"] = time.time()
+        c2["update_latest"] = nv
+        util.save_config(c2)
+    return refresh

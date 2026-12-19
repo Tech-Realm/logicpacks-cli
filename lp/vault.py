@@ -299,6 +299,10 @@ def master_store():
 
 
 # ------------------------------------------------------------------ vault
+_MASTERS = {}   # this process only: (store, account) -> master key
+_READS = {}     # this process only: vault file -> ((path, mtime_ns, size), values)
+
+
 class Vault:
     def __init__(self, store=None):
         self.store = store or master_store()
@@ -308,7 +312,8 @@ class Vault:
 
     def master(self):
         if self._master is None:
-            k = self.store.get()
+            ck = (self.store.name, _account())
+            k = _MASTERS.get(ck) or self.store.get()   # one OS secret-store lookup per run (macOS: a `security` process each)
             if k is None:
                 if os.path.exists(self.file):
                     raise LpError("vault exists but its master key is missing from the %s store" % self.store.name)
@@ -327,14 +332,24 @@ class Vault:
                 cfg["master_backend"] = self.store.name
                 util.save_config(cfg)
             self._master = k
+            _MASTERS[ck] = k
         return self._master
 
     def _read(self):
-        if not os.path.exists(self.file):
+        try:
+            st = os.stat(self.file)
+        except OSError:
             return {}
-        return json.loads(open_sealed(self.master(), self.file).decode("utf-8"))
+        ck = (self.file, st.st_mtime_ns, st.st_size)
+        hit = _READS.get(self.file)
+        if hit and hit[0] == ck:   # same file as the last read in this run: no second decrypt
+            return dict(hit[1])
+        d = json.loads(open_sealed(self.master(), self.file).decode("utf-8"))
+        _READS[self.file] = (ck, dict(d))
+        return d
 
     def _write(self, data):
+        _READS.pop(self.file, None)
         util.write_private(self.file, encrypt(self.master(), json.dumps(data).encode("utf-8")))
 
     def meta(self):

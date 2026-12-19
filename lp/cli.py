@@ -105,12 +105,81 @@ def _lazy(mod, fn):
     return run
 
 
-def build_parser():
+class _Dummy:
+    """Stands in for every parser the command being run does not need (lazy build): any call, attribute or item is itself,
+    iteration is empty. Building all ~300 argparse parsers and importing every command module cost 0.1 s on a laptop and
+    over a second on a small workspace, for every command."""
+    def __getattr__(self, k):
+        return self
+
+    def __call__(self, *a, **k):
+        return self
+
+    def __getitem__(self, k):
+        return self
+
+    def __setitem__(self, k, v):
+        pass
+
+    def __iter__(self):
+        return iter(())
+
+    def __contains__(self, k):
+        return False
+
+
+_DUMMY = _Dummy()
+
+
+class _Sub:
+    """The top-level subparsers action, building real parsers only for the wanted command names (want=None: all)."""
+    def __init__(self, real, want):
+        self._real, self._want = real, want
+
+    def add_parser(self, name, **kw):
+        if self._want is None or name in self._want or any(x in self._want for x in kw.get("aliases") or ()):
+            return self._real.add_parser(name, **kw)
+        return _DUMMY
+
+    def __getattr__(self, k):
+        return getattr(self._real, k)
+
+
+def _index():
+    try:
+        from . import cmdindex
+        return cmdindex
+    except ImportError:
+        return None
+
+
+def build_parser(want=None, _record=None):
+    """The lp parser. want: a set of top-level command names; only those get real parsers and only the modules that
+    register them are imported (lp/cmdindex.py, made by scripts/gen_cmdindex.py, says which module registers what).
+    _record: a dict the index generator fills with {registrar: [names it added]}."""
     p = argparse.ArgumentParser(prog="lp", description="LogicPacks Spaces: packs, spaces and sealed keys for AI agents.")
     p.add_argument("--version", action="version", version="lp " + __version__)
-    sub = p.add_subparsers(dest="cmd")
-    from . import mcp as _mcp
-    _mcp.add_parser(sub)
+    real = p.add_subparsers(dest="cmd")
+    sub = _Sub(real, set(want) if want is not None else None)
+    idx = _index() if want is not None else None
+
+    def needed(key, touches=()):
+        if want is None:
+            return True
+        names = (idx.MODS.get(key) if idx else None)
+        if names is None:   # a registrar the index does not know (stale index): build it
+            return True
+        return bool((set(names) | set(touches)) & sub._want)
+
+    def reg(key, call, touches=()):
+        if not needed(key, touches):
+            return
+        before = set(real.choices)
+        call()
+        if _record is not None:
+            _record.setdefault(key, []).extend(n for n in real.choices if n not in before)
+
+    reg("mcp", lambda: __import__("lp.mcp", fromlist=["x"]).add_parser(sub))
 
     s = sub.add_parser("scan", help="scan files (or staged git changes) for secret values")
     s.add_argument("paths", nargs="*")
@@ -130,8 +199,7 @@ def build_parser():
 
     pk = sub.add_parser("pack", help="lint / new / find / use / check packs")
     psub = pk.add_subparsers(dest="pcmd")
-    from . import org as _org
-    _org.add_parsers(sub, psub)
+    reg("org", lambda: __import__("lp.org", fromlist=["x"]).add_parsers(sub, psub), touches=("pack",))
     x = psub.add_parser("lint", help="validate a space root or a pack folder")
     x.add_argument("path", nargs="?", default=".")
     x.add_argument("--json", action="store_true")
@@ -326,8 +394,10 @@ def build_parser():
     x.add_argument("--rate", type=int)
     x.set_defaults(fn=_lazy("keycmds", "key_policy"))
 
-    from . import overlaycmds as _ovc
-    _ovc.add_key_give(ks)
+    _ovc = None
+    if needed("overlaycmds", touches=("key", "keys")):
+        from . import overlaycmds as _ovc
+        _ovc.add_key_give(ks)
     x = sub.add_parser("keys", help="agent overlay: which keys each space/pack can use (masked); `keys rules`: the rule names "
                                     "that apply to you on keys shared with you; also `keys status`, `keys host install user@host`, "
                                      "`keys managed on KEY`, `keys cap KEY @who --usd 5`")
@@ -335,7 +405,8 @@ def build_parser():
     x.add_argument("--json", action="store_true")
     x.add_argument("--pack")
     x.set_defaults(fn=lambda a: _ovc.cmd_keys_rules(a) if a.action == "rules" else _lazy("keycmds", "keys_overlay")(a))
-    _ovc.add_parsers(sub)
+    if _ovc is not None:
+        reg("overlaycmds", lambda: _ovc.add_parsers(sub), touches=("key", "keys"))
 
     x = sub.add_parser("run", help="run a command with sealed key placeholders + the keyd proxy")
     x.add_argument("--pack")
@@ -395,8 +466,7 @@ def build_parser():
     x = sub.add_parser("invites", help="pending invites for you (and ones you sent)")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("simple", "cmd_invites"))
-    from . import invite as _invite
-    _invite.add_parsers(sub)   # invite <github-user> (one step) + invite accept|reject|cancel <id>, offboard, access verify
+    reg("invite", lambda: __import__("lp.invite", fromlist=["x"]).add_parsers(sub))   # invite <github-user> (one step) + invite accept|reject|cancel <id>, offboard, access verify
     x = sub.add_parser("push", help="make this folder a pack (if needed), check it, and push it to your space")
     x.add_argument("path", nargs="?", default=".")
     x.add_argument("--space", help="space id (default: your private @handle/packs)")
@@ -421,28 +491,29 @@ def build_parser():
     x = sub.add_parser("packs", help="your packs and the ones shared with you, with counts")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("simple", "cmd_packs"))
-    from . import ledger as _ledger
-    _ledger.add_parsers(sub)
-    from . import prefs as _prefs
-    _prefs.add_parsers(sub)
-    from . import skills as _skills
-    _skills.add_parsers(sub)
-    from . import uninstall as _uninstall
-    _uninstall.add_parser(sub)
-    from . import identity as _identity   # handles, space roles, links, join (no account), offboard, usage
-    _identity.add_parsers(sub, scs, psub)
+    for m in ("ledger", "prefs", "skills"):
+        reg(m, lambda m=m: __import__("lp." + m, fromlist=["x"]).add_parsers(sub))
+    reg("uninstall", lambda: __import__("lp.uninstall", fromlist=["x"]).add_parser(sub))
+    # handles, space roles, links, join (no account), offboard, usage
+    reg("identity", lambda: __import__("lp.identity", fromlist=["x"]).add_parsers(sub, scs, psub), touches=("space", "pack"))
     x = sub.add_parser("device", help="approve another machine signing in as you: lp device approve <code>; "
                                       "lp device forget [~id] deletes this machine's no-account device principal")
     x.add_argument("action", choices=["approve", "forget"])
     x.add_argument("code", nargs="?")
     x.set_defaults(fn=_lazy("identity", "cmd_device"))
-    from . import repo as _repo, guard as _guard, contrib as _contrib   # repo packs (.logicpacks/ in a code repo)
-    _repo.add_parsers(sub)
-    _guard.add_parser(sub)
-    _contrib.add_parser(sub)
-    x = sub.add_parser("admin", help="registry admin: approve public spaces")
-    x.add_argument("action", choices=["approve", "unlist"])
-    x.add_argument("space")
+    # repo packs (.logicpacks/ in a code repo)
+    reg("repo", lambda: __import__("lp.repo", fromlist=["x"]).add_parsers(sub))
+    reg("guard", lambda: __import__("lp.guard", fromlist=["x"]).add_parser(sub))
+    reg("contrib", lambda: __import__("lp.contrib", fromlist=["x"]).add_parser(sub))
+    x = sub.add_parser("admin", help="registry admin: approve public spaces; give @handle <usd> (credits at our cost, the person rebalances); event-code [--rotate]")
+    x.add_argument("action", choices=["approve", "unlist", "give", "event-code"])
+    x.add_argument("space", nargs="?", help="the space (approve/unlist) or @handle (give)")
+    x.add_argument("--rotate", action="store_true", help="event-code: stop the current code and make a new one")
+    x.add_argument("--uses", type=int, help="event-code --rotate: how many people (default: as before, else 100)")
+    x.add_argument("--days", type=int, help="event-code --rotate: how long it works (default: as before, else 14)")
+    x.add_argument("amount", nargs="?", help="give: dollars of our cost, e.g. 3")
+    x.add_argument("--note", default="")
+    x.add_argument("--yes", action="store_true", help="give: confirm above $20 for this person")
     x.set_defaults(fn=_lazy("keycmds", "admin"))
     x = sub.add_parser("revoke", help="revoke grants for a key (all, or --from a user)")
     x.add_argument("name")
@@ -475,50 +546,30 @@ def build_parser():
                                                    "lp ssh --config adds ~/.ssh/config entries (ssh <workspace>.lp, scp, VS Code)")
     x.add_argument("words", nargs=argparse.REMAINDER)
     x.set_defaults(fn=_lazy("sshcmd", "cmd_ssh"))
-    from .machine import cli as machine_cli  # lp machine (compute layer), lp/machine/
-    machine_cli.add_parser(sub)
+    reg("machine", lambda: __import__("lp.machine.cli", fromlist=["x"]).add_parser(sub))  # lp workspace / machine, lp/machine/
     x = sub.add_parser("doctor", help="check install, vault, keyd, registry, cloudflared")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("doctor", "cmd_doctor"))
-    from . import stats as _stats   # logicpacks stats: local agent token totals; opt-in push to logicpacks.io/leaderboard
-    _stats.add_parsers(sub)
-    from . import deploy as _deploy   # logicpacks deploy: frontends to your Cloudflare, backends to LogicPacks Deploy
-    _deploy.add_parsers(sub)
-    from . import cflogin as _cflogin   # lp cloudflare login|status|logout|use: the user's own Cloudflare (wrangler device sign-in)
-    _cflogin.add_parsers(sub)
-    from . import gpu as _gpu   # logicpacks gpu: prices, grants, launches (own Vast account or sponsored credits)
-    _gpu.add_parsers(sub)
-    from . import credits as _credits   # logicpacks credits / ai: managed keys (a token per pack, metered on your credits)
-    _credits.add_parsers(sub)
-    from . import accesskeys as _accesskeys   # lp access-keys: managed keys on logicpacks.io/access (`lp keys` is the vault overlay)
-    _accesskeys.add_parsers(sub)
-    from . import agent as _agent   # lp agent: a light multi-turn agent on the user's LogicPacks AI tokens
-    _agent.add_parsers(sub)
-    from . import lab as _lab   # lp lab setup|check <lesson>: course labs (scripts from logicpacks.io/labs)
-    _lab.add_parsers(sub)
-    _add_recipient_parsers(sub)
-    from . import remix as _remix
-    _remix.add_parsers(sub)   # remix <github.com/o/r> (Edit this app: fork, clone, pack on mocks, credit) + edit-button
-    _invite.hook_offboard(sub)   # one `offboard`: invited contributors (GitHub) and, when present, LogicPacks @handles
+    # stats: local agent token totals; deploy: LogicPacks Deploy; cflogin: lp cloudflare (the user's own Cloudflare);
+    # gpu: prices, grants, launches; credits: credits / ai (managed keys); accesskeys: lp access-keys; agent: lp agent;
+    # lab: course labs
+    for m in ("stats", "deploy", "cflogin", "gpu", "credits", "accesskeys", "agent", "lab"):
+        reg(m, lambda m=m: __import__("lp." + m, fromlist=["x"]).add_parsers(sub))
+    # Super Skills, local mocks, open/up/down, share-repo: registered last and only when the name is free
+    for m in ("superskills", "mock.cli", "open", "sharerepo"):
+        reg(m, lambda m=m: __import__("lp." + m, fromlist=["x"]).add_parsers(sub))
+    reg("remix", lambda: __import__("lp.remix", fromlist=["x"]).add_parsers(sub))   # remix + edit-button
+    if want is None or "offboard" in sub._want:   # one `offboard`: invited contributors (GitHub) and LogicPacks @handles
+        __import__("lp.invite", fromlist=["x"]).hook_offboard(sub)
     return p
-
-
-def _add_recipient_parsers(sub):
-    """Super Skills, local stateful mocks, `open`/`up`/`down` and `share-repo` (no account on this path). Registered last and
-    only when the name is free, so another module that already owns a command name keeps it."""
-    from . import superskills, open as _open, sharerepo
-    from .mock import cli as _mock_cli
-    for mod in (superskills, _mock_cli, _open, sharerepo):
-        mod.add_parsers(sub)
 
 
 def lp_first_on_path():
     """Children of lp (routes, checks, workflow steps, MCP runs) that call `lp` or `logicpacks` must get THIS lp, not
     macOS/CUPS /usr/bin/lp (the printer) or an older copy: a small shim dir goes first on PATH for everything lp starts."""
     from . import util
-    from .keyd import lp_command
     d = util.path("shim-bin")
-    cmd = lp_command()
+    cmd = util.lp_command()   # not lp.keyd: importing keyd (1,600 lines) for this cost every command time
     enc = util.CMD_ENCODING if util.IS_WIN else "utf-8"   # cmd.exe reads .cmd files in the OEM code page
     os.makedirs(d, exist_ok=True)
     for name in ("lp", "logicpacks"):
@@ -585,6 +636,33 @@ def _machine_env(path="/etc/lpm/env"):
         pass
 
 
+def _top_parser(idx):
+    """The top-level parser with one empty stub per command (help lines from lp/cmdindex.py): prints the same `lp --help`."""
+    p = argparse.ArgumentParser(prog="lp", description="LogicPacks Spaces: packs, spaces and sealed keys for AI agents.")
+    p.add_argument("--version", action="version", version="lp " + __version__)
+    sub = p.add_subparsers(dest="cmd")
+    for name, aliases, h, listed in idx.TOP:
+        kw = {"aliases": aliases} if aliases else {}
+        if listed:
+            kw["help"] = h
+        sub.add_parser(name, add_help=False, **kw)
+    return p
+
+
+def _parser_for(av, idx):
+    """Only the parser of the command being run (all of them when the command is unknown, for argparse's own error)."""
+    word = av[0] if av and not av[0].startswith("-") else None
+    if idx is None or not word or os.environ.get("LP_FULL_PARSER"):
+        return build_parser()
+    known = {n for name, aliases, _, _ in idx.TOP for n in [name] + list(aliases)}
+    if word not in known:
+        return build_parser()
+    p = build_parser(want={word})
+    if word not in p._subparsers._group_actions[0].choices:   # stale index: build everything
+        return build_parser()
+    return p
+
+
 def main(argv=None):
     _utf8_streams()
     _machine_env()
@@ -611,28 +689,47 @@ def main(argv=None):
             return e.code
         except KeyboardInterrupt:
             return 130
-    p = build_parser()
-    a = p.parse_args(argv)
-    if not getattr(a, "fn", None):
-        p.print_help()
-        if not av and _offer_agent():
-            a = p.parse_args(["agent"])
-        else:
+    if av == ["--version"]:   # no parser at all (argparse's version action: stdout, exit 0)
+        sys.stdout.write("lp %s\n" % __version__)
+        sys.stdout.flush()
+        raise SystemExit(0)
+    idx = _index()
+    if idx is not None and (not av or av in (["-h"], ["--help"])):
+        top = _top_parser(idx)   # `lp --help` from the index: same text, no command module imported
+        if av:
+            top.parse_args(av)   # prints the help and exits 0, as before
+        top.print_help()
+        if not _offer_agent():
             return 2
+        p = build_parser(want={"agent"})
+        a = p.parse_args(["agent"])
+    else:
+        p = _parser_for(av, idx)
+        a = p.parse_args(argv)
+        if not getattr(a, "fn", None):
+            (_top_parser(idx) if idx is not None else p).print_help()
+            if not av and _offer_agent():
+                a = build_parser(want={"agent"}).parse_args(["agent"])
+            else:
+                return 2
+    from . import notices
     if a.cmd not in ("self-update", "keyd", "run", "mcp") and not os.environ.get("LP_NO_UPDATE_CHECK"):
         try:
-            from . import selfupdate
-            selfupdate.maybe_notify()
+            notices.update()   # the line from the last check; the daily check itself runs in the background
         except Exception:
             pass
     if a.cmd not in ("keyd", "invites", "invite", "login", "device", "mcp") and not os.environ.get("LP_NO_NOTICES"):
         try:
-            from . import simple
-            n = simple.pending_notice()
-            if n:
-                sys.stderr.write("lp: %s\n" % n)
+            notices.invites()   # cached count; refreshed in the background at most once an hour
         except Exception:
             pass
+    try:
+        return _run(a)
+    finally:
+        notices.finish()
+
+
+def _run(a):
     try:
         lp_first_on_path()
     except Exception:

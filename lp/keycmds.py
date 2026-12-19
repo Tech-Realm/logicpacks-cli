@@ -236,6 +236,37 @@ def device_approve(a):
 
 def admin(a):
     from . import client
+    if a.action == "event-code":   # lp admin event-code [--rotate --uses N --days N --note text]: the Free plan code for events
+        R = client.Registry()
+        if a.rotate:
+            r = R.request("POST", "/v1/web/access/admin/ops/event-code-rotate", {k: v for k, v in (("uses", a.uses), ("days", a.days),
+                          ("note", a.note or None)) if v is not None}, auth=True)
+        else:
+            r = R.request("POST", "/v1/web/access/admin/ops/event-code", {}, auth=True)
+        if not r.get("code"):
+            print("No event code yet: lp admin event-code --rotate")
+            return 1
+        import time as _t
+        print("%s  (%s)  %d of %d used, %d people have the plan, about $%.2f our cost, ends %s%s" % (
+            r["code"], r["state"], r["uses"], r["cap"], r["people"], r["cost_usd"], _t.strftime("%Y-%m-%d", _t.gmtime(r["expires"])),
+            ", note: " + r["note"] if r.get("note") else ""))
+        return 0
+    if a.action in ("approve", "unlist") and not a.space:
+        print("usage: lp admin approve|unlist <space>")
+        return 2
+    if a.action == "give":   # lp admin give @kamar 3 [--note ...] [--yes]: admin only (the server decides)
+        try:
+            usd = float(a.amount)
+        except (TypeError, ValueError):
+            print("usage: lp admin give @handle <dollars> [--note text] [--yes]")
+            return 2
+        r = client.Registry().request("POST", "/v1/web/access/admin/ops/grant-usd",
+                                      {"who": a.space, "usd": usd, "note": a.note, "confirm": bool(a.yes)}, auth=True)
+        if r.get("needs_confirm"):
+            print(r.get("text") or "Needs --yes")
+            return 1
+        print("@%s got $%g of credits at our cost: %s" % (r["handle"], r["usd"], ", ".join("%s %s" % (k, "{:,}".format(v)) for k, v in (r.get("moves") or {}).items())))
+        return 0
     r = client.Registry().post("/v1/spaces/%s/approve" % a.space, {"approve": a.action == "approve"})
     print("%s is now %s" % (r["id"], r["visibility"]))
     return 0

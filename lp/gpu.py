@@ -3,9 +3,9 @@
 Three ways to get a GPU:
   1. Bring your own provider account: `logicpacks gpu launch --gpu 4090 --hours 1` rents on YOUR Vast.ai account with the
      key in your local LogicPacks vault (VAST_API_KEY; it never leaves this machine and is never sent to LogicPacks).
-     You pay Vast directly. Spend cap (--max-spend), $/h ceiling, auto-stop at the hour limit (lp machine guard + reaper).
+     Spend cap (--max-credits), a credits-per-hour ceiling, auto-stop at the hour limit (lp machine guard + reaper).
   2. Apply for a GPU grant: `logicpacks gpu grant apply --idea ... --github ...`. We aim to review within 24 hours. An
-     approved grant adds GPU credits (1 credit = $0.01 of provider cost; default 60 = about 1 hour of a mid GPU) and
+     approved grant adds GPU credits (default 60 = about 1 hour of a mid GPU) and
      `logicpacks gpu launch --grant <id> --gpu 3090` runs a box on the LogicPacks sponsor account through our server
      (our provider key stays on our server). Credits are used per started minute; the box stops at zero or the limit.
   3. No GPU needed: LogicPacks Deploy (CPU backends).
@@ -20,6 +20,7 @@ import sys
 import time
 
 from . import deploy as D
+from . import money
 from .util import LpError
 
 IMAGES = {
@@ -37,7 +38,7 @@ PAGE = "https://logicpacks.io/gpu"
 
 
 def _out(obj, text=None):
-    return D._out(obj, text)
+    return D._out(money.scrub(obj), text)   # --json: dollar fields become credit fields (lp/money.py)
 
 
 def _tok():
@@ -60,14 +61,18 @@ def cmd_prices(a):
     d = api("GET", "/prices", auth=False)
     if D.OUT["json"]:
         return _out(d)
-    print("GPU prices from community GPU providers (Vast.ai), updated %s. Provider prices as-is, no markup." % (d.get("updated_iso") or "-"))
-    print("%-11s %5s %9s %9s %6s  %s" % ("GPU", "VRAM", "LOWEST/H", "MEDIAN/H", "AVAIL", "GRANT"))
+    u = money.usd()
+    print("GPU prices, updated %s, in %s per hour." % (d.get("updated_iso") or "-", "dollars" if u else "credits"))
+    print("%-11s %5s %10s %10s %6s  %s" % ("GPU", "VRAM", "LOWEST/H", "MEDIAN/H", "AVAIL", "GRANT"))
+
+    def h(v):
+        return ("$%.3f" % v) if u else ("%.1f" % money.credits(v))
     for r in d.get("models") or []:
         if not r.get("available"):
-            print("%-11s %5s %9s %9s %6s" % (r["gpu"], "-", "-", "-", 0))
+            print("%-11s %5s %10s %10s %6s" % (r["gpu"], "-", "-", "-", 0))
             continue
-        print("%-11s %4dG %9s %9s %6d  %s" % (r["gpu"], r.get("vram_gb") or 0, "$%.3f" % r["lowest_usd_h"], "$%.3f" % r["median_usd_h"],
-                                              r["available"], "yes" if r.get("grant_ok") else ""))
+        print("%-11s %4dG %10s %10s %6d  %s" % (r["gpu"], r.get("vram_gb") or 0, h(r["lowest_usd_h"]), h(r["median_usd_h"]),
+                                                r["available"], "yes" if r.get("grant_ok") else ""))
     print("(%s)" % d.get("filter", ""))
     return 0
 
@@ -100,7 +105,7 @@ def cmd_credits(a):
     d = api("GET", "/credits")
     if D.OUT["json"]:
         return _out(d)
-    print("@%s: %d GPU credits (= $%.2f of provider cost; 1 credit = $0.01)" % (d["handle"], d["balance"], d["usd_equivalent"]))
+    print("@%s: %d GPU credits" % (d["handle"], d["balance"]) + (" (= $%.2f)" % d["usd_equivalent"] if money.usd() else ""))
     for g, m in sorted((d.get("minutes_at_median") or {}).items()):
         print("  about %d min on %s at today's median price" % (m, g))
     for r in (d.get("ledger") or [])[:8]:
@@ -200,8 +205,8 @@ def launch_credits(a):
             d = api("GET", "/launch/" + d["id"])
             if d.get("state") != "creating":
                 break
-    return _out(d, "%s: %s %s at $%.3f/h, up to %d min. %s%s" % (
-        d["id"], d["state"], d["gpu"], d["dph"], d["minutes"], d.get("message") or "",
+    return _out(d, "%s: %s %s at %s, up to %d min. %s%s" % (
+        d["id"], d["state"], d["gpu"], money.money(d["dph"], "/h"), d["minutes"], d.get("message") or "",
         ("\n  " + d["ssh"]) if d.get("ssh") else ""))
 
 
@@ -213,31 +218,34 @@ def launch_byo(a):
         raise LpError("--image %s is on grant boxes only for now; on your own account use pytorch, cuda or comfyui" % a.image)
     cfg = store.config()
     mp = float(a.max_price) if a.max_price else float(cfg["max_price_usd_h"])
-    if a.max_spend:
-        mp = min(mp, float(a.max_spend) / hours)
+    if getattr(a, "max_credits_h", None):
+        mp = float(a.max_credits_h) * money.CREDIT_USD
+    spend = float(a.max_credits) * money.CREDIT_USD if getattr(a, "max_credits", None) else (float(a.max_spend) if a.max_spend else None)
+    if spend:
+        mp = min(mp, spend / hours)
         if mp <= 0.01:
-            raise LpError("--max-spend $%s for %.1f h leaves no GPU under $0.01/h" % (a.max_spend, hours))
+            raise LpError("a cap of %s for %.1f h leaves no GPU under %s" % (money.money(spend), hours, money.money(0.01, "/h")))
     policy.limits(mp, hours, cfg)
     if not cfg.get("allow_rent"):
         raise LpError("Renting on your own Vast account is opt-in. At a terminal run:\n"
                       "  logicpacks key add VAST_API_KEY --provider vast --hosts console.vast.ai   (your key, local vault only)\n"
                       "  logicpacks machine config allow_rent true\n"
-                      "Daily cap: logicpacks machine config daily_cap_usd <usd> (now $%.2f). Or apply for a grant: logicpacks gpu grant apply"
-                      % float(cfg["daily_cap_usd"]), code=3)
+                      "Daily cap: %s a day (change: logicpacks machine config daily_cap_credits <n>). Or apply for a grant: "
+                      "logicpacks gpu grant apply" % money.money(float(cfg["daily_cap_usd"])), code=3)
     rec = core.up(info["recipe"], gpu=a.gpu or "4090", max_price=mp, max_hours=hours, provider="vast", label=None,
                   quiet=D.OUT["json"], allow_rent=True, vast_image=info["image"] if info["recipe"] == "gpu" else None)
     out = {"id": rec["id"], "provider": "vast (your account)", "gpu": rec.get("gpu"), "dph": rec.get("dph"), "max_hours": hours,
            "worst_case_usd": round(float(rec.get("dph") or 0) * hours, 3), "deadline": rec.get("deadline"),
            "ssh": "logicpacks machine ssh %s" % rec["id"], "stop": "logicpacks machine down %s" % rec["id"]}
-    return _out(out, "%s ready on your Vast account: %s at $%.3f/h, auto-stop after %.1f h (worst case $%.2f).\n  ssh: %s\n  stop: %s"
-                % (out["id"], out["gpu"], out["dph"] or 0, hours, out["worst_case_usd"], out["ssh"], out["stop"]))
+    return _out(out, "%s ready on your own GPU account: %s at %s, auto-stop after %.1f h (at most %s).\n  ssh: %s\n  stop: %s"
+                % (out["id"], out["gpu"], money.money(out["dph"] or 0, "/h"), hours, money.money(out["worst_case_usd"]), out["ssh"], out["stop"]))
 
 
 def cmd_status(a):
     if a.id and a.id.startswith("gl_"):
         d = api("GET", "/launch/" + a.id)
-        return _out(d, "%s %s %s $%.3f/h, %s min, billed %s credits%s%s" % (
-            d["id"], d["state"], d["gpu"], d["dph"] or 0, d.get("minutes"), d.get("billed"),
+        return _out(d, "%s %s %s %s, %s min, billed %s credits%s%s" % (
+            d["id"], d["state"], d["gpu"], money.money(d["dph"] or 0, "/h"), d.get("minutes"), d.get("billed"),
             ("\n  " + d["ssh"]) if d.get("ssh") else "", ("\n  ended: " + d["end_reason"]) if d.get("end_reason") else ""))
     out = {"grant_launches": [], "own_account": []}
     if _tok():
@@ -254,10 +262,10 @@ def cmd_status(a):
     if D.OUT["json"]:
         return _out(out)
     for r in out["grant_launches"][:10]:
-        print("sponsored %s %-9s %-9s $%.3f/h billed %s cr %s" % (r["id"], r["state"], r["gpu"], r["dph"] or 0, r.get("billed"),
+        print("sponsored %s %-9s %-9s %s billed %s cr %s" % (r["id"], r["state"], r["gpu"], money.money(r["dph"] or 0, "/h"), r.get("billed"),
                                                                r.get("ssh") or r.get("end_reason") or ""))
     for r in out["own_account"]:
-        print("own acct  %s %-9s %-9s $%.3f/h" % (r["id"], r["state"], r.get("gpu") or "-", r.get("dph") or 0))
+        print("own acct  %s %-9s %-9s %s" % (r["id"], r["state"], r.get("gpu") or "-", money.money(r.get("dph") or 0, "/h")))
     if not out["grant_launches"] and not out["own_account"]:
         print("no GPUs (logicpacks gpu launch --gpu 4090 --hours 1)")
     return 0
@@ -274,6 +282,8 @@ def cmd_stop(a):
 
 # ------------------------------------------------------------------ operator
 def cmd_admin(a):
+    if getattr(a, "usd", False):
+        os.environ["LP_MONEY"] = "usd"
     c = a.acmd
     if c == "grants":
         d = api("GET", "/admin/grants?status=" + (a.status or "pending"))
@@ -297,9 +307,9 @@ def cmd_admin(a):
         if D.OUT["json"]:
             return _out(d)
         for r in d["launches"][:30]:
-            print("%s %-9s @%-14s %-9s $%.3f/h billed %s cr cost $%.3f %s" % (r["id"], r["state"], r["handle"], r["gpu"], r["dph"] or 0,
-                                                                         r.get("billed"), r.get("cost_usd") or 0, r.get("end_reason") or ""))
-        print("today:", d["today"], "caps:", d["caps"])
+            print("%s %-9s @%-14s %-9s %s billed %s cr cost %s %s" % (r["id"], r["state"], r["handle"], r["gpu"], money.money(r["dph"] or 0, "/h"),
+                                                                    r.get("billed"), money.money(r.get("cost_usd") or 0), r.get("end_reason") or ""))
+        print("today:", money.scrub(d["today"]), "caps:", money.scrub(d["caps"]))
         return 0
     raise LpError("usage: logicpacks gpu admin grants|approve|reject|launches")
 
@@ -318,12 +328,12 @@ def add_parsers(sub):
     s = x.add_subparsers(dest="gcmd0")
     c = argparse.ArgumentParser(add_help=False)
     c.add_argument("--json", action="store_true")
-    s.add_parser("prices", parents=[c], help="live hourly GPU prices from community GPU providers (Vast.ai)")
+    s.add_parser("prices", parents=[c], help="live hourly GPU prices in credits per hour")
     y = s.add_parser("login", parents=[c], help="LogicPacks account for grants (worldwide; email stored only)")
     y.add_argument("--email")
     y.add_argument("--handle")
     y.add_argument("--accept-terms", action="store_true")
-    s.add_parser("credits", parents=[c], help="your GPU credit balance (1 credit = $0.01 of provider cost)")
+    s.add_parser("credits", parents=[c], help="your GPU credit balance")
     y = s.add_parser("grant", parents=[c], help="grant apply | status [id] | claim <id>")
     gs = y.add_subparsers(dest="gcmd")
     z = gs.add_parser("apply", parents=[c], help="apply for a GPU grant (we aim to review within 24 hours)")
@@ -344,19 +354,23 @@ def add_parsers(sub):
     y.add_argument("--grant", help="run on the LogicPacks sponsor account, paid from your grant's GPU credits")
     y.add_argument("--credits", action="store_true", help="run on the sponsor account from your GPU credit balance")
     y.add_argument("--ssh-key", help="public key for the sponsored box (default ~/.ssh/id_ed25519.pub)")
-    y.add_argument("--max-price", help="own account: highest $/h to rent")
-    y.add_argument("--max-spend", help="own account: spend cap in USD for this launch (price x hours)")
+    y.add_argument("--max-credits-h", help="own account: highest credits per hour to rent")
+    y.add_argument("--max-credits", help="own account: spend cap in credits for this launch (price x hours)")
+    y.add_argument("--max-price", help=argparse.SUPPRESS)   # older: dollars per hour
+    y.add_argument("--max-spend", help=argparse.SUPPRESS)   # older: dollars for this launch
     y.add_argument("--wait", type=int, default=0, help="sponsored: poll up to N x 10 s until it is running")
     y = s.add_parser("status", parents=[c], help="your GPUs (sponsored and own account) or one launch")
     y.add_argument("id", nargs="?")
     y = s.add_parser("stop", parents=[c], help="stop a GPU now (gl_... sponsored, or an lp machine id)")
     y.add_argument("id")
-    y = s.add_parser("admin", parents=[c], help="operators: grants [--status] | approve <id> [--credits N] | reject <id> | launches")
+    y = s.add_parser("admin", parents=[c], help="operators: grants [--status] | approve <id> [--credits N] | reject <id> | launches "
+                                               "(--usd: dollars)")
     y.add_argument("acmd", choices=["grants", "approve", "reject", "launches"])
     y.add_argument("id", nargs="?")
     y.add_argument("--status", help="pending (default) | approved | rejected | all")
     y.add_argument("--credits", help="approve: GPU credits (default 60)")
     y.add_argument("--note", help="shown on the status page")
+    y.add_argument("--usd", action="store_true", help="operators: show our costs in dollars (also LP_MONEY=usd)")
     for sp in list(s.choices.values()) + list(gs.choices.values()):
         sp.set_defaults(fn=run)
 
@@ -368,8 +382,8 @@ _RO = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": True}
 _ACT = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True}
 MCP_TOOLS = [
     {"name": "gpu_prices", "annotations": dict(_RO, title="GPU prices"),
-     "description": "Live hourly GPU prices from community GPU providers (Vast.ai): lowest and median $/h by model for verified, "
-                    "reliable hosts, VRAM and how many are available. Provider prices as-is.",
+     "description": "Live hourly GPU prices: lowest and median credits per hour by model for verified, reliable hosts, VRAM "
+                    "and how many are available.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "gpu_grant_apply", "annotations": dict(_ACT, title="Apply for a GPU grant"),
      "description": "Apply for a LogicPacks GPU grant (GPU credits, default about 1 hour of a mid GPU). Ask the user for the project "
@@ -381,7 +395,7 @@ MCP_TOOLS = [
      "description": "Status of a GPU grant by id (or all of the user's grants without an id).",
      "inputSchema": {"type": "object", "properties": {"id": _S}}},
     {"name": "gpu_credits", "annotations": dict(_RO, title="GPU credits"),
-     "description": "The user's GPU credit balance (1 credit = $0.01 of provider cost), recent ledger and launches.",
+     "description": "The user's GPU credit balance, recent ledger and launches.",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
 

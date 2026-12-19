@@ -8,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__, ed25519, util
+from . import __version__, ed25519, net, util
 from .util import LpError
 
 
@@ -75,7 +75,7 @@ class Registry:
         req = urllib.request.Request(self.base + path, data=data if method not in ("GET", "HEAD") else None,   # PATCH too: the signature covers this body
                                      method=method, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with net.urlopen(req, timeout=self.timeout) as r:
                 return json.loads(r.read().decode() or "{}")
         except urllib.error.HTTPError as e:
             try:

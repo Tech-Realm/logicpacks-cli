@@ -5,6 +5,15 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** at most one release a day, batched, each with notes here. A second release the same day only for a security fix or a broken install, and its GitHub release notes say why.
 
+## 1.0.27 (2026-12-19)
+
+- Faster: `lp --version` and `lp --help` start in about 30-45 ms (were about 330 ms), a command's `--help` in about 50 ms, and in a LogicPacks workspace `lp --version` takes about 0.2 s (was 2.5 s). The installed `lp.pyz` unpacks itself once into `~/.logicpacks/cache` so Python keeps its compiled files, and lp builds only the command you run.
+- Faster network commands: one kept-alive connection per server for the whole command, your sign-in (`whoami`) is reused for 30 s, independent server calls run at the same time (`deploy status`, `credits`, `keys status`, `whoami`), the invite and update checks run in the background at most once an hour / once a day, and the keychain is read once per command. `lp deploy delete` no longer starts `wrangler` (it was 5-10 s): your Cloudflare sign-in is read from its files.
+- `--json` output of these commands is unchanged.
+- Prices and balances are shown in credits (1 credit = 0.01 of what LogicPacks charges, the unit of workspaces and GPU credits) and AI balances also as tokens: `lp gpu prices`, `gpu credits`, `gpu launch`, `gpu status`, `ai check`, `ai models`, `credits`, `ai token`, `access-keys ls` and `workspace ls / spend / down / offers`. New flags `gpu launch --max-credits N --max-credits-h N`, `ai token --cap-credits --day-cap-credits`, `ai sponsor --per-user-credits --total-credits`, `access-keys --day-credits --total-credits`, and `workspace config daily_cap_credits | max_credits_h`; the older dollar flags keep working. In `--json` of the gpu, ai, credits and access-keys commands, dollar fields are replaced by credit fields (`<x>_usd` -> `<x>_credits`, `<x>_usd_h` -> `<x>_credits_h`, `dph` -> `credits_per_hour`; `usd_equivalent` and the provider `multiplier` are left out). Operators can set `LP_MONEY=usd` to see dollars.
+- Operators: `lp admin give @handle N` and `lp admin event-code`.
+- A performance budget (`perf/perf-budget.json`, checked by `perf/gate.py`) is now part of every release.
+
 ## 1.0.26 (2026-12-18)
 
 - New: `lp login` signs you in through the browser (a link and an Allow button; no code to copy), and `lp deploy` then deploys with no other setup. Frontends are built and hosted by LogicPacks at the same address as the backend (behind a global cache), with previews (`lp deploy --preview`), instant rollback (`lp deploy rollback`) and one CI secret for GitHub Actions. Limits, an abuse check and takedown apply to hosted sites. See docs/deploys.md.

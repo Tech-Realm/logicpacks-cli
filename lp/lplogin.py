@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 
-from . import util
+from . import net, util
 from .util import LpError
 
 KEY = "LOGICPACKS_API_KEY"
@@ -33,7 +33,7 @@ def _post(path, body, timeout=30):
     req = urllib.request.Request(API + path, data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "User-Agent": "lp-login"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         try:
@@ -144,6 +144,8 @@ def _done(a, r):
 
 
 def login(a):
+    util.uncache("me-")
+    util.uncache("regme-")
     if getattr(a, "handle", None) or getattr(a, "registry", None):
         from . import keycmds
         return keycmds.login(a)
@@ -174,6 +176,8 @@ def login(a):
 
 
 def logout(a):
+    util.uncache("me-")
+    util.uncache("regme-")
     had = False
     try:
         v = _vault()
@@ -206,7 +210,7 @@ def account(check=True):
     if out["source"] and check:
         try:
             from . import deploy
-            me = deploy.lpd("GET", "/v1/me", timeout=10)
+            me = deploy.me(timeout=10)
             out.update(handle=out.get("handle") or me.get("handle"), deploy_handle=me.get("handle"), tier=me.get("tier"),
                        credits=me.get("credits"), apps=me.get("apps"))
         except Exception as e:

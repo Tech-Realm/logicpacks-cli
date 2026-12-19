@@ -1288,11 +1288,7 @@ def running():
 
 def lp_command():
     """argv prefix that runs this lp (pyz or package)."""
-    main = sys.modules.get("__main__")
-    f = getattr(main, "__file__", "") or ""
-    if ".pyz" in f:
-        return [sys.executable, f.split(".pyz")[0] + ".pyz"]
-    return [sys.executable, "-m", "lp"]
+    return util.lp_command()
 
 
 def _pkg_env():

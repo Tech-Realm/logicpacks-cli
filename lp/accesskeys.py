@@ -1,8 +1,8 @@
 """`lp access-keys`: your managed LogicPacks keys (the ones on logicpacks.io/access), from a laptop.
 
     lp access-keys ls
-    lp access-keys create <name> --services models,gpu [--day-usd 2] [--total-usd 20] [--expires 30d|2027-01-31]
-    lp access-keys update <name|id> [--services ...] [--day-usd N|none] [--expires D|none]
+    lp access-keys create <name> --services models,gpu [--day-credits 200] [--total-credits 2000] [--expires 30d|2027-01-31]
+    lp access-keys update <name|id> [--services ...] [--day-credits N|none] [--expires D|none]
     lp access-keys rotate <name|id>      a new secret (the old one stops)
     lp access-keys revoke <name|id>
 
@@ -10,6 +10,7 @@
 computer's LogicPacks identity (`lp login`) and goes to the registry's /v1/web/access/keys/{list,create,update,rotate,revoke}.
 A new secret is shown once to a person at a terminal; agents and pipes get a 0600 file instead (--show prints it).
 """
+import argparse
 import calendar
 import json
 import re
@@ -68,13 +69,16 @@ def _usd(s):
     try:
         return float(s)
     except ValueError:
-        raise LpError("a dollar limit is a number (2, 0.5) or none")
+        raise LpError("a limit is a number (200, 50) or none")
 
 
 def limits_of(a):
     lim = {}
     for k, attr in (("day_usd", "day_usd"), ("total_usd", "total_usd")):
         v = _usd(getattr(a, attr, None))
+        c = _usd(getattr(a, attr.replace("usd", "credits"), None))   # --day-credits / --total-credits (1 credit = 0.01)
+        if c is not None:
+            v = c if c == "" else round(c * 0.01, 6)
         if v is not None:
             lim[k] = None if v == "" else v
     e = parse_expires(getattr(a, "expires", None))
@@ -98,7 +102,8 @@ def resolve(ref):
 
 def _out(a, obj, text):
     if getattr(a, "json", False):
-        sys.stdout.write(json.dumps(obj, indent=2, default=str) + "\n")
+        from . import money
+        sys.stdout.write(json.dumps(money.scrub(obj), indent=2, default=str) + "\n")
     else:
         print(text)
     return 0
@@ -134,9 +139,10 @@ def cmd(a):
             print("no keys yet: lp access-keys create <name> --services models")
         for k in keys:
             lim, used = k.get("limits") or {}, k.get("used") or {}
+            from . import money
             print("%-14s %-22s %-18s day %s/%s  expires %s%s" % (
-                k.get("id"), (k.get("name") or "")[:22], ",".join(k.get("services") or []), used.get("day_usd", 0),
-                lim.get("day_usd") if lim.get("day_usd") is not None else "-", _when(lim.get("expires") or k.get("expires")),
+                k.get("id"), (k.get("name") or "")[:22], ",".join(k.get("services") or []), money.money(used.get("day_usd", 0)),
+                money.money(lim["day_usd"]) if lim.get("day_usd") is not None else "-", _when(lim.get("expires") or k.get("expires")),
                 "  revoked" if k.get("revoked") else ""))
         off = [s for s in d.get("services") or [] if not s.get("ready")]
         for s in off:
@@ -171,12 +177,14 @@ def cmd(a):
 
 def add_parsers(sub):
     x = sub.add_parser("access-keys", help="your managed LogicPacks keys (logicpacks.io/access): ls | create <name> --services "
-                                           "models,gpu --day-usd N --expires 30d | update | rotate | revoke")
+                                           "models,gpu --day-credits N --expires 30d | update | rotate | revoke")
     x.add_argument("action", nargs="?", choices=["ls", "create", "update", "rotate", "revoke"], default="ls")
     x.add_argument("ref", nargs="?", help="create: the new key's name; others: a key name or id")
     x.add_argument("--services", help="comma-separated: %s" % ", ".join(SERVICES))
-    x.add_argument("--day-usd", dest="day_usd", help="daily spend limit in USD (none removes it)")
-    x.add_argument("--total-usd", dest="total_usd", help="total spend limit in USD (none removes it)")
+    x.add_argument("--day-credits", dest="day_credits", help="daily spend limit in credits (none removes it)")
+    x.add_argument("--total-credits", dest="total_credits", help="total spend limit in credits (none removes it)")
+    x.add_argument("--day-usd", dest="day_usd", help=argparse.SUPPRESS)       # older: the same limits in dollars
+    x.add_argument("--total-usd", dest="total_usd", help=argparse.SUPPRESS)
     x.add_argument("--expires", help="30d, 12h, a date (2027-01-31), or none")
     x.add_argument("--name", help="update: a new name")
     x.add_argument("--show", action="store_true", help="print a new secret even when not at a terminal")

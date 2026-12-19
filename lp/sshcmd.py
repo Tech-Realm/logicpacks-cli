@@ -42,8 +42,8 @@ def _ssh_dir():
 def helper_path():
     """sshws.py as a real file that ssh can start: the module itself, or a copy when lp runs from the zipapp."""
     src = os.path.abspath(sshws.__file__)
-    if os.path.isfile(src):
-        return src
+    if os.path.isfile(src) and (os.sep + "cache" + os.sep + "lp-") not in src:
+        return src   # a source checkout or pip install (the zipapp's unpacked copy is removed after a week unused: copy it)
     import pkgutil
     data = pkgutil.get_data("lp", "sshws.py")
     d = os.path.join(_home(), "ssh")

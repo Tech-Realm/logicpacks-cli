@@ -1,0 +1,35 @@
+{
+  "_rule": "A release is refused when lp is over these budgets (perf/gate.py, run by scripts/release.py). Raising any number here needs a line starting with BUDGET-RAISE in the commit message that raises it (say why). Timings: median of `runs` runs of the built lp.pyz on the release Mac, after one warm-up run.",
+  "runs": 7,
+  "startup_ms": {
+    "--version": 50,
+    "--help": 80,
+    "deploy --help": 100,
+    "workspace --help": 100,
+    "gpu --help": 100,
+    "ai --help": 100,
+    "credits --help": 100,
+    "whoami --help": 100,
+    "agent --help": 100,
+    "pack --help": 100
+  },
+  "network": {
+    "_how": "against a local fake LogicPacks API that answers every request after delay_ms; local_ms = wall time minus round_trips x delay_ms",
+    "delay_ms": 150,
+    "commands": {
+      "deploy whoami --json": {"requests": 1, "round_trips": 1, "local_ms": 100},
+      "deploy whoami --json (cached)": {"requests": 0, "round_trips": 0, "local_ms": 100},
+      "deploy status --json --app gate": {"requests": 2, "round_trips": 1, "local_ms": 100},
+      "deploy delete --app gate --yes --json": {"requests": 1, "round_trips": 1, "local_ms": 100},
+      "workspace ls --json": {"requests": 0, "round_trips": 0, "local_ms": 150},
+      "gpu status --json": {"requests": 1, "round_trips": 1, "local_ms": 100}
+    }
+  },
+  "never_imported": {
+    "_how": "modules that must not be loaded by these commands (python -X importtime of the built lp.pyz)",
+    "--version": ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography", "lp.deploy", "lp.mcp", "lp.agent", "lp.keyd"],
+    "--help": ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography", "lp.deploy", "lp.mcp", "lp.agent", "lp.keyd"],
+    "deploy --help": ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography", "lp.mcp", "lp.agent", "lp.keyd"],
+    "whoami --help": ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography", "lp.deploy", "lp.mcp", "lp.agent", "lp.keyd"]
+  }
+}

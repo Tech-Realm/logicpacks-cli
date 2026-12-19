@@ -125,3 +125,43 @@ def log(msg):
             f.write(line)
     except OSError:
         pass
+
+
+ME_TTL = 30   # seconds: whoami-style account reads are reused this long (LP_NO_CACHE=1 turns it off)
+
+
+def cached(name, ttl, fn):
+    """fn()'s JSON answer from ~/.logicpacks/cache/<name>.json when it is younger than ttl seconds, else fn() (then stored).
+    Errors are never cached. Only for reads that say who you are; never pass anything that holds a secret."""
+    if os.environ.get("LP_NO_CACHE"):
+        return fn()
+    p = os.path.join(home(), "cache", name + ".json")
+    d = load_json(p)
+    if isinstance(d, dict) and 0 <= time.time() - d.get("t", 0) < ttl:
+        return d.get("v")
+    v = fn()
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        save_json(p, {"t": time.time(), "v": v})
+    except (OSError, TypeError, ValueError):
+        pass
+    return v
+
+
+def uncache(prefix):
+    d = os.path.join(home(), "cache")
+    try:
+        for n in os.listdir(d):
+            if n.startswith(prefix) and n.endswith(".json"):
+                os.remove(os.path.join(d, n))
+    except OSError:
+        pass
+
+
+def lp_command():
+    """argv prefix that runs this lp (pyz or package)."""
+    main = sys.modules.get("__main__")
+    f = getattr(main, "__file__", "") or ""
+    if ".pyz" in f:
+        return [sys.executable, f.split(".pyz")[0] + ".pyz"]
+    return [sys.executable, "-m", "lp"]

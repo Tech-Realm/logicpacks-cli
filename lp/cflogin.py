@@ -229,12 +229,9 @@ def _refresh_bg():
     if old.get("pid") and _alive(old["pid"]) and time.time() - old.get("t", 0) < 180:
         return
     f = os.path.abspath(__file__)
-    i = f.find(".pyz" + os.sep)
     e = dict(os.environ)
-    if i > 0:
-        argv = [sys.executable, f[:i + 4]]
-    else:
-        argv = [sys.executable, "-m", "lp"]
+    argv = list(util.lp_command())   # the zipapp itself (also when it runs from its unpacked copy), or python -m lp
+    if argv[-2:] == ["-m", "lp"]:
         e["PYTHONPATH"] = os.path.dirname(os.path.dirname(f)) + os.pathsep + e.get("PYTHONPATH", "")
     argv += ["cloudflare", "status", "--refresh", "--json"]
     try:
@@ -290,8 +287,33 @@ def status(refresh=False):
     return {"event": "status", "state": "signed_out"}
 
 
+def _fresh_oauth():
+    """The access token wrangler itself saved (its config file) while it has more than 2 minutes left, else None.
+    Saves starting wrangler (1-10 s, more on a small workspace) for every Cloudflare call."""
+    if os.environ.get("CLOUDFLARE_API_TOKEN"):
+        return None
+    p = wrangler_config()
+    if not p:
+        return None
+    try:
+        with open(p) as f:
+            txt = f.read()
+        tok = re.search(r'^\s*oauth_token\s*=\s*"([^"]+)"', txt, re.M)
+        exp = re.search(r'^\s*expiration_time\s*=\s*"([^"]+)"', txt, re.M)
+        if not tok or not exp:
+            return None
+        import calendar
+        t = calendar.timegm(time.strptime(exp.group(1).split(".")[0].rstrip("Z"), "%Y-%m-%dT%H:%M:%S"))
+        return tok.group(1) if t - time.time() > 120 else None
+    except (OSError, ValueError):
+        return None
+
+
 def token():
     """A short-lived Cloudflare access token from the user's wrangler login (refreshed by wrangler). Never printed."""
+    t = _fresh_oauth()
+    if t:
+        return t
     code, out, err = _run(["auth", "token", "--json"], timeout=120)
     d = _json_out(out) or {}
     if not d.get("token"):

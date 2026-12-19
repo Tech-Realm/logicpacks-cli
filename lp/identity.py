@@ -94,13 +94,25 @@ def cmd_whoami(a):
     from . import client
     c = util.config()
     me = None
-    if client.have_identity():
-        try:
-            me = _reg(8).get("/v1/me", auth=True)
-        except LpError as e:
-            me = {"error": str(e)}
+    box = []
+    th = None
+    if client.have_identity():   # the pack registry and the LogicPacks account are read at the same time
+        def reg_me():
+            try:
+                box.append(util.cached("regme-" + str(c.get("handle") or c.get("device")), util.ME_TTL,
+                                       lambda: _reg(8).get("/v1/me", auth=True)))
+            except LpError as e:
+                box.append({"error": str(e)})
+            except Exception as e:   # noqa: BLE001  (same shape as before for anything else)
+                box.append({"error": str(e)})
+        import threading
+        th = threading.Thread(target=reg_me, daemon=True)
+        th.start()
     from . import lplogin
     acc = lplogin.account(check=not getattr(a, "offline", False))
+    if th:
+        th.join(30)
+        me = box[0] if box else {"error": "registry did not answer"}
     data = {"principal": principal(), "handle": c.get("handle"), "device": c.get("device"), "registry": util.registry_url(),
             "identity": client.have_identity(), "registry_view": me, "logicpacks": acc}
     kind = "@" + c["handle"] if c.get("handle") else (c.get("device") + " (device, no account)" if c.get("device") else "-")

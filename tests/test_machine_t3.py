@@ -2,6 +2,7 @@
 server reads, the machine from LP_MACHINE inside a machine, invite links shown when mail is not set up, the AI key never
 printed to agents, the MCP tools, and lp agent turning 'make another workspace in ~/x and share it with a@b.c' into them."""
 import contextlib
+import gc
 import io
 import json
 import os
@@ -134,6 +135,7 @@ class Base(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def lp(self, *args):
+        gc.collect()   # sockets other tests left behind are collected here, not as ResourceWarnings in this command's stderr
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = cli.main(list(args))

@@ -1,0 +1,237 @@
+"""lp performance gate: the built lp.pyz must stay inside perf/perf-budget.json, or the release is refused.
+
+    python3 perf/gate.py                 # builds nothing: measures dist/lp.pyz (scripts/release.py runs this after the build)
+    python3 perf/gate.py --pyz X.pyz     # another build
+    python3 perf/gate.py --json          # the measurements as JSON too
+
+Checks, each against perf/perf-budget.json:
+  1. startup_ms: median wall time of `python3 lp.pyz <args>` (after a warm-up run) for --version, --help and subcommand --help;
+  2. never_imported: modules those commands must not load (python -X importtime), and `import lp.cli` must not load requests
+     or any HTTP / TLS / crypto module;
+  3. network: commands against a local fake LogicPacks API that answers each request after delay_ms: the number of requests,
+     and local overhead = wall time - round_trips x delay_ms;
+  4. the budget file itself: a commit that raises any budget must carry a line starting with BUDGET-RAISE in its message.
+Exit 0 when everything is inside budget, 1 otherwise.
+"""
+import http.server
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BUDGET = os.path.join(ROOT, "perf", "perf-budget.json")
+NEVER_FOR_CLI = ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography"]
+
+
+# ------------------------------------------------------------------ budget raises need BUDGET-RAISE
+def _leaves(d, path=()):
+    """Numeric budgets and import lists by path (keys starting with _ are notes)."""
+    out = {}
+    if isinstance(d, dict):
+        for k, v in d.items():
+            if not str(k).startswith("_"):
+                out.update(_leaves(v, path + (k,)))
+    elif isinstance(d, list):
+        out[path] = set(d)
+    elif isinstance(d, (int, float)) and not isinstance(d, bool):
+        out[path] = d
+    return out
+
+
+LOOSER_WHEN_LOWER = {("runs",), ("network", "delay_ms")}   # fewer runs / a smaller fake delay make the gate easier too
+
+
+def raised(old, new):
+    """Paths where `new` is looser than `old`."""
+    a, b = _leaves(old or {}), _leaves(new or {})
+    out = []
+    for p, v in a.items():
+        w = b.get(p)
+        if w is None:
+            out.append("/".join(p) + " removed")
+        elif isinstance(v, set):
+            if v - w:
+                out.append("/".join(p) + " no longer forbids " + ", ".join(sorted(v - w)))
+        elif p in LOOSER_WHEN_LOWER:
+            if w < v:
+                out.append("%s %s -> %s" % ("/".join(p), v, w))
+        elif w > v:
+            out.append("%s %s -> %s" % ("/".join(p), v, w))
+    return out
+
+
+def _git(*a):
+    return subprocess.run(["git", "-C", ROOT] + list(a), capture_output=True, text=True)
+
+
+def check_raises():
+    """Every commit that loosened perf/perf-budget.json must say BUDGET-RAISE; an uncommitted loosening fails too."""
+    bad = []
+    rel = "perf/perf-budget.json"
+    for c in _git("log", "--format=%H", "--", rel).stdout.split():
+        new = _git("show", "%s:%s" % (c, rel))
+        old = _git("show", "%s^:%s" % (c, rel))
+        if new.returncode or old.returncode:
+            continue   # the commit that made the file
+        r = raised(json.loads(old.stdout), json.loads(new.stdout))
+        msg = _git("log", "-1", "--format=%B", c).stdout
+        if r and not re.search(r"(?m)^BUDGET-RAISE", msg):
+            bad.append("commit %s raises budgets without a BUDGET-RAISE line: %s" % (c[:10], "; ".join(r)))
+    head = _git("show", "HEAD:" + rel)
+    if head.returncode == 0:
+        r = raised(json.loads(head.stdout), json.load(open(BUDGET)))
+        if r:
+            bad.append("uncommitted budget raise (commit it with a BUDGET-RAISE line): %s" % "; ".join(r))
+    return bad
+
+
+# ------------------------------------------------------------------ fake LogicPacks API
+class Fake:
+    def __init__(self, delay_ms):
+        self.delay = delay_ms / 1000.0
+        self.count = 0
+        lock = threading.Lock()
+        fake = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def _answer(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                if n:
+                    self.rfile.read(n)
+                with lock:
+                    fake.count += 1
+                time.sleep(fake.delay)
+                p = self.path.split("?")[0]
+                if p == "/v1/me":
+                    d = {"handle": "gate", "tier": "free", "credits": 5, "apps": []}
+                elif p == "/api.json":
+                    d = {"machines": {"node": {"now": {"up": True}, "uptime_7d": 99.9}}}
+                elif p.startswith("/v1/apps/"):
+                    d = {"ok": True} if self.command == "DELETE" else {"name": "gate", "deployments": []}
+                elif p.startswith("/v1/machines"):
+                    d = {"machines": [], "credits": {"balance": 1, "burn_per_hour_now": 0, "storage_gb": 0, "tier": "free"}}
+                elif p.startswith("/v1/gpu/launch"):
+                    d = {"launches": []}
+                else:
+                    d = {"error": "not here"}
+                b = json.dumps(d).encode()
+                self.send_response(200 if "error" not in d else 404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            do_GET = do_POST = do_DELETE = do_PUT = _answer
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.srv.daemon_threads = True
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = "http://127.0.0.1:%d" % self.srv.server_address[1]
+
+
+# ------------------------------------------------------------------ measuring
+def _run(py, pyz, args, env, cwd):
+    t = time.perf_counter()
+    p = subprocess.run([py, pyz] + args, env=env, cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+    return (time.perf_counter() - t) * 1000, p
+
+
+def _imports(py, pyz, args, env, cwd, code=None):
+    cmd = [py, "-X", "importtime"] + (["-c", code] if code else [pyz] + args)
+    e = dict(env, PYTHONPATH=pyz) if code else env
+    p = subprocess.run(cmd, env=e, cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+    return {ln.split("|")[-1].strip() for ln in p.stderr.splitlines() if ln.startswith("import time:")}
+
+
+def main():
+    pyz = os.path.join(ROOT, "dist", "lp.pyz")
+    if "--pyz" in sys.argv:
+        pyz = os.path.abspath(sys.argv[sys.argv.index("--pyz") + 1])
+    py = os.environ.get("LP_GATE_PYTHON") or sys.executable
+    budget = json.load(open(BUDGET))
+    runs = int(budget.get("runs", 7))
+    work = tempfile.mkdtemp(prefix="lp-perf-")
+    home = os.path.join(work, "home")
+    cwd = os.path.join(work, "gate")   # app name for deploy commands = the folder name
+    os.makedirs(home)
+    os.makedirs(cwd)
+    fails, report = [], {"pyz": pyz, "python": py, "startup_ms": {}, "network": {}, "never_imported": {}}
+    env = {"HOME": home, "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "en_US.UTF-8", "LP_MASTER_BACKEND": "file",
+           "COLUMNS": "100"}
+
+    def ok(name, good, detail):
+        print("%s  %-46s %s" % ("PASS" if good else "FAIL", name, detail), flush=True)
+        if not good:
+            fails.append("%s: %s" % (name, detail))
+
+    try:
+        _run(py, pyz, ["--version"], env, cwd)   # warm-up: unpacks the zipapp once, writes bytecode
+        for args, limit in budget["startup_ms"].items():
+            if args.startswith("_"):
+                continue
+            a = args.split()
+            _run(py, pyz, a, env, cwd)
+            ts = []
+            for _ in range(runs):
+                ms, p = _run(py, pyz, a, env, cwd)
+                ts.append(ms)
+            med = statistics.median(ts)
+            report["startup_ms"][args] = round(med, 1)
+            ok("startup: lp " + args, med <= limit and p.returncode == 0 and "Traceback" not in p.stderr,
+               "%.0f ms (budget %d)%s" % (med, limit, "" if p.returncode == 0 else " exit %d: %s" % (p.returncode, p.stderr[-200:])))
+
+        mods = _imports(py, pyz, [], env, cwd, code="import lp.cli")
+        bad = sorted(m for m in NEVER_FOR_CLI if m in mods or any(x.startswith(m + ".") for x in mods))
+        report["never_imported"]["import lp.cli"] = bad
+        ok("imports: import lp.cli", not bad, "loads %s" % ", ".join(bad) if bad else "no HTTP/TLS/crypto/requests")
+        for args, never in budget.get("never_imported", {}).items():
+            if args.startswith("_"):
+                continue
+            mods = _imports(py, pyz, args.split(), env, cwd)
+            bad = sorted(m for m in never if m in mods)
+            report["never_imported"][args] = bad
+            ok("imports: lp " + args, not bad, "loads %s" % ", ".join(bad) if bad else "%d modules, none forbidden" % len(mods))
+
+        net = budget["network"]
+        fake = Fake(net["delay_ms"])
+        nenv = dict(env, LPD_API=fake.url, LPM_API=fake.url, LP_STATUS_URL=fake.url + "/api.json", LPD_TOKEN="lpd_gate_token")
+        for name, lim in net["commands"].items():
+            a = name.replace("(cached)", "").split()
+            if "(cached)" not in name:
+                subprocess.run([py, pyz, "--version"], env=nenv, cwd=cwd, capture_output=True)   # same warm state for each
+            before = fake.count
+            ms, p = _run(py, pyz, a, nenv, cwd)
+            n = fake.count - before
+            local = ms - lim["round_trips"] * net["delay_ms"]
+            report["network"][name] = {"wall_ms": round(ms, 1), "requests": n, "local_ms": round(local, 1)}
+            good = p.returncode == 0 and n <= lim["requests"] and local <= lim["local_ms"]
+            ok("network: lp " + name, good, "%d request(s) (budget %d), %.0f ms wall, %.0f ms local (budget %d)%s" % (
+                n, lim["requests"], ms, local, lim["local_ms"], "" if p.returncode == 0 else " exit %d: %s" % (p.returncode, (p.stdout + p.stderr)[-200:])))
+        fake.srv.shutdown()
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+    for b in check_raises():
+        ok("budget file", False, b)
+    if not any(f.startswith("budget file") for f in fails):
+        ok("budget file", True, "no budget raised without BUDGET-RAISE")
+    if "--json" in sys.argv:
+        print(json.dumps(report, indent=1))
+    print("\nPERF GATE %s (%d problem(s))" % ("PASSED" if not fails else "FAILED", len(fails)))
+    return 0 if not fails else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

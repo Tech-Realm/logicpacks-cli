@@ -10,7 +10,7 @@ import sys
 import tarfile
 import time
 
-from .. import util
+from .. import money, util
 from ..util import LpError
 from . import images, policy, providers, store
 from .sshx import HB, wrap_tracked
@@ -205,7 +205,7 @@ def up(image, gpu=None, max_price=None, max_hours=None, provider="auto", space=N
            "disk_gb": disk_gb, "host_name": host_name}
     store.save(rec)
     say("%s: %s on %s%s (max %.1f h%s)" % (mid, image, pname, " " + host_name if host_name and pname == "ssh" else "", mh,
-                                         ", max $%.2f/h" % mp if prov.paid else ", free"))
+                                         ", max %s" % money.money(mp, "/h") if prov.paid else ", free"))
     try:
         prov.up(rec, img, {"gpu": gpu, "max_price": mp, "max_hours": mh, "spot": spot, "disk_gb": disk_gb})
         rec["state"] = "provisioned"
@@ -510,9 +510,10 @@ def live(mid):
 
 
 # ------------------------------------------------------------------ reaper
-def reap(verbose=False):
+def reap(verbose=False, orphan_every=0):
     """Destroy what must not keep running: past deadline, self-ended, orphaned paid instances. Cheap; runs on every
-    lp machine call and from the reaper timer (lp machine reaper install)."""
+    lp machine call and from the reaper timer (lp machine reaper install). orphan_every: seconds between sweeps for
+    orphans when this computer has no live Vast record (the command path passes 600; the timer sweeps every time)."""
     actions = []
     recs = store.live_records()
     by = {}
@@ -522,8 +523,20 @@ def reap(verbose=False):
     for name in names:
         try:
             prov = providers.get(name)
-            if name == "vast" and not by.get("vast") and not _vast_configured():
-                continue
+            if name == "vast" and not by.get("vast"):
+                if not _vast_configured():
+                    continue
+                if orphan_every:   # nothing of ours is running there: the orphan sweep (keyd + a Vast call) at most this often
+                    stamp = os.path.join(store.mdir(), "orphan-sweep.stamp")
+                    try:
+                        if time.time() - os.path.getmtime(stamp) < orphan_every:
+                            continue
+                    except OSError:
+                        pass
+                    try:
+                        open(stamp, "w").close()
+                    except OSError:
+                        pass
             actions += prov.reap(by.get(name, []))
         except Exception as e:
             if verbose:

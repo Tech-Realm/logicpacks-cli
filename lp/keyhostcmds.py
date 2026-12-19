@@ -122,7 +122,18 @@ def key_rows(pull=True):
     from . import caps, keyhost, vault
     meta = vault.Vault().meta()
     hosts = keyhost.my_hosts()
-    if pull:
+    given = []
+    th = None
+    if pull:   # the registry's grants list is read while the key hosts are refreshed (was one after the other)
+        def _given():
+            try:
+                from . import client
+                given.extend(client.Registry(timeout=10).get("/v1/grants", auth=True).get("given", []))
+            except Exception:
+                given.append(None)
+        import threading
+        th = threading.Thread(target=_given, daemon=True)
+        th.start()
         keyhost.refresh_urls()
         hosts = keyhost.my_hosts()
         for hid, h in hosts.items():
@@ -133,11 +144,11 @@ def key_rows(pull=True):
                     pass
         hosts = keyhost.my_hosts()
     grants = dict(util.load_json(util.path("grants.json"), {}) or {})
-    if pull:
-        try:     # grants accepted while this machine was off exist only at the registry (a key host adopts them itself)
-            from . import client
-            for g in client.Registry(timeout=10).get("/v1/grants", auth=True).get("given", []):
-                if g["id"] not in grants and not g.get("revoked"):
+    if th is not None:   # grants accepted while this machine was off exist only at the registry (a key host adopts them itself)
+        th.join(12)
+        try:
+            for g in list(given):
+                if g and g["id"] not in grants and not g.get("revoked"):
                     grants[g["id"]] = {"key": g["key"], "grantee": g["grantee"], "exp": g["exp"]}
         except Exception:
             pass

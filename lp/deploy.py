@@ -20,23 +20,19 @@ Backends run on compute credits (early access, no payments): 1 credit = 1 app-ho
 minute while awake; sleeping is free; always-on never sleeps. Free monthly credits for everyone, more for students.
 """
 import argparse
-import getpass
 import io
 import json
 import os
 import re
-import secrets
 import shutil
 import subprocess
 import sys
-import tarfile
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
-import webbrowser
 
-from . import util
+from . import net, util
+
 from .util import LpError
 
 API = os.environ.get("LPD_API") or "https://deploy.logicpacks.io"
@@ -52,7 +48,7 @@ PERMS = [{"key": "page", "type": "edit"}, {"key": "dns", "type": "edit"}, {"key"
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "env", "__pycache__", ".pytest_cache", ".mypy_cache", ".next",
              ".logicpacks", ".wrangler", ".idea", ".vscode", ".DS_Store"}
 OUT = {"json": False}
-STATUS_URL = "https://status.logicpacks.io/api.json"
+STATUS_URL = os.environ.get("LP_STATUS_URL") or "https://status.logicpacks.io/api.json"
 NOTICE = ("Free tier runs on community hardware. Free compute comes with free risks: expect outages. Your data "
           "is snapshotted; apps fall back to a cached copy when we're down. Status: https://status.logicpacks.io")
 PAID_NOTE = "Paid tier on global servers with priority and higher uptime: join the waitlist with `logicpacks deploy waitlist --paid --email you@x.com`."
@@ -95,6 +91,7 @@ def secret(name, env_names):
 
 
 def store_secret(name, value, host):
+    import secrets
     from . import scan
     v = _vault()
     m = {"placeholder": (v.meta().get(name) or {}).get("placeholder") or "lp_sealed_" + secrets.token_hex(10),
@@ -115,7 +112,12 @@ def cf_token(login=True):
         return t
     if not _CFS.get("oauth"):
         from . import cflogin
-        st = cflogin.ensure(cflogin.Out(OUT["json"])) if login else cflogin.whoami()
+        st = None
+        if not login:   # the account from lp cloudflare's cached status (files); wrangler only when it is not known yet
+            st = cflogin.status()
+            if st.get("state") != "connected" or not st.get("account"):
+                st = None
+        st = st or (cflogin.ensure(cflogin.Out(OUT["json"])) if login else cflogin.whoami())
         if st["state"] != "connected":
             raise LpError("not signed in to Cloudflare: run `lp cloudflare login` (a link and a code, no token to make)")
         _CFS.update(oauth=cflogin.token(), account=st["account"])
@@ -129,7 +131,7 @@ def cf_connected():
         return True
     try:
         from . import cflogin
-        return cflogin.whoami()["state"] == "connected"
+        return cflogin.status().get("state") == "connected"   # files only; was `wrangler whoami` (1-10 s) on every call
     except LpError:
         return False
 
@@ -145,6 +147,7 @@ def lpd_token():
 
 # ------------------------------------------------------------------ http
 def http(method, url, body=None, headers=None, raw=None, timeout=60):
+    import urllib.request
     h = {"User-Agent": UA, "Accept": "application/json"}
     h.update(headers or {})
     data = raw
@@ -153,7 +156,7 @@ def http(method, url, body=None, headers=None, raw=None, timeout=60):
         h["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, method=method, headers=h)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             txt = r.read().decode("utf-8", "replace")
             return r.status, (json.loads(txt) if txt.strip().startswith(("{", "[")) else {"text": txt})
     except urllib.error.HTTPError as e:
@@ -175,6 +178,8 @@ def cf(method, path, body=None, token=None):
 
 
 def lpd(method, path, body=None, raw=None, token=None, timeout=120, auth=True):
+    if method != "GET":
+        util.uncache("me-")   # credits / apps may change: the next whoami reads them fresh
     h = {"Authorization": "Bearer " + (token or lpd_token())} if auth else {}
     if raw is not None:
         h["Content-Type"] = "application/gzip"
@@ -182,6 +187,14 @@ def lpd(method, path, body=None, raw=None, token=None, timeout=120, auth=True):
     if code >= 300:
         raise LpError("LogicPacks Deploy: %s" % (d.get("error") or d), code=2)
     return d
+
+
+def me(timeout=120):
+    """GET /v1/me for this computer's key, reused for util.ME_TTL seconds (lp whoami, lp deploy whoami)."""
+    import hashlib
+    tok = lpd_token()
+    return util.cached("me-" + hashlib.sha256(tok.encode()).hexdigest()[:16], util.ME_TTL,
+                       lambda: lpd("GET", "/v1/me", token=tok, timeout=timeout))
 
 
 def account_id(token=None):
@@ -220,6 +233,7 @@ def _clipboard():
 
 
 def login_cloudflare(a):
+    import webbrowser, getpass
     link = token_link()
     if a.token_stdin:
         tok = sys.stdin.readline().strip()
@@ -301,6 +315,7 @@ def redeem_code(code):
 
 
 def login_link(a):
+    import webbrowser
     link = connect_link()
     nxt = ("Open the link (sign up there if you are new), copy the code it shows, then run "
            "`logicpacks deploy login --code XXXX-XXXX` (or give the code to your AI).")
@@ -576,6 +591,7 @@ def deploy_frontend(fe, name, branch, api_url):
 
 def pack_site(out):
     """The build output as a tar.gz (no .git, node_modules, env files, links)."""
+    import tarfile
     buf = io.BytesIO()
     n = 0
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
@@ -605,6 +621,7 @@ def deploy_site(fe, name, branch, api_url, spa=True):
 
 # ------------------------------------------------------------------ backend -> LogicPacks Deploy
 def pack_dir(d):
+    import tarfile
     buf = io.BytesIO()
     skipped_env = []
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
@@ -662,11 +679,18 @@ def _root(a):
     return os.path.abspath(getattr(a, "path", None) or ".")
 
 
+def _status_json():
+    code, d = http("GET", STATUS_URL, timeout=6)
+    if code != 200 or not isinstance(d, dict):
+        raise LpError("status page answered %s" % code)
+    return d
+
+
 def hosting_status():
-    """One line from status.logicpacks.io (never fails the command)."""
+    """One line from status.logicpacks.io (never fails the command). The page is reused for 60 s (it is slow: 0.6-0.9 s)."""
     try:
-        code, d = http("GET", STATUS_URL, timeout=6)
-        if code != 200 or not isinstance(d, dict):
+        d = util.cached("hosting-status", 60, _status_json)
+        if not isinstance(d, dict):
             return None
         parts = []
         for k, m in (d.get("machines") or {}).items():
@@ -766,6 +790,10 @@ def _app_for(a):
 def cmd_status(a):
     name = _app_for(a)
     out = {"app": name}
+    import threading
+    hs_box = []
+    th = threading.Thread(target=lambda: hs_box.append(hosting_status()), daemon=True)
+    th.start()   # status.logicpacks.io in parallel with the app (was one after the other)
     try:
         out["backend"] = lpd("GET", "/v1/apps/%s" % name)
     except LpError as e:
@@ -780,7 +808,8 @@ def cmd_status(a):
                                            "env": d["environment"], "url": d["url"], "status": (d.get("latest_stage") or {}).get("status")} for d in deps]}
         except LpError as e:
             out["frontend"] = {"error": str(e)[:200]}
-    hs = hosting_status()
+    th.join(8)
+    hs = hs_box[0] if hs_box else None
     if hs:
         out["hosting"] = hs["status"]
     if OUT["json"]:
@@ -1022,6 +1051,7 @@ def _worker_domains(acc, name=None):
 
 
 def _multipart(parts):
+    import secrets
     b = "----lp%s" % secrets.token_hex(8)
     out = io.BytesIO()
     for fname, ctype, data, fn in parts:
@@ -1240,11 +1270,13 @@ def _tunnel_rm(acc, name, host):
 
 def _domains_cleanup(name):
     """Before deleting an app: remove its backend custom domains (tunnels + DNS in the user's account)."""
+    if not secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]):   # nothing to remove without the user's token: skip the extra round trip
+        return
     try:
         doms = lpd("GET", "/v1/apps/%s" % name).get("domains") or []
     except LpError:
         return
-    if doms and secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]):
+    if doms:
         acc = account_id()
         for h in doms:
             _tunnel_rm(acc, name, h)
@@ -1418,7 +1450,7 @@ def cmd_ci_key(a, root, name):
 
 
 def cmd_whoami(a):
-    d = lpd("GET", "/v1/me")
+    d = dict(me())
     d["cloudflare"] = "token in local vault" if secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]) else "not set"
     return _out(d, json.dumps(d, indent=1))
 
