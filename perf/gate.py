@@ -9,10 +9,11 @@ Checks, each against perf/perf-budget.json:
   2. never_imported: modules those commands must not load (python -X importtime), and `import lp.cli` must not load requests
      or any HTTP / TLS / crypto module;
   3. network: commands against a local fake LogicPacks API that answers each request after delay_ms: the number of requests,
-     and local overhead = wall time - round_trips x delay_ms;
+     and local overhead = wall time (median of 3) - round_trips x delay_ms;
   4. the budget file itself: a commit that raises any budget must carry a line starting with BUDGET-RAISE in its message.
 Exit 0 when everything is inside budget, 1 otherwise.
 """
+import glob
 import http.server
 import json
 import os
@@ -118,6 +119,8 @@ class Fake:
                     d = {"handle": "gate", "tier": "free", "credits": 5, "apps": []}
                 elif p == "/api.json":
                     d = {"machines": {"node": {"now": {"up": True}, "uptime_7d": 99.9}}}
+                elif p == "/v1/apps":
+                    d = {"apps": [{"app": "gate", "size": "small", "deployments": []}], "used": 1, "max": 3}
                 elif p.startswith("/v1/apps/"):
                     d = {"ok": True} if self.command == "DELETE" else {"name": "gate", "deployments": []}
                 elif p.startswith("/v1/machines"):
@@ -211,9 +214,17 @@ def main():
             a = name.replace("(cached)", "").split()
             if "(cached)" not in name:
                 subprocess.run([py, pyz, "--version"], env=nenv, cwd=cwd, capture_output=True)   # same warm state for each
-            before = fake.count
-            ms, p = _run(py, pyz, a, nenv, cwd)
-            n = fake.count - before
+            samples = []   # median of 3 (one busy moment on this computer is not a slow lp); requests: the most of any run
+            for _ in range(3):
+                if "(cached)" not in name:   # every run starts with no cached sign-in or status page
+                    for f in glob.glob(os.path.join(home, ".logicpacks", "cache", "*.json")):
+                        os.remove(f)
+                before = fake.count
+                ms, p = _run(py, pyz, a, nenv, cwd)
+                samples.append((ms, fake.count - before, p))
+                if p.returncode:
+                    break
+            ms, n = statistics.median(x[0] for x in samples), max(x[1] for x in samples)
             local = ms - lim["round_trips"] * net["delay_ms"]
             report["network"][name] = {"wall_ms": round(ms, 1), "requests": n, "local_ms": round(local, 1)}
             good = p.returncode == 0 and n <= lim["requests"] and local <= lim["local_ms"]

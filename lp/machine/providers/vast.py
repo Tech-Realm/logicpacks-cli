@@ -4,12 +4,17 @@ Spend safety lives in three places so no single failure leaves a box billing:
   1. before renting: policy.check_rent (per-machine $/h, max hours, daily cap, credit floor)
   2. on the box: lp-guard (started by the onstart script before anything else) destroys the instance through
      Vast's per-instance CONTAINER_API_KEY when idle or past the deadline; the account key is never on the box
-  3. on this computer: the reaper (every lp machine call + a 5-minute timer) destroys past-deadline and orphaned
-     lp-* instances and records boxes that ended themselves
+  3. on this computer: the reaper (every lp machine call + a 5-minute timer) destroys its own past-deadline and
+     orphaned instances and records boxes that ended themselves
+
+Several computers, workspaces and people can share one Vast account, so "not in my ledger" never means "abandoned".
+The label says who rented a box and until when (lpbox-<machine>.o<owner>.d<deadline>). A box is destroyed only by
+the ledger that rented it, or by anyone once its own recorded deadline has passed. Everything else is left alone.
 """
 import base64
 import gzip
 import json
+import re
 import time
 
 from ... import util
@@ -18,7 +23,25 @@ from .. import images, policy, sshx, store
 from ..vastapi import VastError, Vast, normalize_gpu
 from . import Provider
 
-LABEL_PREFIX = "lp-"
+LABEL_PREFIX = "lpbox-"     # not "lp-": lp <= 1.0.27 destroys every lp-* box its own ledger does not know
+LABEL_RE = re.compile(r"^lpbox-(.+)\.o([0-9a-f]{12})\.d(\d{9,11})$")
+LEGACY_PREFIX = "lp-"
+ORPHAN_AGE = 600            # ours but without a live record: may still be between create and save
+DEADLINE_GRACE = 600        # the on-box guard goes first; after this anyone on the account may clean up
+
+
+def make_label(rec):
+    return "%s%s.o%s.d%d" % (LABEL_PREFIX, rec["id"], store.owner_id(), int(rec["deadline"]))
+
+
+def parse_label(label):
+    """(machine id, owner, deadline); owner and deadline are None for a label from lp <= 1.0.27; None = not an lp box"""
+    m = LABEL_RE.match(label or "")
+    if m:
+        return m.group(1), m.group(2), int(m.group(3))
+    if (label or "").startswith(LEGACY_PREFIX):
+        return label[len(LEGACY_PREFIX):], None, None
+    return None
 
 
 def onstart_script(rec, idle_sec):
@@ -87,7 +110,7 @@ class VastProvider(Provider):
         while True:
             offer, bid, dph, disk = self.pick_offer(img, opts, cfg, skip=taken)
             decision = policy.check_rent(dph, opts["max_price"], opts["max_hours"], credit=credit, cfg=cfg)
-            rec.update({"gpu": offer["gpu_name"], "dph": round(dph, 4), "offer_id": offer["id"], "label": LABEL_PREFIX + rec["id"],
+            rec.update({"gpu": offer["gpu_name"], "dph": round(dph, 4), "offer_id": offer["id"], "label": make_label(rec),
                         "geo": offer.get("geolocation"), "bid": bid, "credit_at_rent": round(credit, 2), "disk_gb": disk})
             try:
                 iid = self.api.create(offer["id"], img.get("vast_image") or "nvidia/cuda:12.4.1-base-ubuntu22.04", disk,
@@ -244,22 +267,33 @@ class VastProvider(Provider):
                     acts.append("destroyed %s (vast %s): %s" % (r["id"], iid, why))
                 except LpError as e:
                     acts.append("FAILED to destroy %s: %s" % (r["id"], e))
-        # orphans: lp-* labelled instances with no live record (e.g. lp crashed between create and save)
+        # boxes with an lp label and no live record here
+        by_id = {r["id"]: r for r in store.all_records()}
         for iid, i in listed.items():
             lab = i.get("label") or ""
-            if iid in known or not lab.startswith(LABEL_PREFIX):
+            parsed = parse_label(lab)
+            if iid in known or not parsed:
                 continue
-            rec_ids = {r["id"] for r in store.all_records()}
-            mid = lab[len(LABEL_PREFIX):]
+            mid, owner, deadline = parsed
+            rec = by_id.get(mid)
+            # a record of this name counts only when it is this very box, or never learned its box (crash after create)
+            ours = owner == store.owner_id() if owner else \
+                bool(rec and rec.get("provider") == "vast" and rec.get("provider_id") in (None, "", iid, str(iid)))
+            ended = bool(rec and rec.get("state") == "destroyed")
             age = now - int(i.get("start_date") or now)
-            if mid in rec_ids or age > 600:
-                try:
-                    self.api.destroy(iid)
-                    store.log_event({"event": "orphan-destroy", "provider": "vast", "provider_id": iid, "label": lab,
-                                     "dph": i.get("dph_total")})
-                    acts.append("destroyed orphan vast %s (%s)" % (iid, lab))
-                except LpError as e:
-                    acts.append("FAILED orphan destroy %s: %s" % (iid, e))
+            if ours and (ended or age > ORPHAN_AGE):
+                why = "rented here, no live record"
+            elif deadline and now > deadline + DEADLINE_GRACE:
+                why = "past its own deadline"
+            else:
+                continue
+            try:
+                self.api.destroy(iid)
+                store.log_event({"event": "orphan-destroy", "provider": "vast", "provider_id": iid, "label": lab,
+                                 "dph": i.get("dph_total"), "reason": why})
+                acts.append("destroyed orphan vast %s (%s): %s" % (iid, lab, why))
+            except LpError as e:
+                acts.append("FAILED orphan destroy %s: %s" % (iid, e))
         return acts
 
 

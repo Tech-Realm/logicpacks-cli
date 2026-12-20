@@ -36,7 +36,8 @@ def server_frame(op, data=b""):
 
 
 class WSServer:
-    """A tiny RFC 6455 server: echoes binary data (prefix `e:`), pings first, checks that client frames are masked."""
+    """A tiny RFC 6455 server: echoes binary data (prefix `e:`; mode "plain": unchanged), pings first, checks that client
+    frames are masked, and hashes the bytes it received."""
 
     def __init__(self, mode="echo", delay=0.0):
         self.mode, self.delay = mode, delay
@@ -58,7 +59,8 @@ class WSServer:
             threading.Thread(target=self.one, args=(c,), daemon=True).start()
 
     def one(self, c):
-        rec = {"masked": True, "pong": None, "data": 0, "close": False}
+        rec = {"masked": True, "pong": None, "data": 0, "close": False, "sha": hashlib.sha256()}
+        mark = b"" if self.mode == "plain" else b"e:"
         try:
             head = b""
             while b"\r\n\r\n" not in head:
@@ -91,7 +93,8 @@ class WSServer:
                 data = bytes(b ^ mask[i & 3] for i, b in enumerate(read_exact(c, n)))
                 if op == 2:
                     rec["data"] += len(data)
-                    c.sendall(server_frame(2, b"e:" + data))
+                    rec["sha"].update(data)
+                    c.sendall(server_frame(2, mark + data))
                 elif op == 10:
                     rec["pong"] = data
                 elif op == 8:
@@ -175,14 +178,17 @@ class Proxy(unittest.TestCase):
         self.assertTrue(rec["close"], "stdin EOF ends with a close frame")
 
     def test_large_upload_is_complete(self):
-        srv = WSServer()
-        self.addCleanup(srv.close)
-        data = os.urandom(3 * 1024 * 1024)
-        code, out, err = run_proxy({"LP_SSH_URL": srv.url, "LP_SSH_RACE": "1"}, data, timeout=120)
-        self.assertEqual(code, 0, err)
-        self.assertEqual(out.replace(b"e:", b"", 1)[:64], data[:64])
-        self.assertEqual(srv.seen[0]["data"], len(data))
-        self.assertEqual(out.replace(b"e:", b""), data.replace(b"e:", b""), "every byte, in order")
+        # The echo is unmarked and compared as it is. (It used to carry `e:` per frame, removed from both sides before the
+        # comparison: random data with `e` at the end of one frame and `:` at the start of the next then looked damaged.)
+        for name, data in (("random", os.urandom(3 * 1024 * 1024)), ("e: across frames", b"\xa5" + b"e:" * (512 * 1024))):
+            with self.subTest(name):
+                srv = WSServer(mode="plain")
+                self.addCleanup(srv.close)
+                code, out, err = run_proxy({"LP_SSH_URL": srv.url, "LP_SSH_RACE": "1"}, data, timeout=120)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(srv.seen[0]["data"], len(data))
+                self.assertEqual(srv.seen[0]["sha"].hexdigest(), hashlib.sha256(data).hexdigest(), "upload: every byte, in order")
+                self.assertTrue(out == data, "download: every byte, in order (%d of %d bytes)" % (len(out), len(data)))
 
     def test_race_keeps_one_connection_and_closes_the_rest(self):
         srv = WSServer()

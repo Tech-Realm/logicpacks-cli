@@ -1,6 +1,7 @@
 """lp agent against a fake gateway: multi-step tool use (write, edit, lp), permissions, session save + continue/resume,
 and the plain messages when there are no AI tokens (new allowance shape and today's 402/403/429). Usage is shown in tokens."""
 import contextlib
+import gc
 import io
 import json
 import os
@@ -105,6 +106,7 @@ class AgentTest(unittest.TestCase):
         shutil.rmtree(self.work, ignore_errors=True)
 
     def run_agent(self, **kw):
+        gc.collect()   # sockets other tests left behind are collected here, not as ResourceWarnings in this command's stderr
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = agent.cmd_agent(ns(cwd=self.work, **kw))

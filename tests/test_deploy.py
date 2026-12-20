@@ -1,4 +1,5 @@
 """logicpacks deploy: detection, token link, upload packing (no .env), CLI parser and MCP tool registration. No network."""
+import contextlib
 import io
 import json
 import os
@@ -8,6 +9,7 @@ import tarfile
 import tempfile
 import unittest
 import urllib.parse
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -108,6 +110,140 @@ class DeployTest(unittest.TestCase):
         for n in ("deploy", "deploy_status", "deploy_logs", "deploy_rollback", "deploy_domain", "deploy_ci"):
             self.assertIn(n, names)
             self.assertIn(n, mcp.HANDLERS)
+
+
+NOW = 1797640000.0
+APPS = [{"app": "api", "size": "medium", "suspended": None,
+         "deployments": [{"branch": "feat", "release": 1, "state": "running", "url": "https://api-feat.x"},
+                         {"branch": "main", "release": 2, "state": "sleeping", "url": "https://api.x", "updated": NOW + 999}],
+         "releases": [{"n": 2, "branch": "main", "created": NOW - 7200}], "site": {"sites": []}},
+        {"app": "web", "size": "small", "deployments": [], "releases": [],
+         "site": {"sites": [{"branch": "main", "release": 1, "url": "https://web.x"}], "releases": [{"n": 1, "created": NOW - 90000}]}}]
+
+
+class AppsTest(unittest.TestCase):
+    """deploy ls, status outside an app, the app limit and the new-app notice, against a fake lpd()."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.proj = os.path.join(self.d, "fresh")
+        os.makedirs(self.proj)
+        self.calls, self.listing, self.refuse = [], {"apps": APPS}, None
+        pages = mock.patch.object(deploy, "_pages_ok", return_value=False)
+        for p in (mock.patch.object(deploy, "http", self.http), mock.patch.object(deploy, "lpd_token", return_value="t"),
+                  mock.patch.object(deploy, "hosting_status", return_value=None), pages,
+                  mock.patch.object(deploy, "first_run_notice"), mock.patch.object(deploy.time, "time", return_value=NOW),
+                  mock.patch.object(deploy.util, "cached", side_effect=lambda n, ttl, fn: fn())):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.addCleanup(deploy.OUT.update, {"json": False})
+
+    def http(self, method, url, body=None, headers=None, raw=None, timeout=60):
+        path = url[len(deploy.API):]
+        self.calls.append((method, path.split("?")[0]))
+        if path == "/v1/me":
+            return 200, {"limits": {"apps": 3}}
+        if path == "/v1/apps":
+            return (200, self.listing) if self.listing is not None else (500, {"error": "down"})
+        if method == "POST" and self.refuse:
+            return 403, {"error": self.refuse}
+        if method == "POST":
+            return 200, {"url": "https://fresh.x", "release": 1, "files": 1, "bytes": 2}
+        if path == "/v1/apps/api":
+            return 200, dict(APPS[0])
+        return 404, {"error": "no app %s (deploy it first)" % path.split("/")[-1]}
+
+    def lp(self, *args):
+        from lp import cli
+        a = cli.build_parser(want={"deploy"}).parse_args(["deploy"] + list(args))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = a.fn(a)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_ls(self):
+        rc, out, _ = self.lp("ls")
+        self.assertEqual(rc, 0)
+        self.assertIn("2 of 3 apps used", out)
+        rows = {ln.split()[0]: ln for ln in out.splitlines() if ln.startswith(("api", "web"))}
+        for x in ("sleeping", "medium", "2 h ago", "https://api.x"):   # production wins over the preview; a wake is not a deploy
+            self.assertIn(x, rows["api"])
+        for x in ("live", "1 d ago", "https://web.x"):
+            self.assertIn(x, rows["web"])
+        d = json.loads(self.lp("ls", "--json")[1])
+        self.assertEqual((d["used"], d["max"], [r["app"] for r in d["apps"]]), (2, 3, ["api", "web"]))
+        self.assertEqual(sorted(d["apps"][0]), ["app", "kind", "last_deploy", "last_failed", "size", "state", "url"])
+
+    def test_ls_prefers_the_servers_fields(self):
+        self.listing = {"used": 4, "max": 5, "manage": "https://m/deployments", "apps": [
+            {"name": "a", "kind": "backend", "url": "https://u", "state": "asleep", "size": "large", "last_deploy": NOW - 60, "last_failed": True},
+            {"name": "f", "kind": "frontend", "url": "https://f", "state": "running", "size": "small", "last_deploy": None},
+            {"name": "z", "kind": "none", "url": None, "state": "empty", "size": "small", "last_deploy": None}]}
+        _, out, _ = self.lp("ls")
+        self.assertEqual(self.calls, [("GET", "/v1/apps")])   # one request
+        self.assertIn("asleep (last build failed)", out)
+        self.assertIn("https://m/deployments", out)
+        self.assertNotIn("small", [ln for ln in out.splitlines() if ln.startswith("f ")][0])
+        self.assertIn("4 of 5 apps used", out)
+        self.assertIn("1 min ago", out)
+        self.listing = {"apps": []}
+        self.assertIn("No apps yet (0 of 3 apps used)", self.lp("ls")[1])
+
+    def test_status_outside_an_app_lists_all(self):
+        rc, out, _ = self.lp("status", "--path", self.proj)
+        self.assertEqual(rc, 0)
+        self.assertIn("2 of 3 apps used", out)
+        self.assertNotIn("deploy it first", out)
+        d = json.loads(self.lp("status", "--path", self.proj, "--json")[1])
+        self.assertEqual((d["app"], d["used"], len(d["apps"])), ("fresh", 2, 2))
+        self.assertIn("no app fresh", d["backend"]["error"])   # what scripts read before is still there
+
+    def test_status_of_an_app_is_unchanged(self):
+        out = self.lp("status", "--app", "api")[1]
+        self.assertTrue(out.startswith("api\n  backend size medium"))
+        self.assertIn("no app nope (deploy it first)", self.lp("status", "--app", "nope")[1])
+        deploy.save_conf(self.proj, {"app": "api"})
+        self.assertEqual(sorted(json.loads(self.lp("status", "--path", self.proj, "--json")[1])), ["app", "backend"])
+        self.assertNotIn(("GET", "/v1/apps"), self.calls)
+
+    def test_new_app_notice_never_asks(self):
+        w(self.proj, "index.html", "hi")
+        with mock.patch("builtins.input", side_effect=AssertionError("asked")):
+            out = self.lp("--path", self.proj)[1]
+        self.assertIn('creates "fresh"', out)
+        self.assertIn("2 of 3 apps used now", out)
+        self.assertIn("--app NAME (api, web)", out)
+        self.assertLess(out.index("New app"), out.index("Live:"))
+        self.calls.clear()
+        self.assertNotIn("New app", self.lp("--path", self.proj)[1])   # the folder knows its app now
+        self.assertNotIn(("GET", "/v1/apps"), self.calls)
+
+    def test_new_app_notice_json_existing_and_failure(self):
+        w(self.proj, "index.html", "hi")
+        _, out, err = self.lp("--path", self.proj, "--json")
+        self.assertEqual(len(out.splitlines()), 1)
+        json.loads(out)
+        self.assertIn("New app", err)
+        self.assertNotIn("New app", self.lp("--path", self.proj, "--app", "web")[1])
+        self.listing = None   # the list is down: the deploy still goes out
+        out = self.lp("--path", self.proj, "--app", "other")[1]
+        self.assertIn("Live:", out)
+        self.assertNotIn("New app", out)
+
+    def test_app_limit_shows_the_servers_message(self):
+        w(self.proj, "index.html", "hi")
+        self.refuse = "you have 3 of 3 apps:\n  api  https://api.x\nDelete one: lp deploy delete --app api"
+        self.listing = {"apps": APPS, "used": 3, "max": 3}
+        buf = io.StringIO()
+        with self.assertRaises(deploy.LpError) as e, contextlib.redirect_stdout(buf), mock.patch.object(deploy, "say", lambda m: buf.write(m)):
+            self.lp("--path", self.proj)
+        self.assertIn("needs a free app slot (3 of 3 apps used now)", buf.getvalue())
+        self.assertNotIn("creates", buf.getvalue())
+        self.assertIn(self.refuse, str(e.exception))
+        rc, out, _ = self.lp("--path", self.proj, "--json")
+        self.assertNotEqual(rc, 0)
+        self.assertIn(self.refuse, json.loads(out)["error"])
 
 
 if __name__ == "__main__":

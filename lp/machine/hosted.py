@@ -26,7 +26,7 @@ from ..util import LpError
 
 FRONT_HOST = os.environ.get("LPM_FRONT_HOST") or "m.logicpacks.io"
 FRONT_PORT = int(os.environ.get("LPM_FRONT_PORT") or "2200")
-NOTICE = ("Free tier runs on community hardware. Free compute comes with free risks: expect outages. Your data is snapshotted; apps fall back to a cached copy when we're down. Snapshot often. "
+NOTICE = ("Runs on production-grade servers with redundancy: cloud servers take over if our main server goes down. Your data is snapshotted; apps fall back to a cached copy. Snapshot often. "
           "Paid tier on global servers with priority and higher uptime: join the waitlist (logicpacks deploy waitlist --paid --email you@example.com).")
 TERMS = "https://logicpacks.io/machines/terms"
 HOSTED_IMAGES = ("base", "python", "node", "fullstack", "data", "ai", "cyber", "ubuntu-24.04")
@@ -348,8 +348,8 @@ MCP_TOOLS = [
      "description": "Give the user a persistent Linux workspace on LogicPacks (ssh access, snapshots, archive; free credits). Resumes "
                     "their last workspace unless new=true. image: base|python|node|fullstack|data|ai|cyber or one of their "
                     "snapshots. repo: github.com/owner/repo to clone there (logicpacks add --clone). Returns the ssh command, "
-                    "the direct TCP port and a VS Code Remote-SSH config. Free workspaces run on community hardware: "
-                    "tell the user to expect outages and snapshot often.",
+                    "the direct TCP port and a VS Code Remote-SSH config. Free workspaces run on production-grade servers "
+                    "with redundancy: tell the user to snapshot often.",
      "inputSchema": {"type": "object", "properties": {"image": _S, "size": {"type": "string", "enum": ["small", "medium", "large"]},
                                                       "repo": _S, "name": _S, "new": {"type": "boolean"}, "handle": _S}}},
     {"name": "machine_ssh_info", "annotations": dict(_RO, title="Workspace connection info"),

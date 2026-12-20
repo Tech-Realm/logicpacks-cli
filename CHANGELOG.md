@@ -5,6 +5,14 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** at most one release a day, batched, each with notes here. A second release the same day only for a security fix or a broken install, and its GitHub release notes say why.
 
+## 1.0.28 (2026-12-20)
+
+- New: `lp deploy ls` lists all your apps: URL, state, size, last deploy, and how many of your app slots are used (`2 of 3 apps used`). `--json` for tools.
+- `lp deploy status` in a folder that is not a deployed app shows that list instead of `no app <folder> (deploy it first)`. With `--app`, or in a deployed folder, nothing changes. Its `--json` keeps `app` and `backend.error` and adds `apps`, `used`, `max` and `manage`.
+- The first deploy from a new folder says that it creates a new app and uses a slot, and that `--app NAME` updates one you already have. It never asks anything; with `--json` the note goes to stderr.
+- At the app limit the server's message is shown in full: your apps and how to delete one.
+- Fixed: `lp machine` / `lp workspace` commands and the reaper timer could destroy a Vast.ai box that another computer, or you by hand, had rented on the same Vast account, when its label started with `lp-`. Boxes are now labelled with the installation that rented them and their deadline (`lpbox-...`), and lp destroys only boxes it rented itself, or boxes more than 10 minutes past their own deadline. Update lp on every computer that shares a Vast account.
+
 ## 1.0.27 (2026-12-19)
 
 - Faster: `lp --version` and `lp --help` start in about 30-45 ms (were about 330 ms), a command's `--help` in about 50 ms, and in a LogicPacks workspace `lp --version` takes about 0.2 s (was 2.5 s). The installed `lp.pyz` unpacks itself once into `~/.logicpacks/cache` so Python keeps its compiled files, and lp builds only the command you run.

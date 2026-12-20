@@ -519,7 +519,7 @@ def reap(verbose=False, orphan_every=0):
     by = {}
     for r in recs:
         by.setdefault(r["provider"], []).append(r)
-    names = set(by) | {"vast"}  # always sweep Vast for orphaned lp-* instances
+    names = set(by) | {"vast"}  # always sweep Vast for boxes this ledger rented and lost, or past their own deadline
     for name in names:
         try:
             prov = providers.get(name)

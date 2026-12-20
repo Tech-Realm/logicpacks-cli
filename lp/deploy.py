@@ -8,6 +8,7 @@ Bring your own Cloudflare Pages instead with --cloudflare (then your token stays
   lp login                                  sign in in the browser (CI: the LOGICPACKS_API_KEY secret)
   logicpacks deploy [--path P]              detect frontend / backend / both, deploy, print the URL
   logicpacks deploy --cloudflare            frontend to YOUR Cloudflare Pages (logicpacks deploy login cloudflare first)
+  logicpacks deploy ls                      all your apps: URL, state, size, last deploy, how many of your app slots are used
   logicpacks deploy status | logs | rollback | delete | stop | start
   logicpacks deploy env set KEY=VALUE ... | env unset KEY | env ls
   logicpacks deploy domain add example.com [--backend] | domain rm | domain ls
@@ -49,8 +50,8 @@ SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "env", "__pycache__", ".py
              ".logicpacks", ".wrangler", ".idea", ".vscode", ".DS_Store"}
 OUT = {"json": False}
 STATUS_URL = os.environ.get("LP_STATUS_URL") or "https://status.logicpacks.io/api.json"
-NOTICE = ("Free tier runs on community hardware. Free compute comes with free risks: expect outages. Your data "
-          "is snapshotted; apps fall back to a cached copy when we're down. Status: https://status.logicpacks.io")
+NOTICE = ("Runs on production-grade servers with redundancy: cloud servers take over if our main server goes down. Your data "
+          "is snapshotted; apps fall back to a cached copy. Status: https://status.logicpacks.io")
 PAID_NOTE = "Paid tier on global servers with priority and higher uptime: join the waitlist with `logicpacks deploy waitlist --paid --email you@x.com`."
 
 
@@ -185,7 +186,9 @@ def lpd(method, path, body=None, raw=None, token=None, timeout=120, auth=True):
         h["Content-Type"] = "application/gzip"
     code, d = http(method, API + path, body, h, raw=raw, timeout=timeout)
     if code >= 300:
-        raise LpError("LogicPacks Deploy: %s" % (d.get("error") or d), code=2)
+        e = LpError("LogicPacks Deploy: %s" % (d.get("error") or d), code=2)
+        e.http = code
+        raise e
     return d
 
 
@@ -715,6 +718,96 @@ def first_run_notice():
         pass
 
 
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _app_row(x):
+    """One app of GET /v1/apps as `deploy ls` shows it: the server's own url/state/last_deploy, else worked out from its parts."""
+    deps = x.get("deployments") or []
+    site = x.get("site") or {}
+    sites = site.get("sites") or []
+
+    def prod(rows):
+        return next((r for r in rows if r.get("branch") in PROD), rows[0] if rows else {})
+    d, st = prod(deps), prod(sites)
+    times = [_num(r.get(k)) for rows in (x.get("releases") or [], site.get("releases") or [], sites) for r in rows
+             for k in ("created", "updated")]
+    last = _num(x.get("last_deploy")) or max([t for t in times if t] or [0]) or None
+    state = x.get("state") or d.get("state") or ("live" if sites else "not deployed")
+    kind = x.get("kind") or ("both" if deps and sites else "backend" if deps else "frontend" if sites else "none")
+    return {"app": x.get("name") or x.get("app"), "kind": kind, "url": x.get("url") or st.get("url") or d.get("url"),
+            "state": "suspended" if x.get("suspended") else state, "size": None if kind == "frontend" else x.get("size") or "small",   # a frontend has no size
+            "last_deploy": last, "last_failed": bool(x.get("last_failed"))}
+
+
+def list_apps(timeout=30):
+    """{"apps": [rows], "used": n, "max": n or None, "manage": page URL or None}: every app of this account."""
+    d = lpd("GET", "/v1/apps", timeout=timeout)
+    rows = sorted((_app_row(x) for x in d.get("apps") or []), key=lambda r: r["app"] or "")
+    used, most = _num(d.get("used")), _num(d.get("max"))
+    if most is None:   # a server from before used/max: the limit is on /v1/me
+        try:
+            most = (me(timeout=timeout).get("limits") or {}).get("apps")
+        except LpError:
+            pass
+    return {"apps": rows, "used": len(rows) if used is None else used, "max": most, "manage": d.get("manage")}
+
+
+def _ago(ts):
+    if not ts:
+        return "-"
+    s = max(0, time.time() - ts)
+    for n, u in ((86400, "d"), (3600, "h"), (60, "min")):
+        if s >= n:
+            return "%d %s ago" % (s // n, u)
+    return "just now"
+
+
+def _used(d):
+    return "%d of %d apps used" % (d["used"], d["max"]) if d.get("max") is not None else "%d app%s" % (d["used"], "" if d["used"] == 1 else "s")
+
+
+def _apps_text(d):
+    if not d["apps"]:
+        return "No apps yet (%s). Deploy this folder: lp deploy" % _used(d)
+    rows = [("APP", "STATE", "SIZE", "LAST DEPLOY", "URL")]
+    rows += [(r["app"] or "-", r["state"] + (" (last build failed)" if r["last_failed"] and r["state"] != "failed" else ""), r["size"] or "-", _ago(r["last_deploy"]), r["url"] or "-") for r in d["apps"]]
+    w = [max(len(r[i]) for r in rows) for i in range(4)]
+    lines = ["  ".join([r[i].ljust(w[i]) for i in range(4)] + [r[4]]) for r in rows]
+    return "\n".join(lines + ["", _used(d) + ". Details: lp deploy status --app NAME   Delete one: lp deploy delete --app NAME"]
+                     + (["Manage in the browser: %s" % d["manage"]] if d.get("manage") else []))
+
+
+def cmd_ls(a):
+    d = list_apps()
+    return _out(d, _apps_text(d))
+
+
+def new_app_notice(name, a, conf):
+    """Before the first deploy from a folder: it makes a new app and takes a slot. Information only, never a question, and
+    never a reason for the deploy to fail. With --json it goes to stderr (stdout stays JSON lines)."""
+    if conf.get("app") == name:
+        return
+    try:
+        d = list_apps(timeout=10)
+    except Exception:
+        return
+    names = [r["app"] for r in d["apps"]]
+    if name in names:
+        return
+    if d["max"] is not None and d["used"] >= d["max"]:   # the server refuses it and says what to delete
+        msg = "New app: \"%s\" needs a free app slot (%s now)." % (name, _used(d))
+    else:
+        msg = "New app: this deploy creates \"%s\" and uses one of your app slots (%s now)." % (name, _used(d))
+    if names:
+        msg += "\nTo update an app you already have, use --app NAME (%s)." % ", ".join(names[:10] + (["..."] if len(names) > 10 else []))
+    if OUT["json"]:
+        sys.stderr.write(msg + "\n")
+    else:
+        say(msg)
+
+
 def cmd_deploy(a):
     root = _root(a)
     conf = load_conf(root)
@@ -737,13 +830,15 @@ def cmd_deploy(a):
     res = {"app": name, "branch": branch, "production": branch in PROD}
     say("Deploying %s (branch %s%s): %s" % (name, branch, ", production" if branch in PROD else ", preview",
         " + ".join(x for x in ("frontend " + os.path.relpath(fe["dir"], root) if fe else "", "backend " + os.path.relpath(be["dir"], root) if be else "") if x)))
+    cloudflare = bool(getattr(a, "cloudflare", False) or conf.get("frontend_on") == "cloudflare") and not getattr(a, "hosted", False)
+    if be or not cloudflare:   # a frontend on your own Cloudflare Pages takes no slot here
+        new_app_notice(name, a, conf)
     if be:
         first_run_notice()
         if a.env_file:
             _env_set_file(name, a.env_file)
         res["backend"] = deploy_backend(be, name, branch, start=a.start or conf.get("start"), size=a.size,
                                         always_on=a.always_on)
-    cloudflare = bool(getattr(a, "cloudflare", False) or conf.get("frontend_on") == "cloudflare") and not getattr(a, "hosted", False)
     if fe and cloudflare:
         res["frontend"] = deploy_frontend(fe, name, branch, (res.get("backend") or {}).get("url"))
         conf["frontend_on"] = "cloudflare"
@@ -790,6 +885,7 @@ def _app_for(a):
 def cmd_status(a):
     name = _app_for(a)
     out = {"app": name}
+    missing = False
     import threading
     hs_box = []
     th = threading.Thread(target=lambda: hs_box.append(hosting_status()), daemon=True)
@@ -798,6 +894,7 @@ def cmd_status(a):
         out["backend"] = lpd("GET", "/v1/apps/%s" % name)
     except LpError as e:
         out["backend"] = {"error": str(e)}
+        missing = getattr(e, "http", None) == 404
     if _pages_ok(a):
         try:
             acc = account_id()
@@ -808,6 +905,9 @@ def cmd_status(a):
                                            "env": d["environment"], "url": d["url"], "status": (d.get("latest_stage") or {}).get("status")} for d in deps]}
         except LpError as e:
             out["frontend"] = {"error": str(e)[:200]}
+    if missing and not a.app and not (out.get("frontend") or {}).get("url"):   # this folder is not a deployed app: show them all
+        d = list_apps()
+        return _out(dict(out, **d), "This folder is not a deployed app. Your apps:\n\n" + _apps_text(d) if d["apps"] else _apps_text(d))
     th.join(8)
     hs = hs_box[0] if hs_box else None
     if hs:
@@ -1458,7 +1558,7 @@ def cmd_whoami(a):
 # ------------------------------------------------------------------ parser
 def run(a):
     OUT["json"] = bool(getattr(a, "json", False))
-    fn = {"login": cmd_login, "status": cmd_status, "logs": cmd_logs, "rollback": cmd_rollback, "delete": cmd_delete,
+    fn = {"login": cmd_login, "ls": cmd_ls, "status": cmd_status, "logs": cmd_logs, "rollback": cmd_rollback, "delete": cmd_delete,
           "stop": cmd_stop_start, "start": cmd_stop_start, "env": cmd_env, "domain": cmd_domain, "ci": cmd_ci,
           "whoami": cmd_whoami, "waitlist": cmd_waitlist, "plan": cmd_plan, "credits": cmd_credits,
           "settings": cmd_settings, "stats": cmd_stats}.get(a.dcmd, cmd_deploy)
@@ -1502,7 +1602,8 @@ def add_parsers(sub):
     y.add_argument("--email")
     y.add_argument("--handle")
     y.add_argument("--accept-terms", action="store_true")
-    for n, h in (("status", "frontend + backend deployments and URLs"), ("logs", "backend logs"),
+    s.add_parser("ls", parents=[common], help="all your apps: URL, state, size, last deploy, app slots used")
+    for n, h in (("status", "frontend + backend deployments and URLs (a folder that is not an app: all your apps)"), ("logs", "backend logs"),
                  ("rollback", "previous release (backend) and previous Pages deployment (frontend)"),
                  ("delete", "delete a preview (--branch) or the whole app"), ("stop", "kill switch: stop a backend"),
                  ("start", "start a stopped backend"), ("whoami", "your LogicPacks Deploy account and credits")):
@@ -1601,7 +1702,8 @@ MCP_TOOLS = [
                     "Ask the user for their email and that they accept https://logicpacks.io/deploy/terms first.",
      "inputSchema": {"type": "object", "required": ["email"], "properties": {"email": _S, "handle": _S, "accept_terms": _B, "waitlist": _B}}},
     {"name": "deploy_status", "annotations": dict(_ACT, readOnlyHint=True, title="Deploy status"),
-     "description": "Deployments, URLs, releases, domains and env var names of the app at `path`.",
+     "description": "Deployments, URLs, releases, domains and env var names of the app at `path`. "
+                    "When that folder is not a deployed app: every app of the account, with URL, state, size, last deploy, used and max.",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S}}},
     {"name": "deploy_logs", "annotations": dict(_ACT, readOnlyHint=True, title="Deploy logs"),
      "description": "Backend logs (stdout/stderr) for a branch (default main).",

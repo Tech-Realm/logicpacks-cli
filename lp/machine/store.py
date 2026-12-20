@@ -187,6 +187,37 @@ def live_records():
     return [r for r in all_records() if r.get("state") not in ("destroyed", "failed-destroyed")]
 
 
+def owner_id():
+    """Random id of this ledger (this LP_HOME). It goes into the labels of rented boxes, so that only the ledger that
+    rented a box treats it as its own. Not derived from the computer, the person or any key."""
+    import secrets
+    p = os.path.join(mdir(), "owner-id")
+    for _ in range(50):
+        try:
+            with open(p, encoding="ascii") as f:
+                v = f.read().strip()
+            if len(v) == 12 and all(c in "0123456789abcdef" for c in v):
+                return v
+        except OSError:
+            pass
+        try:   # two lp processes at once: exactly one creates the file, complete (link is atomic), the other reads it
+            tmp = "%s.%s" % (p, secrets.token_hex(4))
+            util.write_private(tmp, secrets.token_hex(6))
+            try:
+                os.link(tmp, p)
+            except FileExistsError:
+                pass
+            except OSError:      # no hard links here
+                if not os.path.exists(p):
+                    os.replace(tmp, p)
+            finally:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+        except OSError:
+            time.sleep(0.05)
+    raise LpError("cannot write %s; nothing was rented" % p)
+
+
 def new_id(image):
     import secrets
     return "%s-%s" % (image.replace("_", "-")[:12], secrets.token_hex(3))

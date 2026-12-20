@@ -19,6 +19,7 @@
     "commands": {
       "deploy whoami --json": {"requests": 1, "round_trips": 1, "local_ms": 100},
       "deploy whoami --json (cached)": {"requests": 0, "round_trips": 0, "local_ms": 100},
+      "deploy ls --json": {"requests": 1, "round_trips": 1, "local_ms": 100},
       "deploy status --json --app gate": {"requests": 2, "round_trips": 1, "local_ms": 100},
       "deploy delete --app gate --yes --json": {"requests": 1, "round_trips": 1, "local_ms": 100},
       "workspace ls --json": {"requests": 0, "round_trips": 0, "local_ms": 150},

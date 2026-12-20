@@ -38,6 +38,7 @@ class CfLogin(unittest.TestCase):
         os.chmod(self.w, os.stat(self.w).st_mode | stat.S_IEXEC)
         self.env = dict(os.environ, HOME=self.t, LP_HOME=os.path.join(self.t, ".lp"), LP_WRANGLER=self.w, FAKE_STATE=self.t,
                         PYTHONPATH=ROOT, LP_NO_UPDATE_CHECK="1")
+        self.env.pop("XDG_CONFIG_HOME", None)   # set on GitHub runners: lp would look there, the fake wrangler writes under HOME
 
     def lp(self, *args):
         r = subprocess.run([sys.executable, "-m", "lp"] + list(args), env=self.env, capture_output=True, text=True,

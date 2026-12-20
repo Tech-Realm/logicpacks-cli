@@ -273,7 +273,9 @@ class TestVast(Base):
             sshx.ok, sshx.run = orig_ok, orig_run
         inst = list(self.fake.instances.values())[0]
         self.assertIsNone(inst["_price"], "on-demand must not send a price (that makes it a bid)")
-        self.assertTrue(inst["label"].startswith("lp-"))
+        self.assertFalse(inst["label"].startswith("lp-"), "lp <= 1.0.27 destroys unknown lp-* boxes")
+        from lp.machine.providers.vast import parse_label
+        self.assertEqual(parse_label(inst["label"]), (rec["id"], store.owner_id(), rec["deadline"]))
         self.assertIn("lp-guard.sh", inst["_onstart"])
         self.assertIn("LP_DEADLINE=%d" % rec["deadline"], inst["_onstart"])
         self.assertNotIn(SECRET, inst["_onstart"] + json.dumps(inst["_env"]))
@@ -324,8 +326,8 @@ class TestVast(Base):
         # a machine that destroyed itself on the box
         store.save({"id": "selfgone", "provider": "vast", "image": "x", "state": "running", "provider_id": 2, "dph": 0.4,
                     "created": now - 1800, "billing_start": now - 1800, "deadline": now + 3600})
-        # an orphan lp-* instance with no record, and someone else's box that must never be touched
-        self.fake.instances[3] = {"id": 3, "label": "lp-crashed-abc", "actual_status": "running", "start_date": now - 3600}
+        # a box rented here whose record is gone, and someone else's box that must never be touched
+        self.fake.instances[3] = {"id": 3, "label": "lpbox-crashed-abc.o%s.d%d" % (store.owner_id(), now + 3600), "actual_status": "running", "start_date": now - 3600}
         self.fake.instances[57631969] = {"id": 57631969, "label": "roomscan-gpu", "actual_status": "exited", "start_date": now - 99999}
         import lp.machine.providers as P
         orig = P.get
@@ -342,6 +344,66 @@ class TestVast(Base):
         self.assertTrue(any("orphan" in a for a in acts))
         md = open(os.path.join(self.home, "machines", "SPEND.md")).read()
         self.assertIn("old", md)
+
+    def sweep(self, boxes):
+        """Run the reaper over {id: (label, age in s)}; returns the ids that were destroyed."""
+        from lp.machine import store
+        now = int(time.time())
+        for iid, (label, age) in boxes.items():
+            self.fake.instances[iid] = {"id": iid, "label": label, "actual_status": "running", "start_date": now - age}
+        self.prov().reap(store.live_records())
+        return {i for i in boxes if i not in self.fake.instances}
+
+    def test_reaper_leaves_boxes_of_others(self):
+        from lp.machine import store
+        now = int(time.time())
+        other, me = "0123456789ab", store.owner_id()
+        self.assertNotEqual(other, me)
+        gone = self.sweep({
+            11: ("lp-charrep-wan", 7200),                                  # the box lost on 2026-12-19: made by hand
+            12: ("lp-blender-gpu-a1b2c3", 7200),                           # lp <= 1.0.27 on another computer
+            13: ("lpbox-comfyui-1.o%s.d%d" % (other, now + 60), 7200),     # another computer or person, still in time
+            14: ("lpbox-comfyui-2.o%s.d%d" % (other, now - 60), 7200),     # just past: its own guard goes first
+            15: ("lpbox-comfyui-3.o%s.d%d" % (other, now - 7200), 9000),   # long past its own deadline: anyone cleans up
+            16: ("lpgrant-gl_0b257e38caac", 99999),                        # the server's grant box
+            17: ("lpbox-hand-made", 99999),                                # no owner, no deadline
+            18: ("lpbox-mine.o%s.d%d" % (me, now + 60), 30),               # ours, between create and save
+            19: ("lpbox-lost.o%s.d%d" % (me, now + 3600), 7200),           # ours, its record is lost
+            20: (None, 99999)})
+        self.assertEqual(gone, {15, 19})
+
+    def test_reaper_legacy_labels_need_our_record(self):
+        from lp.machine import store
+        now = int(time.time())
+        base = {"provider": "vast", "image": "x", "dph": 0.4, "created": now - 7200, "deadline": now + 3600}
+        store.save(dict(base, id="crashed", state="creating"))                       # lp died after create, before save
+        store.save(dict(base, id="ended", state="destroyed", provider_id=22))        # destroy did not go through
+        store.save(dict(base, id="twin", state="destroyed", provider_id=999))        # same name, another box
+        gone = self.sweep({21: ("lp-crashed", 7200), 22: ("lp-ended", 60), 23: ("lp-twin", 7200)})
+        self.assertEqual(gone, {21, 22})
+
+    def test_creating_is_not_swept_at_once(self):
+        from lp.machine import store
+        now = int(time.time())
+        store.save({"id": "new", "provider": "vast", "image": "x", "state": "creating", "dph": 0.4, "created": now,
+                    "deadline": now + 3600})
+        self.assertEqual(self.sweep({31: ("lpbox-new.o%s.d%d" % (store.owner_id(), now + 3600), 20)}), set())
+
+    def test_owner_id_is_stable_and_per_home(self):
+        from lp.machine import store
+        ids = []
+        ts = [threading.Thread(target=lambda: ids.append(store.owner_id())) for _ in range(8)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(len(set(ids)), 1)
+        self.assertEqual(sorted(os.listdir(store.mdir())), ["owner-id"])
+        d = tempfile.mkdtemp()
+        os.environ["LP_HOME"] = d
+        try:
+            self.assertNotEqual(store.owner_id(), ids[0])
+        finally:
+            os.environ["LP_HOME"] = self.home
+            shutil.rmtree(d)
 
 
 class TestSetupZip(Base):
