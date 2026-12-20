@@ -1,6 +1,7 @@
 """SSH plumbing for lp machines: one lp-owned keypair, jump hosts, heartbeat on every call,
 and the keyd tunnel that gives a machine a space's keys without the values ever leaving this computer."""
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -63,6 +64,17 @@ def target(s):
     return o + ["%s@%s" % (s.get("user", "root"), s["host"])]
 
 
+def failed(what, code, err):
+    """The error of a copy or command over ssh. 255 is ssh's own code: it lost the machine. When it dies in the middle of a
+    transfer ssh says nothing, so say it here; when ssh did say something (cannot connect, key refused) show that."""
+    if isinstance(err, bytes):
+        err = err.decode("utf-8", "replace")
+    err = (err or "").strip()
+    if code == 255 and (not err or re.search(r"closed by remote host|Broken pipe|Connection reset|not responding", err)):
+        return LpError("%s: %s" % (what, util.CUT))
+    return LpError("%s failed (%d): %s" % (what, code, err[-2000:]))
+
+
 def run(s, cmd, check=True, capture=True, timeout=None, input=None, tty=False, extra=None, heartbeat=True, text=True):
     remote = (HB + "; " if heartbeat else "") + cmd
     argv = ["ssh"] + (["-tt"] if tty else ["-T"]) + (extra or []) + target(s) + [remote]
@@ -71,8 +83,7 @@ def run(s, cmd, check=True, capture=True, timeout=None, input=None, tty=False, e
     if capture:
         p = subprocess.run(argv, capture_output=True, text=text, timeout=timeout, input=input)
         if check and p.returncode != 0:
-            err = p.stderr if text else (p.stderr or b"").decode("utf-8", "replace")
-            raise LpError("remote command failed (%d): %s\n%s" % (p.returncode, cmd[:200], (err or "")[-2000:]))
+            raise failed("remote command %s" % cmd[:200], p.returncode, p.stderr)
         return p
     return subprocess.run(argv, timeout=timeout, input=input, text=text if input is not None else None)
 
@@ -98,7 +109,7 @@ def scp(s, src, dst, recursive=True):
     fix = lambda p: pre + p[1:] if p.startswith(":") else p
     argv = ["scp", "-q"] + (["-r"] if recursive else []) + o + [fix(src), fix(dst)]
     r = subprocess.run(argv)
-    if r.returncode != 0:
+    if r.returncode != 0:   # scp has printed its own reason
         raise LpError("copy failed: %s -> %s" % (src, dst))
     run(s, "true")  # heartbeat
 

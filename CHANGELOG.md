@@ -5,6 +5,15 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** at most one release a day, batched, each with notes here. A second release the same day only for a security fix or a broken install, and its GitHub release notes say why.
 
+## 1.0.29 (2026-12-21)
+
+- `lp gpu launch` with a grant or credits shows the price and the download and upload limit of the machine, and asks before it starts (`--yes` accepts the limit without the question). Pass `--yes` in scripts and with `--json`: without it this version still launches, but the next one refuses. Older versions can launch for 7 more days after this release, then they are refused with a message that says what to do. `lp gpu status` warns at 50% and 80% of that limit and shows how to copy your files off
+- `lp gpu launch` with a grant or credits starts nothing when our server can't show the price first. It then says that starting GPUs is briefly unavailable. Status, stop and launches on your own Vast account keep working.
+- `lp deploy ls` shows where each app was last deployed from: a workspace (by its name, with `(archived)` or `(deleted)`), your computer or a CI job. `--json` adds `source` (`kind`, `workspace`, `label`, `state`) per app.
+- A transfer that breaks off says so: `The connection was cut. Run the same command again.` This covers `lp deploy` uploads, the fast ssh route (`lp ssh`, and `ssh`, `scp` or `rsync` to a `.lp` host) when the network or our ssh endpoint drops the connection, and `lp workspace cp / sync` with machines you rented or added. While our servers restart, `lp deploy` shows their message instead of `origin_offline`.
+- Fixed on Windows: `lp cloudflare login` could break off in the middle of the sign-in with KeyboardInterrupt, as if you had pressed Ctrl+C. The cause was in `lp`: its check whether the sign-in was still running sent that Ctrl+C itself. `status` and `logout` had the same fault. All three now also find the sign-in that wrangler saves on Windows, read its output on any code page, and end the whole sign-in process when you cancel.
+- Fixed: `lp workspace ssh` (and `lp machine ssh` for a LogicPacks workspace) did not open a shell. It sent its own name to the workspace as a command, showed the output of `w` and ended with exit code 0. Now it opens a shell, and commands piped into it run there, with their exit code.
+
 ## 1.0.28 (2026-12-20)
 
 - New: `lp deploy ls` lists all your apps: URL, state, size, last deploy, and how many of your app slots are used (`2 of 3 apps used`). `--json` for tools.

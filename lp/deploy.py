@@ -149,6 +149,7 @@ def lpd_token():
 # ------------------------------------------------------------------ http
 def http(method, url, body=None, headers=None, raw=None, timeout=60):
     import urllib.request
+    from http.client import HTTPException
     h = {"User-Agent": UA, "Accept": "application/json"}
     h.update(headers or {})
     data = raw
@@ -167,7 +168,17 @@ def http(method, url, body=None, headers=None, raw=None, timeout=60):
         except ValueError:
             return e.code, {"error": txt[:300] or str(e)}
     except urllib.error.URLError as e:
+        if raw is not None and _cut(e.reason):
+            raise LpError(util.CUT)
         raise LpError("cannot reach %s: %s" % (url.split("/")[2], e.reason))
+    except (OSError, HTTPException) as e:   # the answer broke off
+        raise LpError(util.CUT if raw is not None else "cannot read the answer of %s: %s" % (url.split("/")[2], e))
+
+
+def _cut(reason):
+    """An upload that had begun and broke off (a server restart, the network), not a server that cannot be reached."""
+    import ssl
+    return isinstance(reason, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, ssl.SSLEOFError))
 
 
 def cf(method, path, body=None, token=None):
@@ -186,7 +197,10 @@ def lpd(method, path, body=None, raw=None, token=None, timeout=120, auth=True):
         h["Content-Type"] = "application/gzip"
     code, d = http(method, API + path, body, h, raw=raw, timeout=timeout)
     if code >= 300:
-        e = LpError("LogicPacks Deploy: %s" % (d.get("error") or d), code=2)
+        why = d.get("error") or d
+        if d.get("error") == "origin_offline" and d.get("message"):   # our servers are restarting
+            why = "%s. Run the same command again." % str(d["message"]).rstrip(".")
+        e = LpError("LogicPacks Deploy: %s" % why, code=2)
         e.http = code
         raise e
     return d
@@ -738,7 +752,18 @@ def _app_row(x):
     kind = x.get("kind") or ("both" if deps and sites else "backend" if deps else "frontend" if sites else "none")
     return {"app": x.get("name") or x.get("app"), "kind": kind, "url": x.get("url") or st.get("url") or d.get("url"),
             "state": "suspended" if x.get("suspended") else state, "size": None if kind == "frontend" else x.get("size") or "small",   # a frontend has no size
-            "last_deploy": last, "last_failed": bool(x.get("last_failed"))}
+            "last_deploy": last, "last_failed": bool(x.get("last_failed")), "source": _source(x.get("source"))}
+
+
+def _source(s):
+    """Where the live production release was deployed from: {kind, workspace, label, state}, or None (a server from before it)."""
+    return {k: s.get(k) for k in ("kind", "workspace", "label", "state")} if isinstance(s, dict) else None
+
+
+def _from(s):
+    if not s or not s.get("label"):
+        return "-"
+    return s["label"] + (" (%s)" % s["state"] if s.get("state") in ("archived", "deleted") else "")
 
 
 def list_apps(timeout=30):
@@ -771,10 +796,11 @@ def _used(d):
 def _apps_text(d):
     if not d["apps"]:
         return "No apps yet (%s). Deploy this folder: lp deploy" % _used(d)
-    rows = [("APP", "STATE", "SIZE", "LAST DEPLOY", "URL")]
-    rows += [(r["app"] or "-", r["state"] + (" (last build failed)" if r["last_failed"] and r["state"] != "failed" else ""), r["size"] or "-", _ago(r["last_deploy"]), r["url"] or "-") for r in d["apps"]]
-    w = [max(len(r[i]) for r in rows) for i in range(4)]
-    lines = ["  ".join([r[i].ljust(w[i]) for i in range(4)] + [r[4]]) for r in rows]
+    rows = [("APP", "STATE", "SIZE", "LAST DEPLOY", "FROM", "URL")]
+    rows += [(r["app"] or "-", r["state"] + (" (last build failed)" if r["last_failed"] and r["state"] != "failed" else ""), r["size"] or "-", _ago(r["last_deploy"]), _from(r["source"]), r["url"] or "-") for r in d["apps"]]
+    cols = [i for i in range(5) if i != 4 or any(r["source"] for r in d["apps"])]   # an older server sends no source: no column
+    w = {i: max(len(r[i]) for r in rows) for i in cols}
+    lines = ["  ".join([r[i].ljust(w[i]) for i in cols] + [r[5]]) for r in rows]
     return "\n".join(lines + ["", _used(d) + ". Details: lp deploy status --app NAME   Delete one: lp deploy delete --app NAME"]
                      + (["Manage in the browser: %s" % d["manage"]] if d.get("manage") else []))
 

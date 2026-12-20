@@ -77,6 +77,9 @@ def parse_ttl(s):
     return n * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
 
 
+CUT = "The connection was cut. Run the same command again."   # a transfer that broke off (a server restart, the network)
+
+
 def pid_alive(pid):
     """True while process `pid` runs. os.kill(pid, 0) is a liveness probe on POSIX only: on Windows signal 0 is
     CTRL_C_EVENT, which would interrupt a console process group instead of probing it."""

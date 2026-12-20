@@ -72,7 +72,7 @@ def wrangler():
         cands.append([w])
     for c in cands:
         try:
-            h = subprocess.run(c + ["login", "--help"], env=e, capture_output=True, text=True, timeout=60)
+            h = subprocess.run(c + ["login", "--help"], env=e, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
             if "--device" in h.stdout + h.stderr:
                 _WR = c
                 return c
@@ -86,8 +86,9 @@ def wrangler():
 
 
 def _run(args, timeout=90):
-    try:
-        r = subprocess.run(wrangler() + args, env=env(), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    try:   # wrangler writes UTF-8 (also emoji), whatever the code page of this computer is
+        r = subprocess.run(wrangler() + args, env=env(), capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
+                           stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise LpError("wrangler %s took too long" % " ".join(args[:2]))
     return r.returncode, r.stdout, r.stderr
@@ -104,15 +105,32 @@ def _json_out(txt):
 
 
 def _alive(pid):
-    try:
-        os.kill(pid, 0)
-    except (OSError, TypeError):
+    if not util.pid_alive(pid):   # not os.kill(pid, 0): on Windows signal 0 is CTRL_C_EVENT and interrupts lp itself
         return False
     try:   # a finished child that nobody reaped is a zombie: count it as gone
         with open("/proc/%d/stat" % pid) as f:
             return f.read().split(")")[-1].split()[0] != "Z"
     except OSError:
         return True
+
+
+def _bg_kw():
+    """Popen options for a process that outlives lp (Windows: no console window, and Ctrl+C in lp does not reach it)."""
+    return {"creationflags": 0x08000000 | 0x00000200} if util.IS_WIN else {"start_new_session": True}
+
+
+def _stop(pid):
+    """End the sign-in and what it started: on Windows wrangler is a .cmd file that starts node, so end the whole tree."""
+    try:
+        if util.IS_WIN:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(int(pid))], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+            return
+        os.killpg(pid, signal.SIGTERM)
+    except (OSError, subprocess.SubprocessError):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
 
 
 def _read(p, default=None):
@@ -150,7 +168,7 @@ def _out_marker():
 
 def _logtxt(s):
     try:
-        with open(s["log"]) as f:
+        with open(s["log"], encoding="utf-8", errors="replace") as f:
             return ANSI.sub("", f.read())
     except (OSError, KeyError, TypeError):
         return ""
@@ -173,25 +191,20 @@ def _pending():
 def _drop_pending(kill=True):
     s = _read(_state_path())
     if s and kill and s.get("pid") and _alive(s["pid"]):
-        try:
-            os.killpg(s["pid"], signal.SIGTERM)
-        except OSError:
-            try:
-                os.kill(s["pid"], signal.SIGTERM)
-            except OSError:
-                pass
+        _stop(s["pid"])
     _rm(_state_path(), (s or {}).get("log"))
 
 
 def wrangler_config():
     """wrangler's own sign-in file (it holds the user's OAuth tokens; lp only checks that it is there)."""
     h = os.path.expanduser("~")
-    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(h, ".config")
+    xdg = os.environ.get("XDG_CONFIG_HOME") or (
+        os.path.join(os.environ.get("APPDATA") or os.path.join(h, "AppData", "Roaming"), "xdg.config") if util.IS_WIN else os.path.join(h, ".config"))
     for p in (os.path.join(xdg, ".wrangler", "config", "default.toml"),
               os.path.join(h, "Library", "Preferences", ".wrangler", "config", "default.toml"),
               os.path.join(h, ".wrangler", "config", "default.toml")):
         try:
-            with open(p) as f:
+            with open(p, encoding="utf-8", errors="replace") as f:
                 if "refresh_token" in f.read():
                     return p
         except OSError:
@@ -236,7 +249,7 @@ def _refresh_bg():
     argv += ["cloudflare", "status", "--refresh", "--json"]
     try:
         pr = subprocess.Popen(argv, env=e, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              start_new_session=True, close_fds=True)
+                              close_fds=True, **_bg_kw())
         _write(lock, {"pid": pr.pid, "t": time.time()})
     except OSError:
         pass
@@ -296,7 +309,7 @@ def _fresh_oauth():
     if not p:
         return None
     try:
-        with open(p) as f:
+        with open(p, encoding="utf-8", errors="replace") as f:
             txt = f.read()
         tok = re.search(r'^\s*oauth_token\s*=\s*"([^"]+)"', txt, re.M)
         exp = re.search(r'^\s*expiration_time\s*=\s*"([^"]+)"', txt, re.M)
@@ -373,7 +386,7 @@ def spawn_login():
     lf = open(log, "w")
     try:
         pr = subprocess.Popen(wrangler() + ["login", "--device", "--browser=false"], env=env(), stdin=subprocess.DEVNULL,
-                              stdout=lf, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True)
+                              stdout=lf, stderr=subprocess.STDOUT, close_fds=True, **_bg_kw())
     finally:
         lf.close()
     s = {"pid": pr.pid, "log": log, "started": time.time(), "expires": time.time() + TTL + 600}   # + time to print the link
@@ -441,7 +454,7 @@ def logout(bg=False):
     if bg:
         try:
             pr = subprocess.Popen(wrangler() + ["logout"], env=env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+                                  stderr=subprocess.DEVNULL, close_fds=True, **_bg_kw())
             _write(_out_marker(), {"pid": pr.pid, "t": time.time()})
         except (OSError, LpError):
             pass

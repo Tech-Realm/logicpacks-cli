@@ -111,7 +111,7 @@ class FakeMachines:
         return 404, {"error": "no route"}
 
 
-ENV_KEYS = ("LPM_API", "LPD_TOKEN", "LP_MACHINE", "LP_HOME", "HOME", "LP_MASTER_BACKEND", "LP_AGENT", "LP_T3_FOLLOW_SEC",
+ENV_KEYS = ("LPM_API", "LPD_TOKEN", "LP_MACHINE", "LP_HOME", "HOME", "USERPROFILE", "LP_MASTER_BACKEND", "LP_AGENT", "LP_T3_FOLLOW_SEC",
             "LP_NO_UPDATE_CHECK", "LP_NO_NOTICES", "LOGICPACKS_API_KEY", "LOGICPACKS_BASE_URL", "NO_COLOR")
 
 
@@ -124,7 +124,7 @@ class Base(unittest.TestCase):
         self.old = {k: os.environ.get(k) for k in ENV_KEYS}
         for k in ("LP_AGENT", "LOGICPACKS_API_KEY", "LOGICPACKS_BASE_URL"):
             os.environ.pop(k, None)
-        os.environ.update({"LPM_API": self.fake.url, "LPD_TOKEN": TOKEN, "LP_MACHINE": "box1", "HOME": self.home,
+        os.environ.update({"LPM_API": self.fake.url, "LPD_TOKEN": TOKEN, "LP_MACHINE": "box1", "HOME": self.home, "USERPROFILE": self.home,   # ~ on Windows
                            "LP_HOME": os.path.join(self.tmp, "lphome"), "LP_MASTER_BACKEND": "file",
                            "LP_NO_UPDATE_CHECK": "1", "LP_NO_NOTICES": "1"})
 

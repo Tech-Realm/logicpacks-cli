@@ -29,6 +29,7 @@ CONNECT_TIMEOUT = 6
 RACE = int(os.environ.get("LP_SSH_RACE") or 3)   # connections opened at once; the first to answer carries the session
 DEAD_AFTER = 90           # the server pings every 25 s: this long with nothing at all means the path is gone
 MAX_FRAME = 32 * 1024     # the server accepts 64 KiB
+CUT_MIN = 64 * 1024       # bytes carried before a lost connection is worth a line here: less is a sign-in that ssh explains
 _GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
@@ -219,20 +220,32 @@ def bridge(sock, first=b"", framed=True, rfd=0, wfd=1):
     eof_in = False
     half_closed = False
     code = 0
+    carried = 0
+    told = local_gone = lost = False      # told: the reason is on stderr already; local_gone: ssh itself ended
+
+    def to_ssh(data):
+        nonlocal local_gone, carried
+        carried += len(data)
+        try:
+            _write_all(wfd, data)
+        except OSError:
+            local_gone = True
+            raise
 
     def incoming(data):
-        nonlocal out
+        nonlocal out, told
         if not framed:
-            _write_all(wfd, data)
+            to_ssh(data)
             return True
         for op, payload in parser.feed(data):
             if op in (0, 2):
-                _write_all(wfd, payload)
+                to_ssh(payload)
             elif op == 9:
                 out += frame(10, payload)
             elif op == 8:
                 if payload[:2] in (b"\x03\xf5", b"\x03\xf0"):   # 1013 try again later, 1008 policy
                     sys.stderr.write("lp ssh: LogicPacks is busy or your address is limited right now, try again in a minute\n")
+                    told = True
                 out += frame(8, payload[:2])
                 return False
         return True
@@ -249,6 +262,7 @@ def bridge(sock, first=b"", framed=True, rfd=0, wfd=1):
                 wake_r.recv(1)
                 d = q.get()
                 if d:
+                    carried += len(d)
                     out += frame(2, d) if framed else d
                 else:
                     eof_in = True         # ssh closed our stdin: finish what is queued, then close
@@ -266,6 +280,7 @@ def bridge(sock, first=b"", framed=True, rfd=0, wfd=1):
                         break
                     last_seen = now
                 if closed:
+                    lost = True           # the other side ended first (ssh always ends a finished session itself)
                     _flush(sock, out)
                     break
             if out:
@@ -283,14 +298,18 @@ def bridge(sock, first=b"", framed=True, rfd=0, wfd=1):
             if framed and now - last_seen > DEAD_AFTER:
                 sys.stderr.write("lp ssh: the connection went quiet, closing\n")
                 code = 1
+                lost = True
                 break
     except (OSError, ssl.SSLError):
         code = 1
+        lost = True
     finally:
         try:
             sock.close()
         except OSError:
             pass
+    if lost and not (told or local_gone or eof_in or b"" in list(q.queue)) and carried >= CUT_MIN:
+        sys.stderr.write("lp ssh: The connection was cut. Run the same command again.\n")
     return code
 
 

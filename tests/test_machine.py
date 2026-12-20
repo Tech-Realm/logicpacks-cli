@@ -406,6 +406,17 @@ class TestVast(Base):
             shutil.rmtree(d)
 
 
+class TestCutCopy(unittest.TestCase):
+    def test_lost_machine_is_said_plainly(self):
+        from lp.machine import sshx
+        cut = "upload of x: The connection was cut. Run the same command again."
+        for err in (b"", "", None, b"Connection to 1.2.3.4 closed by remote host.\r\n", "client_loop: send disconnect: Broken pipe"):
+            self.assertEqual(str(sshx.failed("upload of x", 255, err)), cut)
+        for code, err in ((255, "ssh: connect to host h port 22: Connection refused"), (255, b"root@h: Permission denied (publickey)."),
+                          (1, "cat: write error: No space left on device")):
+            self.assertIn(err if isinstance(err, str) else err.decode(), str(sshx.failed("upload of x", code, err)))
+
+
 class TestSetupZip(Base):
     def test_zip_validation_and_routing(self):
         from lp.machine import core

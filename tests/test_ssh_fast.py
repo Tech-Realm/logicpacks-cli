@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -39,8 +40,8 @@ class WSServer:
     """A tiny RFC 6455 server: echoes binary data (prefix `e:`; mode "plain": unchanged), pings first, checks that client
     frames are masked, and hashes the bytes it received."""
 
-    def __init__(self, mode="echo", delay=0.0):
-        self.mode, self.delay = mode, delay
+    def __init__(self, mode="echo", delay=0.0, cut_at=1024 * 1024):
+        self.mode, self.delay, self.cut_at = mode, delay, cut_at
         self.s = socket.socket()
         self.s.bind(("127.0.0.1", 0))
         self.s.listen(16)
@@ -93,6 +94,16 @@ class WSServer:
                 data = bytes(b ^ mask[i & 3] for i, b in enumerate(read_exact(c, n)))
                 if op == 2:
                     rec["data"] += len(data)
+                    if self.mode.startswith("cut") and rec["data"] >= self.cut_at:
+                        if self.mode == "cut-close":      # a proxy in front says goodbye for the dead server
+                            c.sendall(server_frame(8, b"\x03\xe9"))
+                        elif self.mode == "cut-busy":
+                            c.sendall(server_frame(8, b"\x03\xf5"))
+                            while c.recv(1 << 20):        # read on until the client closes: closing with unread bytes is a
+                                pass                      # reset, and a reset can drop the goodbye before it is read
+                        else:                             # the process is gone: a reset
+                            c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+                        return
                     rec["sha"].update(data)
                     c.sendall(server_frame(2, mark + data))
                 elif op == 10:
@@ -145,7 +156,7 @@ def run_proxy(env, data, route=None, timeout=30):
     p = subprocess.Popen([sys.executable, sshws.__file__] + ([route] if route else []), stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=e)
     out, err = p.communicate(data, timeout=timeout)
-    return p.returncode, out, err.decode()
+    return p.returncode, out, err.decode().replace(os.linesep, "\n")   # stderr is text: \r\n on Windows
 
 
 class Frames(unittest.TestCase):
@@ -189,6 +200,52 @@ class Proxy(unittest.TestCase):
                 self.assertEqual(srv.seen[0]["data"], len(data))
                 self.assertEqual(srv.seen[0]["sha"].hexdigest(), hashlib.sha256(data).hexdigest(), "upload: every byte, in order")
                 self.assertTrue(out == data, "download: every byte, in order (%d of %d bytes)" % (len(out), len(data)))
+
+    def upload_open(self, srv, data, close_stdout=False):
+        """Like ssh in the middle of an upload: stdin stays open after the data. Returns (exit code, stderr)."""
+        p = subprocess.Popen([sys.executable, sshws.__file__], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             env=dict(os.environ, LP_SSH_URL=srv.url, LP_SSH_RACE="1"))
+        errs = []
+        readers = [threading.Thread(target=lambda: errs.append(p.stderr.read()))]
+        if close_stdout:
+            p.stdout.close()
+        else:
+            readers.append(threading.Thread(target=p.stdout.read))
+        [t.start() for t in readers]
+        try:
+            p.stdin.write(data)
+            p.stdin.flush()
+        except OSError:
+            pass
+        code = p.wait(timeout=30)
+        [t.join(10) for t in readers]
+        for f in (p.stdin, p.stdout, p.stderr):
+            try:
+                f.close()
+            except OSError:
+                pass
+        return code, errs[0].decode()
+
+    CUT = "lp ssh: The connection was cut. Run the same command again."
+
+    def test_a_cut_transfer_is_said_in_one_line(self):
+        for mode in ("cut-close", "cut-reset"):
+            with self.subTest(mode):
+                srv = WSServer(mode=mode)
+                self.addCleanup(srv.close)
+                self.assertEqual(self.upload_open(srv, os.urandom(2 * 1024 * 1024))[1].splitlines(), [self.CUT])
+
+    def test_no_cut_line_when_it_would_be_wrong(self):
+        small = WSServer(mode="cut-close", cut_at=100)      # the server ends a sign-in (key refused): ssh explains that itself
+        busy = WSServer(mode="cut-busy")                    # the reason is said already
+        echo = WSServer(mode="plain")                       # ssh ended (Ctrl+C): nobody reads our output any more
+        for s in (small, busy, echo):
+            self.addCleanup(s.close)
+        self.assertEqual(self.upload_open(small, b"x" * 200)[1], "")
+        err = self.upload_open(busy, os.urandom(2 * 1024 * 1024))[1]
+        self.assertIn("busy", err)
+        self.assertNotIn("was cut", err)
+        self.assertNotIn("was cut", self.upload_open(echo, os.urandom(2 * 1024 * 1024), close_stdout=True)[1])
 
     def test_race_keeps_one_connection_and_closes_the_rest(self):
         srv = WSServer()
@@ -263,12 +320,8 @@ class Command(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             os.makedirs(os.path.join(home, ".ssh"))
             open(os.path.join(home, ".ssh", "id_ed25519"), "w").close()
-            old = os.environ.get("HOME")
-            os.environ["HOME"] = home
-            try:
+            with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):   # USERPROFILE: ~ on Windows
                 argv = sshcmd.ssh_argv("work", ["uptime"])
-            finally:
-                os.environ["HOME"] = old
         self.assertEqual(argv[:3], ["ssh", "-p", "2200"])
         self.assertEqual(argv[-2:], ["work@m.logicpacks.io", "uptime"])
         proxy = [x for x in argv if x.startswith("ProxyCommand=")][0]

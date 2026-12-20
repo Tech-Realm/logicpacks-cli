@@ -36,3 +36,6 @@ include = ["lp*"]
 
 [tool.setuptools.package-data]
 "*" = ["*", "**/*"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["__pycache__/*", "**/__pycache__/*", "*.pyc"]

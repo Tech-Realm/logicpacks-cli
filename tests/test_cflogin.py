@@ -10,33 +10,63 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-FAKE = r"""#!/bin/sh
-# fake wrangler: state in $FAKE_STATE (connected when the file "ok" exists)
-case "$1 $2" in
-  "login --help") echo "  --device  Use the OAuth 2.0 Device Authorization Grant" ;;
-  "login --device")
-    echo "Attempting to login via OAuth Device Authorization Grant..."
-    echo "To authorize Wrangler, please visit:"; echo; echo "  https://dash.cloudflare.com/oauth2/device/verify"; echo
-    echo "and enter the code:"; echo; echo "  AbCd1234"; echo
-    i=0; while [ $i -lt 100 ]; do [ -f "$FAKE_STATE/approve" ] && { touch "$FAKE_STATE/ok"; mkdir -p "$HOME/.config/.wrangler/config"; echo 'refresh_token = "x"' > "$HOME/.config/.wrangler/config/default.toml"; echo "Successfully logged in."; exit 0; }; sleep 0.1; i=$((i+1)); done
-    exit 1 ;;
-  "whoami --json")
-    if [ -f "$FAKE_STATE/ok" ]; then echo '{"loggedIn":true,"authType":"OAuth Token","email":"qa@example.com","accounts":[{"id":"acc1","name":"QA account"},{"id":"acc2","name":"Other"}]}'
-    else echo '{"loggedIn":false}'; exit 1; fi ;;
-  "auth token") echo '{"type":"oauth","token":"secret-token-value"}' ;;
-  "logout "*) rm -f "$FAKE_STATE/ok" "$HOME/.config/.wrangler/config/default.toml"; echo "Successfully logged out." ;;
-esac
-"""
+FAKE = r'''# fake wrangler: state in $FAKE_STATE (connected when the file "ok" exists). Output is UTF-8 like the real one.
+import os, sys, time
+state, a = os.environ["FAKE_STATE"], sys.argv[1:]
+ok = os.path.join(state, "ok")
+home = os.path.expanduser("~")
+cfg = os.path.join(os.environ["APPDATA"], "xdg.config") if os.name == "nt" else os.path.join(home, ".config")
+toml = os.path.join(cfg, ".wrangler", "config", "default.toml")   # where the real wrangler keeps it on this system
+
+
+def say(t):
+    sys.stdout.buffer.write((t + "\n").encode("utf-8"))
+    sys.stdout.buffer.flush()
+
+
+if a[:2] == ["login", "--help"]:
+    say("  --device  Use the OAuth 2.0 Device Authorization Grant")
+elif a[:2] == ["login", "--device"]:
+    say(" \u26c5\ufe0f wrangler\nAttempting to login via OAuth Device Authorization Grant...")
+    say("To authorize Wrangler, please visit:\n\n  https://dash.cloudflare.com/oauth2/device/verify\n")
+    say("and enter the code:\n\n  AbCd1234\n")
+    for _ in range(200):
+        if os.path.exists(os.path.join(state, "approve")):
+            open(ok, "w").close()
+            os.makedirs(os.path.dirname(toml), exist_ok=True)
+            with open(toml, "w") as f:
+                f.write('refresh_token = "x"\n')
+            say("Successfully logged in.")
+            sys.exit(0)
+        time.sleep(0.1)
+    sys.exit(1)
+elif a[:2] == ["whoami", "--json"]:
+    if not os.path.exists(ok):
+        say('{"loggedIn":false}')
+        sys.exit(1)
+    say('{"loggedIn":true,"authType":"OAuth Token","email":"qa@example.com","accounts":[{"id":"acc1","name":"QA account"},{"id":"acc2","name":"Other"}]}')
+elif a[:2] == ["auth", "token"]:
+    say('{"type":"oauth","token":"secret-token-value"}')
+elif a[:1] == ["logout"]:
+    for p in (ok, toml):
+        if os.path.exists(p):
+            os.remove(p)
+    say("Successfully logged out.")
+'''
 
 
 class CfLogin(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.mkdtemp()
-        self.w = os.path.join(self.t, "wrangler")
-        with open(self.w, "w") as f:
+        py = os.path.join(self.t, "fake_wrangler.py")
+        with open(py, "w") as f:
             f.write(FAKE)
+        # started the way npm installs wrangler: a small shell script, on Windows a .cmd file
+        self.w = os.path.join(self.t, "wrangler.cmd" if os.name == "nt" else "wrangler")
+        with open(self.w, "w") as f:
+            f.write('@"%s" "%s" %%*\n' % (sys.executable, py) if os.name == "nt" else '#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, py))
         os.chmod(self.w, os.stat(self.w).st_mode | stat.S_IEXEC)
-        self.env = dict(os.environ, HOME=self.t, LP_HOME=os.path.join(self.t, ".lp"), LP_WRANGLER=self.w, FAKE_STATE=self.t,
+        self.env = dict(os.environ, HOME=self.t, USERPROFILE=self.t, APPDATA=os.path.join(self.t, "AppData", "Roaming"), LP_HOME=os.path.join(self.t, ".lp"), LP_WRANGLER=self.w, FAKE_STATE=self.t,
                         PYTHONPATH=ROOT, LP_NO_UPDATE_CHECK="1")
         self.env.pop("XDG_CONFIG_HOME", None)   # set on GitHub runners: lp would look there, the fake wrangler writes under HOME
 
@@ -110,7 +140,8 @@ class CfLogin(unittest.TestCase):
     def test_failed_then_retry(self):
         self.card("login")
         time.sleep(0.5)
-        st = json.load(open(os.path.join(self.t, ".lp", "cloudflare-login.json")))
+        with open(os.path.join(self.t, ".lp", "cloudflare-login.json")) as f:
+            st = json.load(f)
         os.kill(st["pid"], 9)   # the sign-in dies (expired, killed)
         time.sleep(0.3)
         st = self.card("status")

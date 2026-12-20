@@ -39,6 +39,11 @@ How a grant box works:
   key); it is never sent to you or to the box. The box only has Vast's own per-instance key, which can stop that one box.
 - Credits are used per started minute from the moment the box is running. At zero credits or the time limit our server
   destroys the box; a guard on the box also ends it shortly after the limit. A box that fails to start costs nothing.
+- Downloads and uploads are limited to 100 GB per launch, both directions together, or 25 GB on some machines. `gpu launch` shows
+  the limit of the machine and what happens at it, and asks before it starts. Scripts and `--json` need `--yes`, which accepts the
+  limit; launches that don't accept it work for 7 days after the first lp release with this question, then they are refused. `gpu status` warns at
+  50% and 80%. At the limit billing stops. Where LogicPacks saves your results, the job stops, the results are saved and the box
+  ends. Elsewhere you have 30 minutes to copy your files off; then the box ends and its files are deleted.
 - Images come from an allowlist; GPUs from an allowlist (RTX 3060, 3090, 4090, A6000, L40S) on offers up to $0.80/h.
 - Known crypto miners are killed and the box is ended. Usage (account, GPU, price, start, end, credits) is logged.
 - Total grant spend per day has a hard ceiling; when reached, launches wait until 00:00 UTC.

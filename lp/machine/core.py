@@ -360,7 +360,7 @@ def push_file(prov, rec, local, remote):
     with open(local, "rb") as f:
         p = subprocess.run(argv, stdin=f, capture_output=True)
     if p.returncode != 0:
-        raise LpError("upload of %s failed: %s" % (local, p.stderr.decode("utf-8", "replace")[-400:]))
+        raise sshx.failed("upload of %s" % local, p.returncode, p.stderr)
     store.save(dict(store.load(rec["id"]), last_heartbeat=util.now()))
 
 
@@ -423,6 +423,8 @@ def sync(mid, remote, local, every=0, until_job=None, out=None):
             p = subprocess.run(["rsync", "-az", "--partial", "-e", ssh, "%s:%s/" % (dest, remote.rstrip("/")), local.rstrip("/") + "/"],
                                capture_output=True, text=True)
             if p.returncode not in (0, 24):
+                if p.returncode in (12, 30, 255):   # the stream ended early, a timeout, ssh lost the machine; --partial keeps what arrived
+                    raise LpError("rsync: %s\n%s" % (util.CUT, p.stderr.strip()[-400:]))
                 raise LpError("rsync failed: %s" % p.stderr[-400:])
             how = "rsync"
         else:

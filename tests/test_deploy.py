@@ -121,6 +121,45 @@ APPS = [{"app": "api", "size": "medium", "suspended": None,
          "site": {"sites": [{"branch": "main", "release": 1, "url": "https://web.x"}], "releases": [{"n": 1, "created": NOW - 90000}]}}]
 
 
+class CutUploadTest(unittest.TestCase):
+    """An upload that breaks off says so in plain words; a server that is not there is still "cannot reach"."""
+
+    def serve(self, answer):
+        import socket
+        import struct
+        import threading
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        s.listen(4)
+        self.addCleanup(s.close)
+
+        def one():
+            c, _ = s.accept()
+            c.recv(65536)
+            if answer:
+                c.sendall(answer)
+                while c.recv(1 << 20):
+                    pass
+            else:
+                c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+            c.close()
+        threading.Thread(target=one, daemon=True).start()
+        return "http://127.0.0.1:%d/up" % s.getsockname()[1]
+
+    def test_cut_upload(self):
+        with self.assertRaises(deploy.LpError) as e:
+            deploy.http("POST", self.serve(None), raw=b"x" * (8 << 20), timeout=20)
+        self.assertEqual(str(e.exception), "The connection was cut. Run the same command again.")
+
+    def test_not_an_upload_and_not_reachable(self):
+        with self.assertRaises(deploy.LpError) as e:
+            deploy.http("GET", self.serve(None), timeout=20)
+        self.assertIn("cannot reach 127.0.0.1", str(e.exception))
+        with self.assertRaises(deploy.LpError) as e:
+            deploy.http("POST", "http://127.0.0.1:1/up", raw=b"x", timeout=20)
+        self.assertIn("cannot reach 127.0.0.1:1", str(e.exception))
+
+
 class AppsTest(unittest.TestCase):
     """deploy ls, status outside an app, the app limit and the new-app notice, against a fake lpd()."""
 
@@ -173,7 +212,9 @@ class AppsTest(unittest.TestCase):
             self.assertIn(x, rows["web"])
         d = json.loads(self.lp("ls", "--json")[1])
         self.assertEqual((d["used"], d["max"], [r["app"] for r in d["apps"]]), (2, 3, ["api", "web"]))
-        self.assertEqual(sorted(d["apps"][0]), ["app", "kind", "last_deploy", "last_failed", "size", "state", "url"])
+        self.assertEqual(sorted(d["apps"][0]), ["app", "kind", "last_deploy", "last_failed", "size", "source", "state", "url"])
+        self.assertIsNone(d["apps"][0]["source"])
+        self.assertNotIn("FROM", out)   # a server that sends no source
 
     def test_ls_prefers_the_servers_fields(self):
         self.listing = {"used": 4, "max": 5, "manage": "https://m/deployments", "apps": [
@@ -189,6 +230,32 @@ class AppsTest(unittest.TestCase):
         self.assertIn("1 min ago", out)
         self.listing = {"apps": []}
         self.assertIn("No apps yet (0 of 3 apps used)", self.lp("ls")[1])
+
+    def test_ls_shows_where_each_app_was_deployed_from(self):
+        def app(name, **src):
+            return {"name": name, "kind": "backend", "url": "https://" + name, "state": "running", "size": "small", "last_deploy": NOW, "source": src}
+        self.listing = {"used": 5, "max": 5, "apps": [
+            app("a1", kind="workspace", workspace="red-fox", label="My project", state="active"),
+            app("a2", kind="workspace", workspace="old-owl", label="old-owl", state="archived"),
+            app("a3", kind="workspace", workspace="gone-elk", label="gone-elk", state="deleted"),
+            app("a4", kind="computer", workspace=None, label="your computer", state=None),
+            app("a5", kind="unknown", workspace=None, label="unknown", state=None)]}
+        out = self.lp("ls")[1]
+        rows = {ln.split()[0]: ln for ln in out.splitlines() if ln.startswith(("a", "APP"))}
+        self.assertIn("FROM", rows["APP"])
+        self.assertRegex(rows["a1"], r"  My project +https://a1$")
+        self.assertIn("  old-owl (archived)  ", rows["a2"])
+        self.assertIn("  gone-elk (deleted)  ", rows["a3"])
+        self.assertIn("  your computer  ", rows["a4"])
+        self.assertIn("  unknown  ", rows["a5"])
+        self.assertEqual(json.loads(self.lp("ls", "--json")[1])["apps"][0]["source"],
+                         {"kind": "workspace", "workspace": "red-fox", "label": "My project", "state": "active"})
+
+    def test_restarting_server_says_try_again(self):
+        with mock.patch.object(deploy, "http", return_value=(503, {"error": "origin_offline", "message": "Update in progress, back in about a minute"})):
+            with self.assertRaises(deploy.LpError) as e:
+                deploy.lpd("POST", "/v1/apps/x/deploy", raw=b"x")
+        self.assertEqual(str(e.exception), "LogicPacks Deploy: Update in progress, back in about a minute. Run the same command again.")
 
     def test_status_outside_an_app_lists_all(self):
         rc, out, _ = self.lp("status", "--path", self.proj)

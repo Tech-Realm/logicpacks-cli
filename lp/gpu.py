@@ -194,11 +194,65 @@ def _notice_once():
         pass
 
 
+def _server_asks_first():
+    """Stops unless the server says that its previews never rent: one that doesn't know them takes a preview for a launch,
+    before the person said yes. Read each time: the server can be set back to an older version."""
+    if api("GET", "/config", auth=False).get("previews") is not True:
+        raise LpError("Starting GPUs is briefly unavailable. Nothing was started or charged. Please try again later.", code=2)
+
+
+def _preview(body):
+    """What this launch would cost and include; rents nothing. The price, the traffic limit and what happens at it go to stderr."""
+    _server_asks_first()
+    d = api("POST", "/launch", dict(body, preview=True))
+    if d.get("preview") is True:
+        text = d.get("message") or "Downloads and uploads together: up to %s GB. %s" % (d.get("limit_gb"), d.get("at_limit") or "")
+        sys.stderr.write(text.strip() + "\n")
+    return d
+
+
+def _launch_sponsored(a, body):
+    """Shows the limit of the machine, asks at a terminal, then launches. shown_limit_gb tells the server that the person saw this
+    limit and said yes ("y" or --yes); the machine must include at least that much. Without a yes it is never sent."""
+    from . import net
+    ask = sys.stdin.isatty() and sys.stderr.isatty() and not a.yes and not D.OUT["json"]
+    if not (ask or a.yes):
+        _server_asks_first()
+        sys.stderr.write("Not confirmed: add --yes to accept the download and upload limit of the machine. Launches without it will be refused soon.\n")
+        net.close_all()   # as below: a launch must go out once
+        return api("POST", "/launch", body)
+    for again in (True, False):
+        p = _preview(body)
+        if p.get("preview") is not True:
+            return p   # it launched although it says that previews never do: never launch twice
+        if ask:
+            sys.stderr.write("Launch it? [y/N] ")
+            sys.stderr.flush()
+            if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+                raise LpError("not launched")
+        net.close_all()   # a request on a reused connection is sent again when that connection drops: a launch must go out once
+        try:
+            return api("POST", "/launch", dict(body, shown_limit_gb=p["limit_gb"]) if p.get("limit_gb") else body)
+        except LpError as e:
+            # 409: the machines left include less than was shown. Show the new limit and ask again; with --yes, stop.
+            if not (again and ask and getattr(e, "http", None) == 409):
+                raise
+            sys.stderr.write("%s\n" % e)
+
+
+def _traffic(d):
+    """The warning of a running launch (from 50% of its traffic limit) and how to copy the files; empty before that."""
+    t = d.get("traffic") or {}
+    if not t.get("note"):
+        return ""
+    return "\n  " + t["note"] + ("\n  copy your files: " + t["copy"] if t.get("copy") and not t.get("saved") else "")
+
+
 def launch_credits(a):
     _notice_once()
     minutes = int(round(float(a.hours) * 60)) if a.hours else 60
     body = {"gpu": a.gpu or "3090", "minutes": minutes, "image": a.image, "ssh_key": _ssh_key(a.ssh_key), "grant": a.grant}
-    d = api("POST", "/launch", body)
+    d = _launch_sponsored(a, body)
     if a.wait and d.get("state") == "creating":
         for _ in range(int(a.wait)):
             time.sleep(10)
@@ -207,7 +261,7 @@ def launch_credits(a):
                 break
     return _out(d, "%s: %s %s at %s, up to %d min. %s%s" % (
         d["id"], d["state"], d["gpu"], money.money(d["dph"], "/h"), d["minutes"], d.get("message") or "",
-        ("\n  " + d["ssh"]) if d.get("ssh") else ""))
+        (("\n  " + d["ssh"]) if d.get("ssh") else "") + _traffic(d)))
 
 
 def launch_byo(a):
@@ -246,7 +300,7 @@ def cmd_status(a):
         d = api("GET", "/launch/" + a.id)
         return _out(d, "%s %s %s %s, %s min, billed %s credits%s%s" % (
             d["id"], d["state"], d["gpu"], money.money(d["dph"] or 0, "/h"), d.get("minutes"), d.get("billed"),
-            ("\n  " + d["ssh"]) if d.get("ssh") else "", ("\n  ended: " + d["end_reason"]) if d.get("end_reason") else ""))
+            ("\n  " + d["ssh"]) if d.get("ssh") else "", (("\n  ended: " + d["end_reason"]) if d.get("end_reason") else "") + _traffic(d)))
     out = {"grant_launches": [], "own_account": []}
     if _tok():
         try:
@@ -263,7 +317,7 @@ def cmd_status(a):
         return _out(out)
     for r in out["grant_launches"][:10]:
         print("sponsored %s %-9s %-9s %s billed %s cr %s" % (r["id"], r["state"], r["gpu"], money.money(r["dph"] or 0, "/h"), r.get("billed"),
-                                                               r.get("ssh") or r.get("end_reason") or ""))
+                                                               (r.get("ssh") or r.get("end_reason") or "") + _traffic(r)))
     for r in out["own_account"]:
         print("own acct  %s %-9s %-9s %s" % (r["id"], r["state"], r.get("gpu") or "-", money.money(r.get("dph") or 0, "/h")))
     if not out["grant_launches"] and not out["own_account"]:
@@ -354,6 +408,7 @@ def add_parsers(sub):
     y.add_argument("--grant", help="run on the LogicPacks sponsor account, paid from your grant's GPU credits")
     y.add_argument("--credits", action="store_true", help="run on the sponsor account from your GPU credit balance")
     y.add_argument("--ssh-key", help="public key for the sponsored box (default ~/.ssh/id_ed25519.pub)")
+    y.add_argument("--yes", action="store_true", help="sponsored: accept the machine's download and upload limit without the question (for scripts)")
     y.add_argument("--max-credits-h", help="own account: highest credits per hour to rent")
     y.add_argument("--max-credits", help="own account: spend cap in credits for this launch (price x hours)")
     y.add_argument("--max-price", help=argparse.SUPPRESS)   # older: dollars per hour
