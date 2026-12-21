@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -36,12 +37,23 @@ def server_frame(op, data=b""):
     return bytes([0x80 | op, 127]) + struct.pack(">Q", n) + data
 
 
+def hang_up(s):
+    """Wake the thread that waits in accept() before the socket goes. Otherwise it can go on with this file number when the system call
+    is restarted (seen under x86 emulation): the next stand-in gets the same number, and the old thread takes its connections."""
+    try:
+        s.shutdown(socket.SHUT_RDWR)
+    except OSError:          # macOS and Windows: not for a listening socket; there close() wakes accept()
+        pass
+    s.close()
+
+
 class WSServer:
     """A tiny RFC 6455 server: echoes binary data (prefix `e:`; mode "plain": unchanged), pings first, checks that client
     frames are masked, and hashes the bytes it received."""
 
-    def __init__(self, mode="echo", delay=0.0, cut_at=1024 * 1024):
+    def __init__(self, mode="echo", delay=0.0, cut_at=1024 * 1024, expect=1):
         self.mode, self.delay, self.cut_at = mode, delay, cut_at
+        self.expect = expect      # answer no data before this many connections are open
         self.s = socket.socket()
         self.s.bind(("127.0.0.1", 0))
         self.s.listen(16)
@@ -105,6 +117,9 @@ class WSServer:
                             c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
                         return
                     rec["sha"].update(data)
+                    end = time.time() + 10
+                    while self.upgrades < self.expect and time.time() < end:
+                        time.sleep(0.01)
                     c.sendall(server_frame(2, mark + data))
                 elif op == 10:
                     rec["pong"] = data
@@ -118,7 +133,7 @@ class WSServer:
             c.close()
 
     def close(self):
-        self.s.close()
+        hang_up(self.s)
 
 
 class TCPEcho:
@@ -248,7 +263,7 @@ class Proxy(unittest.TestCase):
         self.assertNotIn("was cut", self.upload_open(echo, os.urandom(2 * 1024 * 1024), close_stdout=True)[1])
 
     def test_race_keeps_one_connection_and_closes_the_rest(self):
-        srv = WSServer()
+        srv = WSServer(expect=3)   # else the helper can be done and gone before the slowest handshake is counted
         self.addCleanup(srv.close)
         code, out, err = run_proxy({"LP_SSH_URL": srv.url, "LP_SSH_RACE": "3"}, b"hello")
         self.assertEqual((code, out), (0, b"e:hello"), err)

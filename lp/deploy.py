@@ -185,7 +185,9 @@ def cf(method, path, body=None, token=None):
     code, d = http(method, CF + path, body, {"Authorization": "Bearer " + (token or cf_token())})
     if not d.get("success", code < 300):
         msg = "; ".join("%s %s" % (e.get("code"), e.get("message")) for e in d.get("errors") or []) or str(d)[:300]
-        raise LpError("Cloudflare %s %s: %s" % (method, path.split("?")[0], msg))
+        e = LpError("Cloudflare %s %s: %s" % (method, path.split("?")[0], msg))
+        e.http = code
+        raise e
     return d.get("result")
 
 
@@ -1028,31 +1030,48 @@ def cmd_delete(a):
         what = "the %s preview of %s" % (a.branch, name) if a.branch else "ALL of %s (backend deployments, env, data, custom domains; frontend project with --frontend)" % name
         if input("Delete %s? [y/N] " % what).strip().lower() not in ("y", "yes"):
             return 1
+    q = "?branch=%s" % urllib.parse.quote(a.branch) if a.branch else ""
+    tunnels = [] if a.branch else _tunnel_hosts(name)       # read while the app is still there
     try:
-        q = "?branch=%s" % urllib.parse.quote(a.branch) if a.branch else ""
-        if not a.branch:
-            _domains_cleanup(name)
-            out["domains_removed"] = _worker_cleanup(name)
         out["backend"] = lpd("DELETE", "/v1/apps/%s%s" % (name, q))
     except LpError as e:
-        out["backend"] = {"skipped": str(e)}
+        if getattr(e, "http", None) != 404:      # refused, or no answer: the app is (or may be) still online, so it keeps its domains
+            e.args = ("%s. Its domains and everything in your Cloudflare account were left as they are." % str(e).rstrip("."),)
+            raise
+        out["backend"] = {"skipped": str(e)}     # there is no such app: clean up what an earlier try left behind
+    failed = []
+    if not a.branch:
+        out["domains_removed"], failed = _cloudflare_cleanup(name, tunnels)
     if a.frontend and not a.branch and _pages_ok(a):
-        acc = account_id()
         try:
-            p = cf("GET", "/accounts/%s/pages/projects/%s" % (acc, name))
-            for h in p.get("domains") or []:
-                if not h.endswith(".pages.dev"):
-                    _pages_domain_rm(acc, name, h)
-            for d in cf("GET", "/accounts/%s/pages/projects/%s/deployments?per_page=25" % (acc, name)) or []:
-                try:
-                    cf("DELETE", "/accounts/%s/pages/projects/%s/deployments/%s?force=true" % (acc, name, d["id"]))
-                except LpError:
-                    pass
-            cf("DELETE", "/accounts/%s/pages/projects/%s" % (acc, name))
+            _pages_delete(name)
             out["frontend"] = {"deleted": name}
         except LpError as e:
             out["frontend"] = {"skipped": str(e)[:200]}
-    return _out(out, json.dumps(out, indent=1))
+            if getattr(e, "http", None) != 404:         # 404: the app has no Pages project
+                failed.append({"what": "the Pages project %s" % name, "error": str(e)[:200]})
+    if failed:
+        out["failed"] = failed
+    _out(out, json.dumps(out, indent=1))
+    if failed:
+        sys.stderr.write("lp: the app %s is deleted. Domains removed from your Cloudflare account: %s. Not removed: %s. Remove these in your "
+                         "Cloudflare dashboard.\n" % (name, ", ".join(out["domains_removed"]) or "none", "; ".join("%s (%s)" % (f["what"], f["error"]) for f in failed)))
+        return 1
+    return 0
+
+
+def _pages_delete(name):
+    acc = account_id()
+    p = cf("GET", "/accounts/%s/pages/projects/%s" % (acc, name))
+    for h in p.get("domains") or []:
+        if not h.endswith(".pages.dev"):
+            _pages_domain_rm(acc, name, h)
+    for d in cf("GET", "/accounts/%s/pages/projects/%s/deployments?per_page=25" % (acc, name)) or []:
+        try:
+            cf("DELETE", "/accounts/%s/pages/projects/%s/deployments/%s?force=true" % (acc, name, d["id"]))
+        except LpError:
+            pass
+    cf("DELETE", "/accounts/%s/pages/projects/%s" % (acc, name))
 
 
 def cmd_stop_start(a):
@@ -1172,8 +1191,9 @@ def _app_origin(name):
 
 
 def _worker_domains(acc, name=None):
-    pre = ("lpd-%s-" % name) if name else "lpd-"
-    return [d for d in cf("GET", "/accounts/%s/workers/domains" % acc) or [] if (d.get("service") or "").startswith(pre)]
+    """The custom domains of one app: by the whole Worker name, or the app "shop" would also match those of "shop-admin"."""
+    ds = [d for d in cf("GET", "/accounts/%s/workers/domains" % acc) or [] if (d.get("service") or "").startswith("lpd-")]
+    return [d for d in ds if d["service"] == _worker_name(name, d.get("hostname") or "")] if name else ds
 
 
 def _multipart(parts):
@@ -1193,7 +1213,9 @@ def _cf_raw(method, path, raw, ctype):
     code, d = http(method, CF + path, None, {"Authorization": "Bearer " + cf_token(), "Content-Type": ctype}, raw=raw)
     if not d.get("success", code < 300):
         msg = "; ".join("%s %s" % (e.get("code"), e.get("message")) for e in d.get("errors") or []) or str(d)[:300]
-        raise LpError("Cloudflare %s %s: %s" % (method, path.split("?")[0], msg))
+        e = LpError("Cloudflare %s %s: %s" % (method, path.split("?")[0], msg))
+        e.http = code
+        raise e
     return d.get("result")
 
 
@@ -1392,40 +1414,55 @@ def _tunnel_rm(acc, name, host):
                 break
             except LpError:
                 time.sleep(3)
+        else:
+            raise LpError("the tunnel %s could not be deleted" % tn)
 
 
-def _domains_cleanup(name):
-    """Before deleting an app: remove its backend custom domains (tunnels + DNS in the user's account)."""
+def _tunnel_hosts(name):
+    """The app's backend domains that run through tunnels in the user's account. Changes nothing."""
     if not secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]):   # nothing to remove without the user's token: skip the extra round trip
-        return
-    try:
-        doms = lpd("GET", "/v1/apps/%s" % name).get("domains") or []
-    except LpError:
-        return
-    if doms:
-        acc = account_id()
-        for h in doms:
-            _tunnel_rm(acc, name, h)
-
-
-def _worker_cleanup(name):
-    """Before deleting an app: its custom-domain Workers in the user's Cloudflare (when signed in here)."""
-    if not cf_connected():
         return []
+    try:
+        return lpd("GET", "/v1/apps/%s" % name).get("domains") or []
+    except LpError as e:
+        if getattr(e, "http", None) == 404:
+            return []
+        raise
+
+
+def _cloudflare_cleanup(name, tunnels):
+    """This app's custom domains in the user's Cloudflare: tunnels with their DNS, and Workers. (removed, [{what, error}])"""
+    gone, failed = [], []
+    if not cf_connected():
+        return gone, failed
+
+    def each(host, fn):
+        try:
+            fn()
+            gone.append(host)
+        except LpError as e:
+            failed.append({"what": host, "error": str(e)[:200]})
+
+    def worker(acc, d):
+        cf("DELETE", "/accounts/%s/workers/domains/%s" % (acc, d["id"]))
+        if any(x["service"] == d["service"] and x["id"] != d["id"] for x in every):
+            return                       # "shop" + admin-x.com and "shop-admin" + x.com share one Worker name: the other one still needs it
+        try:
+            cf("DELETE", "/accounts/%s/workers/scripts/%s?force=true" % (acc, d["service"]))
+        except LpError:
+            pass                         # without its domain the script serves nobody
     try:
         cf_token(login=False)
         acc = account_id()
-        gone = []
-        for d in _worker_domains(acc, name):
-            cf("DELETE", "/accounts/%s/workers/domains/%s" % (acc, d["id"]))
-            try:
-                cf("DELETE", "/accounts/%s/workers/scripts/%s?force=true" % (acc, d["service"]))
-            except LpError:
-                pass
-            gone.append(d["hostname"])
-        return gone
-    except LpError:
-        return []
+        for h in tunnels:
+            each(h, lambda: _tunnel_rm(acc, name, h))
+        every = _worker_domains(acc)
+        for d in every:
+            if d["service"] == _worker_name(name, d.get("hostname") or ""):
+                each(d["hostname"], lambda: worker(acc, d))
+    except LpError as e:
+        failed.append({"what": "custom domains that could not be looked up", "error": str(e)[:200]})
+    return gone, failed
 
 
 # ------------------------------------------------------------------ CI

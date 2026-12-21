@@ -98,6 +98,8 @@ def ensure_account(handle=None, accept=False):
             if not D.OUT["json"]:
                 print("Signed in as @%s with this computer's ssh key." % d["handle"])
             return
+        if not accept and D.secret("LOGICPACKS_API_KEY", ["LOGICPACKS_API_KEY"]):
+            return True              # signed in with `lp login`: it can start and stop workspaces, not make one or add an ssh key. Never offer a second account
         if not accept:
             if not sys.stdin.isatty():
                 raise LpError("no LogicPacks account on this computer yet: read %s and pass --accept-terms (and --handle NAME), "
@@ -143,7 +145,7 @@ def connect_text(m):
 # ------------------------------------------------------------------ commands
 def cmd_up(a):
     D.OUT["json"] = bool(getattr(a, "json", False))
-    ensure_account(getattr(a, "handle", None), getattr(a, "accept_terms", False))
+    by_key = ensure_account(getattr(a, "handle", None), getattr(a, "accept_terms", False))
     src = a.source or (a.image if a.image and a.image not in ("ubuntu-24.04",) else None)
     if a.image == "ubuntu-24.04":
         src = "base"
@@ -156,6 +158,8 @@ def cmd_up(a):
         m = call("POST", "/%s/start" % existing["name"])["machine"] if existing["state"] != "running" else existing
         if existing["state"] == "archived":
             m = call("POST", "/%s/restore" % existing["name"], {})["machine"]
+    elif by_key:
+        raise LpError("a new workspace is made in the launcher: https://logicpacks.io/m. The sign-in from `lp login` can start the ones you have: lp workspace up", code=2)
     else:
         m = call("POST", "/new", body)["machine"]
     if a.repo:
@@ -165,7 +169,7 @@ def cmd_up(a):
         p = subprocess.run(ssh_argv(m["name"], [cmd]), capture_output=D.OUT["json"], text=True)
         m["repo"] = {"repo": repo, "ok": p.returncode == 0}
     m["notice"] = NOTICE
-    return out(m, connect_text(m))
+    return out(m, connect_text(m) + ("\n  This computer's ssh key is not in your account yet. To use ssh from here, add it in the launcher: https://logicpacks.io/m" if by_key else ""))
 
 
 def cmd_ssh(a, name=None):
@@ -246,7 +250,8 @@ def cmd_credits(a):
 
 def cmd_keys(a):
     if a.action == "add":
-        ensure_account()
+        if ensure_account():
+            raise LpError("ssh keys are added to your account in the launcher: https://logicpacks.io/m", code=2)
         k = call("POST", "/keys", {"pubkey": a.pubkey or pubkey(), "label": a.label or "key"})
         return out(k, "added %s" % k["fp"])
     d = call("GET", "/keys")

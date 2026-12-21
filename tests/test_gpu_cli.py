@@ -24,7 +24,7 @@ def parse(*argv):
 class T(unittest.TestCase):
     def test_parser(self):
         a = parse("gpu", "launch", "--gpu", "4090", "--hours", "1")
-        self.assertEqual((a.gcmd0, a.gpu, a.hours, a.image, a.grant), ("launch", "4090", 1.0, "pytorch", None))
+        self.assertEqual((a.gcmd0, a.gpu, a.hours, a.image, a.grant), ("launch", "4090", 1.0, None, None))
         a = parse("gpu", "grant", "apply", "--idea", "x" * 40, "--github", "https://github.com/a", "--json")
         self.assertEqual((a.gcmd0, a.gcmd, a.json), ("grant", "apply", True))
         a = parse("gpu", "admin", "approve", "gg_x", "--credits", "90")
@@ -71,9 +71,54 @@ class T(unittest.TestCase):
             with self.assertRaises(LpError):
                 gpu.cmd_launch(a)       # above hard_max_hours
 
+    def test_a_running_machine_says_its_files_go_and_how_to_copy_them(self):
+        import contextlib
+        import io
+
+        def say(d, *argv):
+            o = io.StringIO()
+            with mock.patch.object(gpu, "api", return_value=dict({"id": "gl_1", "gpu": "RTX 3090", "dph": 0.2, "billed": 1}, **d)), contextlib.redirect_stdout(o):
+                gpu.run(parse("gpu", *argv))
+            return o.getvalue()
+        up = {"state": "running", "ssh": "ssh -p 41000 root@198.51.100.7"}
+        copy, gone = "scp -r -P 41000 root@198.51.100.7:/root/YOUR_FILES .", "its files are deleted when it ends"
+        low = {"level": 0, "note": None, "copy": "scp theirs", "saved": False}       # below 50% the server sends a command but no text
+        for d in (up, dict(up, file_store=False), dict(up, traffic=low)):
+            self.assertIn(gone, say(d, "status", "gl_1"))
+            self.assertIn(copy, say(d, "status", "gl_1"))
+        kept = say(dict(up, file_store=True, traffic=low), "status", "gl_1")        # a store, but nobody knows whether a job saves there
+        self.assertIn("except results that a job saved to your file store", kept)
+        saving = say(dict(up, file_store=True, traffic=dict(low, saved=True)), "status", "gl_1")
+        self.assertIn("are being saved to your file store; other files on it are deleted", saving)
+        for x in (kept, saving):
+            self.assertNotIn(gone, x)
+            self.assertIn(copy, x)
+        with mock.patch.object(gpu, "_tok", return_value="t"):                       # the list of all GPUs says it too
+            o = io.StringIO()
+            with mock.patch.object(gpu, "api", return_value={"launches": [dict(up, id="gl_1", gpu="RTX 3090", dph=0.2)]}), contextlib.redirect_stdout(o):
+                gpu.run(parse("gpu", "status"))
+            self.assertIn(copy, o.getvalue())
+        self.assertNotIn("scp", say({"state": "creating"}, "status", "gl_1"))
+        self.assertEqual(say(dict(up, traffic={"note": "80% used", "copy": "scp theirs"}), "status", "gl_1").count("scp"), 1)
+        self.assertIn("Files that were only on it are deleted", say({"state": "destroyed", "started": 1.0}, "stop", "gl_1"))
+        self.assertIn("are deleted when it ends", say({"state": "running", "started": 1.0}, "stop", "gl_1"))     # the provider has not confirmed yet
+        self.assertNotIn("deleted", say({"state": "destroyed", "started": None}, "stop", "gl_1"))                # it never ran
+
+    def test_the_image_is_sent_only_when_it_was_chosen(self):
+        sent = []
+        d = {"id": "gl_1", "state": "running", "gpu": "RTX 3090", "dph": 0.2, "minutes": 60}
+        with mock.patch.object(gpu, "_launch_sponsored", side_effect=lambda a, b: sent.append(b) or dict(d)), \
+                mock.patch.object(gpu, "_ssh_key", return_value="ssh-ed25519 AAAA x"), mock.patch.object(gpu, "_notice_once"), mock.patch.object(gpu, "_out"):
+            for argv in (("--credits",), ("--credits", "--image", "pytorch"), ("--grant", "gg_1", "--image", "ollama")):
+                gpu.cmd_launch(parse("gpu", "launch", *argv))
+        self.assertEqual([b.get("image") for b in sent], [None, "pytorch", "ollama"])
+        self.assertNotIn("image", sent[0])                        # the server decides then
+        with self.assertRaises(LpError):
+            gpu.cmd_launch(parse("gpu", "launch", "--credits", "--image", "evil/miner"))
+
     def test_first_sponsored_launch_prints_notice_once(self):
         import io
-        a = parse("gpu", "launch", "--credits", "--gpu", "3060")
+        a = parse("gpu", "launch", "--credits", "--gpu", "3060", "--yes")
         with mock.patch.object(gpu, "api", return_value={"id": "gl_x", "state": "running", "gpu": "RTX 3060", "dph": 0.06,
                                                          "minutes": 60, "previews": True}), \
                 mock.patch.object(gpu, "_ssh_key", return_value="ssh-ed25519 AAAA"), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
@@ -86,17 +131,22 @@ class T(unittest.TestCase):
 
     CONFIG = {"previews": True}
 
-    def sponsored(self, answers, typed=None, argv=()):
+    def sponsored(self, answers, typed=None, argv=(), on_call=None):
         import io
+        if "--json" in argv and "--yes" in argv and "--max-credits" not in argv:
+            argv += ("--max-credits", "12")
         a, out, err = parse("gpu", "launch", "--credits", *argv), io.StringIO(), io.StringIO()
         inp = io.StringIO(typed or "")
         inp.isatty = err.isatty = lambda: typed is not None
         calls = []
+        self.rc = None
 
         def api(method, path, body=None, auth=True):
             if path == "/config":
                 return self.CONFIG
             calls.append(body)
+            if on_call:
+                on_call(body, err.getvalue())
             x = answers.pop(0)
             if isinstance(x, Exception):
                 raise x
@@ -106,7 +156,7 @@ class T(unittest.TestCase):
                 mock.patch.dict(gpu.D.OUT, json="--json" in argv), \
                 mock.patch("sys.stdout", out):
             try:
-                gpu.cmd_launch(a)
+                self.rc = gpu.cmd_launch(a)
                 e = None
             except LpError as x:
                 e = x
@@ -131,13 +181,62 @@ class T(unittest.TestCase):
             self.assertNotIn("Launch it?", err)
             self.assertNotIn("Not confirmed", err)
 
-    def test_without_a_yes_nothing_is_confirmed(self):
-        for typed, argv in ((None, ()), (None, ("--json",)), ("y\n", ("--json",))):
-            calls, out, err, e = self.sponsored([self.RUN], typed, argv)
-            self.assertEqual((e, len(calls)), (None, 1))
-            self.assertFalse({"shown_limit_gb", "preview"} & set(calls[0]))
-            self.assertIn("add --yes", err)
-            self.assertIn("gl_x", out)
+    def test_without_a_yes_nothing_is_sent(self):
+        for typed, argv in ((None, ()), (None, ("--json",)), ("y\n", ("--json",)), (None, ("--max-credits", "99")), (None, ("--json", "--max-credits", "99"))):
+            calls, out, err, e = self.sponsored([], typed, argv)
+            self.assertEqual((calls, e.code, out), ([], 2, ""))
+            for x in ("Nothing was started", "gpu price", "--yes"):
+                self.assertIn(x, str(e))
+
+    def test_never_more_than_the_person_agreed_to(self):
+        with mock.patch.dict(gpu.D.OUT, json=True), mock.patch.object(gpu, "api") as api, mock.patch.object(gpu, "_ssh_key", return_value="k"), mock.patch.object(gpu, "_notice_once"):
+            with self.assertRaises(LpError) as e:
+                gpu.cmd_launch(parse("gpu", "launch", "--credits", "--yes", "--json"))
+            self.assertEqual((e.exception.code, api.call_count), (2, 0))
+            self.assertIn("--max-credits", str(e.exception))
+        for typed, argv in ((None, ("--yes",)), (None, ("--yes", "--json")), ("y\n", ())):
+            calls, out, err, e = self.sponsored([self.PRE], typed, argv + ("--max-credits", "11"))
+            self.assertEqual((len(calls), e.code), (1, 2))                             # the preview only
+            self.assertIn("could now cost 12 credits, more than the 11", str(e))
+            calls, out, err, e = self.sponsored([dict(self.PRE, max_credits=None)], typed, argv + ("--max-credits", "11"))
+            self.assertEqual((len(calls), e.code), (1, 2))
+            calls, out, err, e = self.sponsored([self.PRE, self.RUN], typed, argv + ("--max-credits", "12"))
+            self.assertEqual((e, calls[1]["max_credits"], calls[1]["shown_limit_gb"]), (None, 12, 25))
+        for bad in ("0", "-1", "1.5", "x", ""):
+            calls, out, err, e = self.sponsored([], None, ("--yes", "--max-credits=" + bad))
+            self.assertEqual((calls, e.code), ([], 2))
+
+    def test_price_never_launches(self):
+        import contextlib
+        import io
+        import json
+        pre = dict(self.PRE, balance=50)
+        for js in ((), ("--json",)):
+            for config, answer, code in ((self.CONFIG, pre, None), ({}, pre, 2), (self.CONFIG, self.RUN, 2)):
+                out, calls = io.StringIO(), []
+
+                def api(method, path, body=None, auth=True):
+                    calls.append((method, path, body))
+                    return config if path == "/config" else answer
+                with mock.patch.object(gpu, "api", side_effect=api), mock.patch.object(gpu, "_ssh_key", return_value="k"), mock.patch.dict(gpu.D.OUT), contextlib.redirect_stdout(out):
+                    a = parse("gpu", "price", "--gpu", "RTX 3060", "--minutes", "50", *js)
+                    if code:
+                        with self.assertRaises(LpError) as e:
+                            gpu.run(a)
+                        self.assertEqual(e.exception.code, code)
+                    else:
+                        gpu.run(a)
+                posts = [b for m, p, b in calls if m == "POST"]
+                self.assertTrue(all(b["preview"] is True for b in posts))
+                self.assertEqual(len(posts), 0 if not config else 1)
+                if not code and js:
+                    self.assertEqual(json.loads(out.getvalue())["max_credits"], 12)
+                elif not code:
+                    self.assertIn("Nothing was started", out.getvalue())
+                    cmd = out.getvalue().split("logicpacks ")[-1]
+                    import shlex
+                    b = parse(*shlex.split(cmd))                                       # the command it shows is the same GPU, time and price
+                    self.assertEqual((b.gpu, round(b.hours * 60), b.yes, b.max_credits), ("RTX 3060", 50, True, "12"))
 
     def test_a_launch_is_never_sent_twice(self):
         """The server takes the launch and restarts before it answers: the command must not send it again."""
@@ -184,17 +283,99 @@ class T(unittest.TestCase):
         with mock.patch.object(deploy, "API", "http://127.0.0.1:%d" % s.getsockname()[1]), \
                 mock.patch.object(deploy, "lpd_token", return_value="t"), mock.patch.object(gpu, "_ssh_key", return_value="k"), \
                 mock.patch.object(gpu, "_notice_once"), mock.patch("sys.stderr"):
-            for argv, want in ((("--yes",), ["preview", "launch"]), ((), ["launch"])):
+            for argv, want in ((("--yes",), ["preview", "launch"]), ((), [])):
                 got.clear()
                 with self.assertRaises(LpError):
                     gpu.cmd_launch(parse("gpu", "launch", "--credits", *argv))
                 self.assertEqual(got, want)
 
+    def test_starting_is_said_before_the_launch_is_sent(self):
+        seen = []
+        for typed, argv in (("y\n", ()), (None, ("--yes",)), (None, ("--yes", "--json"))):
+            calls, out, err, e = self.sponsored([self.PRE, LpError("the server says no")], typed, argv,
+                                                on_call=lambda body, err: seen.append((bool(body.get("preview")), "Checking the price ..." in err, "Starting ..." in err)))
+            self.assertEqual(seen[-2:], [(True, True, False), (False, True, True)])   # each before the server answers
+            self.assertEqual((len(calls), str(e), err.count("Starting ...")), (2, "the server says no", 1))
+            self.assertNotIn("Starting", out)
+            self.assertNotIn("Checking", out)
+        self.assertNotIn("Checking", self.sponsored([])[2])                  # no yes: nothing is asked
+        self.assertNotIn("Starting", self.sponsored([self.PRE], "n\n")[2])
+
+    def test_wait_and_status_show_what_a_starting_machine_does(self):
+        import contextlib
+        import io
+        msg, text = "Installing ComfyUI, not charged yet", "The GPU check passed. Still loading: PyTorch. Not billed yet."
+        boot = dict(self.RUN, state="creating", billed=0)
+        both = dict(boot, message=msg, progress={"text": text})
+        with mock.patch.object(gpu.time, "sleep"):
+            calls, out, err, e = self.sponsored([self.PRE, dict(boot, message="Starting RTX 3060"), dict(boot, message=msg), both, both, self.RUN],
+                                                None, ("--yes", "--wait", "9"))
+            self.assertIsNone(e)
+            self.assertEqual((err.count(msg), err.count(text)), (1, 1))       # each once, not at every poll
+            self.assertIn("\nStarting RTX 3060\n", err)                       # the launch answer's message, without waiting for a poll
+            self.assertIn("gl_x: running", out)
+            self.assertNotIn(msg, self.sponsored([self.PRE, boot, both, self.RUN], None, ("--yes", "--wait", "9", "--json"))[2])
+            gone = dict(self.RUN, state="destroyed", end_reason="the credits are used up")
+            for argv in (("--yes", "--wait", "9"), ("--yes", "--wait", "9", "--json")):      # refused after the launch was answered
+                calls, out, err, e = self.sponsored([self.PRE, boot, gone], None, argv)
+                self.assertIn("the credits are used up", err)
+                self.assertEqual(len([c for c in calls if c and not c.get("preview")]), 1)
+            out = self.sponsored([self.PRE, boot, both], None, ("--yes", "--wait", "1"))[1]   # still starting when the wait ends
+            self.assertIn(msg, out)
+            self.assertIn(text, out)
+        for argv, wrap in ((["gl_x"], lambda d: d), ([], lambda d: {"launches": [d]})):
+            for d, want in ((both, (msg, text)), (dict(boot, message=msg), (msg,)), (boot, ()), (dict(both, state="running"), ())):
+                out = io.StringIO()
+                with mock.patch.object(gpu, "api", return_value=wrap(d)), mock.patch.object(gpu, "_tok", return_value="t"), \
+                        contextlib.redirect_stdout(out):
+                    gpu.cmd_status(parse("gpu", "status", *argv))
+                self.assertEqual([t for t in (msg, text) if t in out.getvalue()], list(want))
+                self.assertNotIn("None", out.getvalue())
+
+    def test_wait_has_an_exit_code(self):
+        import json
+        boot = dict(self.RUN, state="creating", billed=0)
+        gone = dict(boot, state="destroyed", end_reason="the credits are used up")
+        down = LpError("cannot reach the server")
+        yes = ("--yes", "--wait", "2")
+        for polls, code, why in (([self.RUN], 0, None),
+                                 ([down, self.RUN], 0, None),                                      # one failed check decides nothing
+                                 ([dict(gone, started=1.0)], 0, None),                             # was ready; a short job is over
+                                 ([gone], 1, "gl_x ended before it was ready: the credits are used up"),
+                                 ([dict(boot, state="failed")], 1, "gl_x ended before it was ready: failed"),
+                                 ([boot, boot], 3, "gl_x is still starting after 20 s. It may still come up"),
+                                 ([boot, down], 3, "last check failed: cannot reach the server")):
+            for js in ((), ("--json",)):
+                with self.subTest(code=code, why=why, json=js), mock.patch.object(gpu.time, "sleep"):
+                    calls, out, err, e = self.sponsored([self.PRE, boot] + list(polls), None, yes + js)
+                    self.assertEqual((self.rc, e, len(calls)), (code, None, 2 + len(polls)))
+                    self.assertEqual("lp: " in err, code != 0)
+                    self.assertEqual("logicpacks gpu stop gl_x" in err, code == 3)
+                    if why:
+                        self.assertIn(why, err)
+                        if not js:
+                            self.assertNotIn("ended:", out)      # said once, on stderr
+                    if js:
+                        self.assertEqual(json.loads(out).get("error"), err.split("lp: ")[1].strip() if why else None)
+        self.sponsored([self.PRE, gone], None, yes)      # the launch answer itself says that it is over
+        self.assertEqual(self.rc, 1)
+        said = "Starting RTX 3060 for up to 12 min"      # the launch message stays on the launch; once it ended it is no longer true
+        with mock.patch.object(gpu.time, "sleep"):
+            for end, want in ((dict(gone, message=said), False), (dict(gone, message=said, end_reason=None), False), (dict(self.RUN, message=said), True)):
+                calls, out, err, e = self.sponsored([self.PRE, boot, end], None, yes)
+                self.assertEqual(said in out + err, want)
+                self.assertIn("gl_x: " + end["state"], out)
+        for d in (boot, gone):                           # without --wait nothing changes
+            calls, out, err, e = self.sponsored([self.PRE, d], None, ("--yes", "--json"))
+            got = json.loads(out)
+            self.assertEqual((self.rc, got["state"], got.get("end_reason"), "error" in got, "lp: " in err),
+                             (0, d["state"], d.get("end_reason"), False, False))
+
     def test_nothing_is_sent_to_a_server_that_would_rent_on_a_preview(self):
         """An older server takes a preview for a launch, before the person said yes."""
         for config in ({}, {"previews": False}, {"previews": "true"}, {"error": "x"}):
             with mock.patch.object(type(self), "CONFIG", config):
-                for typed, argv in (("y\n", ()), ("n\n", ()), (None, ("--yes",)), (None, ("--yes", "--json")), (None, ()), (None, ("--json",))):
+                for typed, argv in (("y\n", ()), ("n\n", ()), (None, ("--yes",)), (None, ("--yes", "--json"))):
                     calls, out, err, e = self.sponsored([], typed, argv)
                     self.assertEqual((calls, e.code, out), ([], 2, ""))
                     self.assertEqual(str(e), "Starting GPUs is briefly unavailable. Nothing was started or charged. Please try again later.")
@@ -203,7 +384,7 @@ class T(unittest.TestCase):
             for argv in ((), ("--yes",)):
                 with mock.patch.object(gpu, "_ssh_key", return_value="k"), mock.patch.object(gpu, "_notice_once"), mock.patch("sys.stderr"):
                     self.assertRaises(LpError, gpu.cmd_launch, parse("gpu", "launch", "--credits", *argv))
-        self.assertEqual({c.args[:2] for c in api.call_args_list}, {("GET", "/config")})
+        self.assertEqual([c.args[:2] for c in api.call_args_list], [("GET", "/config")])
 
     def test_status_stop_and_own_account_do_not_need_previews(self):
         from lp.machine import store

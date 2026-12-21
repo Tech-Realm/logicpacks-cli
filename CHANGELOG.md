@@ -5,7 +5,19 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** at most one release a day, batched, each with notes here. A second release the same day only for a security fix or a broken install, and its GitHub release notes say why.
 
-## 1.0.29 (2026-12-21)
+## 1.0.30 (2026-12-21)
+
+- Fixed: after `lp login`, `lp workspace up` offered to create a second account. Now it uses the account you are signed in to and starts the workspace you have. New workspaces and ssh keys are added in the launcher, and the command says so.
+- Fixed: `lp deploy delete` also removed the custom domains of other apps in the same Cloudflare account whose name starts the same way: deleting `shop` removed the domains of `shop-admin`. Now only domains of exactly this app are removed, and `lp deploy domain ls` lists only those.
+- Fixed: `lp deploy delete` removed the custom domains first and the app last. When our server refused to delete the app, it stayed online without its domains and the command still ended normally. Now the app goes first. If that is refused, nothing else is touched and the command ends with an error. If something could not be removed from your Cloudflare account, the command says what was and what wasn't removed and ends with exit code 1.
+- Changed: `lp gpu launch` with a grant or credits never starts a GPU without a yes. Without a terminal, or with `--json`, it needs `--yes`; otherwise it sends nothing and ends with exit code 2. Before, it printed a warning and started. With `--json` it also needs `--max-credits N`, the most you agreed to. If the price is above `N` by then, nothing starts.
+- New: `lp gpu price --gpu "RTX 3060" --minutes 30` shows what a launch would cost at most and what it includes, also with `--json`. It never starts anything.
+- `lp gpu launch` says `Checking the price ...` at once and `Starting ...` as soon as you confirmed. `lp gpu status` and `--wait` show what a machine that is still starting is doing and that it is not charged yet.
+- `lp gpu launch` with a grant or credits sends an image only when you choose one with `--image`. Without it our server picks its standard setup: PyTorch today, and this can change later. Scripts that need exactly today's setup should pass `--image pytorch`. Renting on your own Vast account is unchanged.
+- `lp gpu status`, `launch --wait` and `stop` say that files that are only on the machine are deleted when it ends. While it runs, they show the command that copies them.
+- Changed: `lp gpu launch --wait` (grant or credits) now has an exit code for scripts. 0: the machine is ready. 1: it ended before it was ready. 3: it is still starting when the wait is over; it may still come up and be billed, so check it or stop it. Before, all three were 0. The reason is on stderr and, with `--json`, in `error`. A failed check while waiting no longer ends the wait. Nothing changes without `--wait`.
+
+## 1.0.29 (2026-12-20)
 
 - `lp gpu launch` with a grant or credits shows the price and the download and upload limit of the machine, and asks before it starts (`--yes` accepts the limit without the question). Pass `--yes` in scripts and with `--json`: without it this version still launches, but the next one refuses. Older versions can launch for 7 more days after this release, then they are refused with a message that says what to do. `lp gpu status` warns at 50% and 80% of that limit and shows how to copy your files off
 - `lp gpu launch` with a grant or credits starts nothing when our server can't show the price first. It then says that starting GPUs is briefly unavailable. Status, stop and launches on your own Vast account keep working.

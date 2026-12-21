@@ -145,7 +145,7 @@ class KeyHostTests(unittest.TestCase):
         menv = dict(os.environ, PYTHONPATH=ROOT, LP_HOME=os.path.join(cls.base, "managed-ops"), LP_NO_UPDATE_CHECK="1",
                     LP_MANAGED_IDLE="5")
         cls.menv = menv
-        cls.spawn(menv, ["keyhost", "sealer", "--registry-pub", regpub, "--socket", cls.sock, "--unseal-socket", cls.usock], os.path.join(cls.base, "sealer.out"))
+        cls.spawn(menv, ["keyhost", "sealer", "--registry-pub=" + regpub, "--socket", cls.sock, "--unseal-socket", cls.usock], os.path.join(cls.base, "sealer.out"))
         assert wait(lambda: os.path.exists(cls.usock), 10)
         k = json.loads(subprocess.run([sys.executable, "-m", "lp", "keyhost", "genkey"], env=menv, capture_output=True,
                                       text=True, cwd=ROOT).stdout)
@@ -163,8 +163,7 @@ class KeyHostTests(unittest.TestCase):
 
     @classmethod
     def unseal(cls):
-        p = subprocess.run([sys.executable, "-m", "lp", "keyhost", "unseal", "--unseal-socket", cls.usock, "--expect-pub",
-                            cls.mkey["x_pub"]], env=cls.menv, input=cls.mkey["x_priv"] + "\n", capture_output=True, text=True, cwd=ROOT)
+        p = subprocess.run([sys.executable, "-m", "lp", "keyhost", "unseal", "--unseal-socket", cls.usock, "--expect-pub=" + cls.mkey["x_pub"]], env=cls.menv, input=cls.mkey["x_priv"] + "\n", capture_output=True, text=True, cwd=ROOT)
         assert p.returncode == 0, p.stderr + p.stdout
 
     @classmethod
