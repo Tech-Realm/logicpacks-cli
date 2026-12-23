@@ -5,6 +5,12 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.34 (2026-12-23)
+
+- Fixed on Windows: `lp deploy` from 1.0.33 stopped with "path is on mount 'C:', start on mount 'D:'" when the project and the current folder were on different drives. It now shows such a folder with its full path.
+- `lp deploy` shows folders with `/` on every system, also in the monorepo list and in `.logicpacks/deploy.json`.
+- Tests: three tests that failed on Windows only because of how they were written now pass there.
+
 ## 1.0.33 (2026-12-23)
 
 - `lp deploy domain add` never overwrites a DNS record that is already there. It shows what the host answers now, asks first, and puts the old record back when attaching fails. Without `--replace` and without a terminal it stops and says why.

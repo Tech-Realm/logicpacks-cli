@@ -175,7 +175,7 @@ class Plan(unittest.TestCase):
         root = tree({"package.json": json.dumps({"workspaces": ["apps/*"]}), "apps/api/package.json": EXPRESS, "apps/web/package.json": VITE})
         r, e, lines, out, err, b = self.go(root, root="apps/api")
         self.assertIsNone(e)
-        self.assertEqual(os.path.relpath(b.call_args[0][0]["dir"], root), "apps/api")
+        self.assertEqual(D._rel(b.call_args[0][0]["dir"], root), "apps/api")
         self.assertEqual(len(lines), 1)                     # one JSON line, as before
         plan = lines[0]["plan"]
         self.assertEqual((plan["backend"]["dir"], plan["backend"]["start"]), ("apps/api", "npm start"))

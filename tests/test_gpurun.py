@@ -539,6 +539,7 @@ class T(unittest.TestCase):
         self.assertIn("could not reach it over ssh", st["say"])
         self.assertNotIn("went away", st["say"])
 
+    @JOBS                                   # gpu run refuses on Windows before it shows a price
     def test_the_price_says_the_real_top_within_the_limit(self):
         real = FakeServer.__call__
 

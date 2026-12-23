@@ -655,7 +655,7 @@ def build_frontend(fe, api_url):
     if not npm:
         prebuilt = os.path.join(d, fe["out"])
         if os.path.isfile(os.path.join(prebuilt, "index.html")):
-            say("  npm not found: uploading the build already in %s (run the build yourself if it is old)" % os.path.relpath(prebuilt))
+            say("  npm not found: uploading the build already in %s (run the build yourself if it is old)" % _rel(prebuilt))
             return prebuilt
         raise LpError("Node.js (npm) is needed to build the frontend")
     env = dict(os.environ)
@@ -976,7 +976,7 @@ def _monorepo(root):
     for g in MONO_GROUPS:
         gd = os.path.join(root, g)
         if os.path.isdir(gd):
-            dirs += [os.path.join(g, x) for x in sorted(os.listdir(gd)) if os.path.isdir(os.path.join(gd, x)) and has(os.path.join(gd, x))]
+            dirs += [g + "/" + x for x in sorted(os.listdir(gd)) if os.path.isdir(os.path.join(gd, x)) and has(os.path.join(gd, x))]
     sign = bool(_pkg(root).get("workspaces")) or any(os.path.exists(os.path.join(root, f)) for f in MONO_SIGNS)
     backends = [d for d in dirs if backend_at(os.path.join(root, d))]
     if (sign and dirs) or len(backends) >= 2:
@@ -984,12 +984,22 @@ def _monorepo(root):
     return []
 
 
+def _rel(p, start=None):
+    """A path for people and for .logicpacks/deploy.json: relative with "/" on every system. On Windows a path on another drive than
+    `start` has no relative form (relpath raises), so it stays absolute."""
+    try:
+        r = os.path.relpath(p, start) if start else os.path.relpath(p)
+    except ValueError:
+        r = os.path.abspath(p)
+    return r.replace(os.sep, "/")
+
+
 def _plan(root, fe, be, start=None):
     """What will be deployed, in one line (and as data)."""
-    p = {"root": os.path.relpath(root) if root != os.getcwd() else ".", "backend": None, "frontend": None}
+    p = {"root": _rel(root) if root != os.getcwd() else ".", "backend": None, "frontend": None}
     parts = []
     if be:
-        rel = os.path.relpath(be["dir"], root)
+        rel = _rel(be["dir"], root)
         if be["runtime"] == "python":
             inst = "pip install -r requirements.txt" if os.path.exists(os.path.join(be["dir"], "requirements.txt")) else "pip install ."
             st = start or "detected on the server (FastAPI/Flask, else a Procfile)"
@@ -1001,7 +1011,7 @@ def _plan(root, fe, be, start=None):
         p["backend"] = {"dir": rel, "runtime": be["runtime"], "install": inst, "start": st}
         parts.append("backend %s (%s: %s; start: %s)" % (rel, be["runtime"], inst, st))
     if fe:
-        rel = os.path.relpath(fe["dir"], root)
+        rel = _rel(fe["dir"], root)
         p["frontend"] = {"dir": rel, "kind": fe.get("kind"), "build": fe.get("build"), "out": fe.get("out")}
         parts.append("frontend %s (%s%s)" % (rel, fe.get("kind"), ": %s -> %s" % (fe["build"], fe.get("out")) if fe.get("build") else ""))
     return p, "Plan: " + "; ".join(parts)
@@ -1017,7 +1027,7 @@ def cmd_deploy(a):
         if not be:
             raise LpError("no backend in %s: it needs requirements.txt or pyproject.toml, a FastAPI/Flask main.py/app.py, or a package.json "
                           "with express, fastify, koa, hono or nest" % a.root)
-        conf["backend_dir"] = os.path.relpath(d, root)
+        conf["backend_dir"] = _rel(d, root)
         if fe and os.path.normpath(fe["dir"]) == d:
             fe = None
     elif not conf.get("backend_dir") and not conf.get("frontend_dir"):
@@ -1047,7 +1057,7 @@ def cmd_deploy(a):
     res["plan"], line = _plan(root, fe, be, a.start or conf.get("start"))
     say(line)          # --json: in the result ("plan"); deploy --json stays one line unless something asks or joins
     say("Deploying %s (branch %s%s): %s" % (name, branch, ", production" if branch in PROD else ", preview",
-        " + ".join(x for x in ("frontend " + os.path.relpath(fe["dir"], root) if fe else "", "backend " + os.path.relpath(be["dir"], root) if be else "") if x)))
+        " + ".join(x for x in ("frontend " + _rel(fe["dir"], root) if fe else "", "backend " + _rel(be["dir"], root) if be else "") if x)))
     cloudflare = bool(getattr(a, "cloudflare", False) or conf.get("frontend_on") == "cloudflare") and not getattr(a, "hosted", False)
     if be or not cloudflare:   # a frontend on your own Cloudflare Pages takes no slot here
         new_app_notice(name, a, conf)
@@ -1065,9 +1075,9 @@ def cmd_deploy(a):
         conf.pop("frontend_on", None)
     conf.update({"app": name})
     if fe:
-        conf["frontend_dir"] = os.path.relpath(fe["dir"], root)
+        conf["frontend_dir"] = _rel(fe["dir"], root)
     if be:
-        conf["backend_dir"] = os.path.relpath(be["dir"], root)
+        conf["backend_dir"] = _rel(be["dir"], root)
     save_conf(root, conf)
     lines = ["", "Live:"]
     f = res.get("frontend") or {}
@@ -2202,7 +2212,7 @@ def cmd_ci(a):
                          "  # paste your Cloudflare token when asked (or re-run with --set-secrets: sent from your local vault by gh)"))
     repo_flag = ["--repo", a.repo] if a.repo else []
     out_cmds = ["gh secret set %s%s %s" % (n, (" --repo " + a.repo) if a.repo else "", how) for n, _, how in secrets_]
-    lines = ["wrote %s" % os.path.relpath(p, root), ""]
+    lines = ["wrote %s" % _rel(p, root), ""]
     if a.set_secrets:
         if not shutil.which("gh"):
             raise LpError("GitHub CLI (gh) is needed for --set-secrets")
@@ -2277,7 +2287,7 @@ def cmd_ci_key(a, root, name):
     with open(p, "w") as f:
         f.write(WORKFLOW_KEY % {"app": name, "pip": pip})
     repo = (" --repo " + a.repo) if a.repo else ""
-    lines = ["wrote %s" % os.path.relpath(p, root), ""]
+    lines = ["wrote %s" % _rel(p, root), ""]
     if a.set_secrets:
         if not shutil.which("gh"):
             raise LpError("GitHub CLI (gh) is needed for --set-secrets")

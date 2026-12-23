@@ -82,7 +82,7 @@ class CiKey(unittest.TestCase):
 
 class PriceKey(unittest.TestCase):
     def test_a_new_workspace_gets_a_price(self):
-        with tempfile.TemporaryDirectory() as h, mock.patch.dict(os.environ, {"HOME": h}), mock.patch.object(gpurun, "ssh_key", lambda: ("k", "ssh-ed25519 LPS")):
+        with tempfile.TemporaryDirectory() as h, mock.patch.dict(os.environ, {"HOME": h, "USERPROFILE": h}), mock.patch.object(gpurun, "ssh_key", lambda: ("k", "ssh-ed25519 LPS")):
             self.assertEqual(gpu._price_key(None), "ssh-ed25519 LPS")
             with self.assertRaises(LpError):
                 gpu._price_key(os.path.join(h, "gone.pub"))       # one the person named must exist

@@ -357,6 +357,12 @@ class BuildStepTest(unittest.TestCase):
         self.assertIn("hello", r.stdout)
         self.assertGreaterEqual(len([x for x in self.said if x.startswith("  still building")]), 2, self.said)
 
+    def test_paths_for_people_work_across_windows_drives(self):
+        with mock.patch.object(deploy.os.path, "relpath", side_effect=ValueError("path is on mount 'C:', start on mount 'D:'")):
+            self.assertEqual(deploy._rel("/x/app"), os.path.abspath("/x/app").replace(os.sep, "/"))
+        self.assertEqual(deploy._rel(os.path.join("/r", "apps", "api"), "/r"), "apps/api")
+
+    @unittest.skipIf(os.name == "nt", "a step killed for lack of memory (SIGKILL, exit 137) is a Linux/macOS thing")
     def test_killed_step_names_memory(self):
         r = deploy._run_step([sys.executable, "-c", "import os, signal; print('partial', flush=True); os.kill(os.getpid(), signal.SIGKILL)"], "installing packages")
         self.assertNotEqual(r.returncode, 0)
