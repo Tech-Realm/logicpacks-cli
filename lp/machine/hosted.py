@@ -41,6 +41,10 @@ def call(method, path="", body=None, auth=True, timeout=600):
     if auth:
         h["Authorization"] = "Bearer " + D.lpd_token()
     code, d = D.http(method, api_base() + path, body, h, timeout=timeout)
+    new = D.workspace_token(h["Authorization"][7:]) if code == 401 and auth else None
+    if new:
+        os.environ["LPD_TOKEN"] = new
+        code, d = D.http(method, api_base() + path, body, {"Authorization": "Bearer " + new}, timeout=timeout)
     if code >= 300:
         if d.get("error") == "origin_offline" and d.get("message"):      # our servers are restarting
             d = dict(d, error="%s. Run the same command again." % str(d["message"]).rstrip("."))

@@ -3,7 +3,7 @@
 Live hourly prices, and three ways to get a GPU. Human page: https://logicpacks.io/gpu
 
 ```sh
-logicpacks gpu prices            # lowest and median $/h by model, verified hosts with reliability >= 0.98 (Vast.ai, as-is)
+logicpacks gpu prices            # lowest and median $/h by model, verified hosts with reliability >= 0.98
 ```
 
 ## 1. Your own provider account (you pay the provider)
@@ -19,13 +19,13 @@ The key never leaves your machine: `lp` talks to Vast through LogicPacks keys, w
 Every box carries `lp-guard`, which destroys it at the hour limit or when idle, and the local reaper destroys anything past its
 deadline. Daily cap: `logicpacks machine config daily_cap_usd <usd>`. Details: [machines.md](machines.md).
 
-## 2. A GPU grant (we sponsor it)
+## 2. A GPU grant
 
 ```sh
 logicpacks gpu login --email you@example.com          # worldwide; email stored only, never used to message you
 logicpacks gpu grant apply --idea "what you will build" --github https://github.com/<you> [--sdg 4] [--gpu "RTX 3090"]
 logicpacks gpu grant status [<id>]                     # also https://logicpacks.io/gpu/status?id=<id>
-logicpacks gpu credits                                 # 1 GPU credit = $0.01 of provider cost
+logicpacks gpu credits                                 # GPU credits are GPU time: a bigger card uses them faster
 logicpacks gpu price --gpu 3090 --minutes 60           # what it would cost at most; starts nothing
 logicpacks gpu launch --grant <id> --gpu 3090 --hours 1 [--image pytorch|cuda|comfyui|ollama] [--ssh-key ~/.ssh/id_ed25519.pub]
 logicpacks gpu status <gl_id>                          # how to get in, once running
@@ -46,8 +46,8 @@ We aim to review within 24 hours. A web application (no account) is claimed with
 The default grant is 60 credits, about 1 hour of a mid-range GPU at today's prices.
 
 How a grant box works:
-- It runs on the LogicPacks sponsor Vast account. Our provider key stays on our server (an infrastructure secret, never a user
-  key); it is never sent to you or to the box. The box only has Vast's own per-instance key, which can stop that one box.
+- It runs through our server on the machine of an independent GPU cloud host, which can fail to start or drop mid-run. Our provider key stays on our server (an infrastructure secret, never a user
+  key); it is never sent to you or to the box. The box only has a key that can stop that one box.
 - Credits are used per started minute from the moment the box is running. At zero credits or the time limit our server
   destroys the box; a guard on the box also ends it shortly after the limit. A box that fails to start costs nothing.
 - Downloads and uploads are limited to 100 GB per launch, both directions together, or 25 GB on some machines. `gpu launch` shows
@@ -69,9 +69,9 @@ How a grant box works:
 - Some GPUs open before all tools are there. Then the status says "The first 30 seconds are free", and if you stop within them it costs
   nothing, up to 3 times a day.
 - Without `--image` our server picks its standard setup (PyTorch today; this can change). Pass `--image pytorch` to always get that image.
-- Images come from an allowlist; GPUs from an allowlist (RTX 3060, 3090, 4090, A6000, L40S) on offers up to $0.80/h.
+- Images come from an allowlist; GPUs from an allowlist (RTX 3060, 3090, 4090, A6000, L40S).
 - Known crypto miners are killed and the box is ended. Usage (account, GPU, price, start, end, credits) is logged.
-- Total grant spend per day has a hard ceiling; when reached, launches wait until 00:00 UTC.
+- When no more grant GPUs can start today, `gpu launch` says so; they start again at 00:00 UTC.
 
 ## 3. From Python and notebooks
 

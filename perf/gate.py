@@ -3,6 +3,12 @@
     python3 perf/gate.py                 # builds nothing: measures dist/lp.pyz (scripts/release.py runs this after the build)
     python3 perf/gate.py --pyz X.pyz     # another build
     python3 perf/gate.py --json          # the measurements as JSON too
+    python3 perf/gate.py --baseline OLD.pyz   # timings judged against the released lp, measured in the same run
+
+Timings with --baseline (scripts/release.py passes the released lp.pyz): each run measures the new build and OLD back to back,
+so a busy computer slows both. A timing fails when the new median is more than 10% (and at least 3 ms) slower than OLD's, or
+over CEILING x its budget (the fastest run). "Slower" is the median ratio of back-to-back pairs (PAIRS_STARTUP / PAIRS_NETWORK). A command OLD does not have is held to its plain budget x CEILING. Without --baseline: the plain budgets.
+Request counts, imports and the budget file are checked the same way in both modes.
 
 Checks, each against perf/perf-budget.json:
   1. startup_ms: median wall time of `python3 lp.pyz <args>` (after a warm-up run) for --version, --help and subcommand --help;
@@ -29,6 +35,22 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUDGET = os.path.join(ROOT, "perf", "perf-budget.json")
 NEVER_FOR_CLI = ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography"]
+SLOWER, SLACK_MS, CEILING = 1.10, 3.0, 1.5
+PAIRS_STARTUP, PAIRS_NETWORK = 15, 7     # with a baseline: back-to-back pairs; a shared machine swings +-12% between single medians
+
+
+def timing_ok(new, old, limit, ratio=None, best=None):
+    """(good, note) for one timing (medians in ms). old False = no baseline run (plain budget); None = OLD cannot run this command
+    (budget x CEILING). ratio = median of the new/old ratios of back-to-back pairs (noise of the machine hits both halves of a pair);
+    best = the fastest new run, held to the ceiling (one busy moment is not a slow lp)."""
+    best = new if best is None else best
+    if old is False:
+        return new <= limit, ""
+    if old is None:
+        return best <= limit * CEILING, ", released lp has no such command; ceiling %d" % (limit * CEILING)
+    ratio = (new / old if old > 0 else 1.0) if ratio is None else ratio
+    good = (ratio <= SLOWER or new - old <= SLACK_MS) and best <= limit * CEILING
+    return good, ", released lp %.0f ms (%+.0f%% by pairs), ceiling %d" % (old, 100.0 * (ratio - 1), limit * CEILING)
 
 
 # ------------------------------------------------------------------ budget raises need BUDGET-RAISE
@@ -162,6 +184,7 @@ def main():
     pyz = os.path.join(ROOT, "dist", "lp.pyz")
     if "--pyz" in sys.argv:
         pyz = os.path.abspath(sys.argv[sys.argv.index("--pyz") + 1])
+    base = os.path.abspath(sys.argv[sys.argv.index("--baseline") + 1]) if "--baseline" in sys.argv else None
     py = os.environ.get("LP_GATE_PYTHON") or sys.executable
     budget = json.load(open(BUDGET))
     runs = int(budget.get("runs", 7))
@@ -170,7 +193,7 @@ def main():
     cwd = os.path.join(work, "gate")   # app name for deploy commands = the folder name
     os.makedirs(home)
     os.makedirs(cwd)
-    fails, report = [], {"pyz": pyz, "python": py, "startup_ms": {}, "network": {}, "never_imported": {}}
+    fails, report = [], {"pyz": pyz, "baseline": base, "python": py, "startup_ms": {}, "network": {}, "never_imported": {}}
     env = {"HOME": home, "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "en_US.UTF-8", "LP_MASTER_BACKEND": "file",
            "COLUMNS": "100"}
 
@@ -181,19 +204,31 @@ def main():
 
     try:
         _run(py, pyz, ["--version"], env, cwd)   # warm-up: unpacks the zipapp once, writes bytecode
+        if base:
+            _run(py, base, ["--version"], env, cwd)
         for args, limit in budget["startup_ms"].items():
             if args.startswith("_"):
                 continue
             a = args.split()
             _run(py, pyz, a, env, cwd)
-            ts = []
-            for _ in range(runs):
+            ts, tb, old = [], [], False
+            if base:
+                _, pb = _run(py, base, a, env, cwd)
+                old = None if pb.returncode else True
+            for i in range(max(runs, PAIRS_STARTUP) if old else runs):
+                if old and i % 2:           # the order alternates: neither build always runs second
+                    tb.append(_run(py, base, a, env, cwd)[0])
                 ms, p = _run(py, pyz, a, env, cwd)
                 ts.append(ms)
-            med = statistics.median(ts)
+                if old and not i % 2:
+                    tb.append(_run(py, base, a, env, cwd)[0])
+            med, ratio = statistics.median(ts), None
+            if old:
+                old, ratio = statistics.median(tb), statistics.median(x / y for x, y in zip(ts, tb) if y > 0)
             report["startup_ms"][args] = round(med, 1)
-            ok("startup: lp " + args, med <= limit and p.returncode == 0 and "Traceback" not in p.stderr,
-               "%.0f ms (budget %d)%s" % (med, limit, "" if p.returncode == 0 else " exit %d: %s" % (p.returncode, p.stderr[-200:])))
+            good, note = timing_ok(med, old, limit, ratio, min(ts))
+            ok("startup: lp " + args, good and p.returncode == 0 and "Traceback" not in p.stderr,
+               "%.0f ms (budget %d%s)%s" % (med, limit, note, "" if p.returncode == 0 else " exit %d: %s" % (p.returncode, p.stderr[-200:])))
 
         mods = _imports(py, pyz, [], env, cwd, code="import lp.cli")
         bad = sorted(m for m in NEVER_FOR_CLI if m in mods or any(x.startswith(m + ".") for x in mods))
@@ -210,26 +245,50 @@ def main():
         net = budget["network"]
         fake = Fake(net["delay_ms"])
         nenv = dict(env, LPD_API=fake.url, LPM_API=fake.url, LP_STATUS_URL=fake.url + "/api.json", LPD_TOKEN="lpd_gate_token")
+        def measure(z, a, cached):
+            if not cached:   # every run starts with no cached sign-in or status page
+                for f in glob.glob(os.path.join(home, ".logicpacks", "cache", "*.json")):
+                    os.remove(f)
+            before = fake.count
+            ms, p = _run(py, z, a, nenv, cwd)
+            return ms, fake.count - before, p
+
         for name, lim in net["commands"].items():
-            a = name.replace("(cached)", "").split()
-            if "(cached)" not in name:
+            a, cached = name.replace("(cached)", "").split(), "(cached)" in name
+            old = False
+            if base:   # the released lp: same warm state, and (cached) gets its own cache from its own first run
+                if not cached:
+                    subprocess.run([py, base, "--version"], env=nenv, cwd=cwd, capture_output=True)
+                old = None if measure(base, a, cached)[2].returncode else True
+            if not cached:
                 subprocess.run([py, pyz, "--version"], env=nenv, cwd=cwd, capture_output=True)   # same warm state for each
-            samples = []   # median of 3 (one busy moment on this computer is not a slow lp); requests: the most of any run
-            for _ in range(3):
-                if "(cached)" not in name:   # every run starts with no cached sign-in or status page
-                    for f in glob.glob(os.path.join(home, ".logicpacks", "cache", "*.json")):
-                        os.remove(f)
-                before = fake.count
-                ms, p = _run(py, pyz, a, nenv, cwd)
-                samples.append((ms, fake.count - before, p))
+            else:
+                measure(pyz, a, False)   # the new build fills the cache it is then measured with
+            samples, olds = [], []   # median of 3 (one busy moment on this computer is not a slow lp); requests: the most of any run
+            for i in range(PAIRS_NETWORK if old else 3):
+                if old and i % 2:           # the order alternates: neither build always runs second
+                    olds.append(measure(base, a, cached)[0])
+                    if cached:
+                        measure(pyz, a, False)   # back to the new build's own cache
+                ms, n, p = measure(pyz, a, cached)
+                samples.append((ms, n, p))
+                if old and not i % 2:
+                    olds.append(measure(base, a, cached)[0])
+                    if cached:
+                        measure(pyz, a, False)
                 if p.returncode:
                     break
             ms, n = statistics.median(x[0] for x in samples), max(x[1] for x in samples)
-            local = ms - lim["round_trips"] * net["delay_ms"]
+            rt = lim["round_trips"] * net["delay_ms"]
+            local, ratio = ms - rt, None
+            if old:
+                old = statistics.median(olds) - rt
+                ratio = statistics.median(max(1.0, x[0] - rt) / max(1.0, y - rt) for x, y in zip(samples, olds))
             report["network"][name] = {"wall_ms": round(ms, 1), "requests": n, "local_ms": round(local, 1)}
-            good = p.returncode == 0 and n <= lim["requests"] and local <= lim["local_ms"]
-            ok("network: lp " + name, good, "%d request(s) (budget %d), %.0f ms wall, %.0f ms local (budget %d)%s" % (
-                n, lim["requests"], ms, local, lim["local_ms"], "" if p.returncode == 0 else " exit %d: %s" % (p.returncode, (p.stdout + p.stderr)[-200:])))
+            tgood, note = timing_ok(local, old, lim["local_ms"], ratio, min(x[0] for x in samples) - rt)
+            good = p.returncode == 0 and n <= lim["requests"] and tgood
+            ok("network: lp " + name, good, "%d request(s) (budget %d), %.0f ms wall, %.0f ms local (budget %d%s)%s" % (
+                n, lim["requests"], ms, local, lim["local_ms"], note, "" if p.returncode == 0 else " exit %d: %s" % (p.returncode, (p.stdout + p.stderr)[-200:])))
         fake.srv.shutdown()
     finally:
         shutil.rmtree(work, ignore_errors=True)

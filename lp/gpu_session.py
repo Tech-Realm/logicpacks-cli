@@ -198,8 +198,8 @@ def prices():
     """The GPUs that can be started now, what they usually cost, and your credits. Rents nothing; works without signing in too."""
     from . import money
     d = _api("GET", "/prices", auth=False)
-    out = Prices(Info(gpu=str(m["gpu"]), vram_gb=int(m.get("vram_gb") or 0), credits_per_hour=round(float(money.credits(m["median_usd_h"])), 1))
-                 for m in d.get("models") or [] if m.get("available") and m.get("grant_ok") and m.get("median_usd_h"))
+    out = Prices(Info(gpu=str(m["gpu"]), vram_gb=int(m.get("vram_gb") or 0), credits_per_hour=round(money.per_hour(m, "median"), 1))
+                 for m in d.get("models") or [] if m.get("available") and m.get("grant_ok") and money.per_hour(m, "median"))
     out.sort(key=lambda r: r["credits_per_hour"])
     how = "Apply for GPU credits: https://logicpacks.io/gpu"
     try:

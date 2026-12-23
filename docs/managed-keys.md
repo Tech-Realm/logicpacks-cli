@@ -56,8 +56,7 @@ can call it every time an app starts. `--rotate` replaces it and the old one sto
 
 ## Models and prices
 
-`GET /v1/models` (or `logicpacks ai models`) lists what your token can use, with your price. Your price is the provider's
-price times a multiplier (4 today).
+`GET /v1/models` (or `logicpacks ai models`) lists what your token can use, with your price.
 
 - Chat: `deepseek-flash`, `deepseek-v4-pro`. Billed per token;
   streaming works and is metered the same. `GET /ai/v1/models` is the live list with prices.
@@ -77,9 +76,9 @@ curl "https://api.logicpacks.io/ai/v1/check?live=1" -H "Authorization: Bearer $L
 
 ```json
 {"ok": true, "valid": true, "enabled": true, "account": "you", "pack": "my-space/my-app", "balance_usd": 0.4998,
- "providers": {"deepseek": {"configured": true, "multiplier": 4.0, "models": ["deepseek-flash", "deepseek-v4-pro"],
+ "providers": {"deepseek": {"configured": true, "models": ["deepseek-flash", "deepseek-v4-pro"],
                             "live": {"ok": true, "ms": 510}},
-               "...": {"configured": true, "multiplier": 4.0, "models": ["seedance-2.0-mini-YH", "..."],
+               "...": {"configured": true, "models": ["..."],
                        "live": {"ok": true, "ms": 690}}},
  "gateway": {"base_url": "https://api.logicpacks.io/ai/v1", "daily_ceiling_reached": false,
              "limits": {"requests_per_minute": 60, "max_output_tokens": 8192, "max_body_bytes": 1000000}}}

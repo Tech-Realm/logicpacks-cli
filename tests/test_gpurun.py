@@ -524,6 +524,33 @@ class T(unittest.TestCase):
         self.assertEqual([c[2]["max_credits"] for c in self.api.launches()], [20, 17])   # never above what was agreed
 
     @JOBS
+    def test_a_gpu_that_ssh_cannot_reach_is_stopped_soon_and_not_rented_again(self):
+        real = gpurun.REACH_S
+        gpurun.REACH_S = 0.2
+
+        def blocked(box, cmd, *a, **k):
+            raise gpurun.Lost("ssh: connect to host 127.0.0.1 port 2222: Connection timed out")
+        try:
+            with mock.patch.object(gpurun.Box, "sh", blocked):
+                st = self.job("true")
+        finally:
+            gpurun.REACH_S = real
+        self.assertEqual((st["stage"], self.api.n, self.api.running()), ("failed", 1, []))      # stopped, and no second machine
+        self.assertIn("could not reach it over ssh", st["say"])
+        self.assertNotIn("went away", st["say"])
+
+    def test_the_price_says_the_real_top_within_the_limit(self):
+        real = FakeServer.__call__
+
+        def top(srv, m, path, body=None, auth=True):
+            d = real(srv, m, path, body, auth)
+            return dict(d, max_credits=1) if path == "/launch" and body and body.get("preview") else d
+        with mock.patch.object(FakeServer, "__call__", top):
+            t = self.say(gpurun.cmd_run, self.args("run", "--gpu", "4090", "--minutes", "6", "--max-credits", "2", "--", "true"), self.api, gpu.NAMES)
+        self.assertIn("at most 1, within your limit of 2", t)
+        self.assertIn("--max-credits 2", t)                 # the limit the person agrees to stays theirs
+
+    @JOBS
     def test_two_dead_hosts_end_plainly(self):
         self.dies_after = {1: 1, 2: 1}
         st = self.job("sleep 5")

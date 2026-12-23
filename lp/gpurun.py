@@ -33,6 +33,10 @@ START_WAIT_S = 6                      # gpu run looks so long whether the start 
 END = ("done", "failed", "stopped")
 STOPPED = "Stopped. Files saved until then are in the results folder."
 GONE = "The GPU machine went away in the middle of the job (it belongs to an outside provider)."
+REACH_S = 90                          # a machine the server calls running answers ssh at once; after this long ours cannot reach it
+NO_SSH = ("The GPU machine came up, but this computer could not reach it over ssh (port %s). Outgoing ssh seems to be blocked here, "
+          "for example by a firewall that only lets web traffic out. It was stopped at once and no second one was rented. "
+          "Try from another computer or network.")
 
 
 def base(rid=None):
@@ -56,6 +60,9 @@ def save(st, **kw):
 def ssh_key():
     k = os.path.join(base(), "id_ed25519")
     if not os.path.exists(k):
+        if not shutil.which("ssh-keygen") or not shutil.which("ssh"):
+            raise LpError("GPU jobs need the OpenSSH client (ssh and ssh-keygen), and this computer does not have it. "
+                          "Install it (Debian/Ubuntu: sudo apt-get install openssh-client) and try again. Nothing was rented.")
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "lp-gpu-run", "-f", k], check=True, stdin=subprocess.DEVNULL)
     with open(k + ".pub") as f:
         return k, f.read().strip()
@@ -64,10 +71,11 @@ def ssh_key():
 # ------------------------------------------------------------------ price first
 def estimate(api, gpu, minutes):
     """(about, at most) in credits. The server never bills above 'at most': it is sent along as max_credits."""
-    med = next((r.get("median_usd_h") for r in api("GET", "/prices", auth=False).get("models") or [] if r.get("gpu") == gpu), None)
+    from . import money
+    med = next((money.per_hour(r, "median") for r in api("GET", "/prices", auth=False).get("models") or [] if r.get("gpu") == gpu), None)
     if not med:
         return None, None
-    about = med * 100 / 60.0 * minutes
+    about = med / 60.0 * minutes
     return max(1, int(about + 0.999)), max(1, int(about * 1.3 + 0.999))
 
 
@@ -222,7 +230,10 @@ def cmd_run(a, api, names):
     bal = int(p.get("balance") or 0)             # from here and not from /credits, which an lp login key may not read
     if bal < 1:
         raise LpError("no GPU credits left. Ask for a grant or use Rebalance: https://logicpacks.io/access")
-    say = "%s for up to %d minutes: about %d GPU credits, at most %d. You have %d." % (gpu, a.minutes, about, most, bal)
+    top = p.get("max_credits")                   # what these minutes on the machines free now really cost at most; the owner's question shows it too
+    top = top if isinstance(top, int) and 0 < top < most else None
+    say = "%s for up to %d minutes: about %d GPU credits, at most %s. You have %d." % (
+        gpu, a.minutes, min(about, top or about), "%d, within your limit of %d" % (top, most) if top else most, bal)
     if bal < about:
         say += " That pays for about %d minutes; the GPU stops when the credits are used up." % (bal * a.minutes // about)
     gb, mins = p.get("limit_gb"), int(p.get("minutes") or a.minutes)
@@ -531,12 +542,24 @@ def attempt(st, api):
     if d.get("state") != "running":
         raise LpError("no GPU came up: %s" % (d.get("end_reason") or "try again in a few minutes"))
     box = Box(d, base(st["id"]))
-    for _ in range(20):
+    t0, why = time.time(), None
+    while True:
         try:
             box.sh("true", timeout=20)
             break
-        except Lost:
-            time.sleep(3)
+        except Lost as e:
+            why = e
+        if asked_to_stop(st["id"]):
+            raise Stopped()
+        if time.time() - t0 > REACH_S:
+            v = view()
+            if v.get("state") in ("destroyed", "failed"):
+                raise over(v)
+            if not st.get("started"):           # never reached: a blocked way out, not a lost machine. Another one would cost the same for nothing
+                port = (re.match(r"^ssh -p (\d+) ", d.get("ssh") or "") or [None, "?"])[1]
+                raise LpError(NO_SSH % port)
+            raise why
+        time.sleep(3)
     if not st.get("started"):
         save(st, stage="uploading", store=bool(d.get("file_store")) and box.sh("command -v lp-save").returncode == 0)
         send(box, st["up"])

@@ -3,7 +3,18 @@
 All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks keys. Versions are the PyPI versions of
 [`logicpacks`](https://pypi.org/project/logicpacks/); each has a matching GitHub release with checksums from 1.0.21 on.
 
-**Release policy:** at most one release a day, batched, each with notes here. A second release the same day only for a security fix or a broken install, and its GitHub release notes say why.
+**Release policy:** Releases are batched, each with notes here.
+
+## 1.0.32 (2026-12-23)
+
+- `lp gpu credits` says what GPU credits are: GPU time, and a bigger card uses them faster. `unit` and the dollar value are no longer part of it, also with `--json`; `balance` stays.
+- In a LogicPacks workspace: when the workspace gets a new key while `lp` runs, for example during `lp deploy`, the command goes on with the new one.
+- `lp deploy ci --set-secrets` asks our server about the key first and saves only one that can deploy. Otherwise it saves nothing, says why and ends with an error. In a workspace it never takes the workspace's own AI key.
+- `lp gpu price` works without an SSH key of your own, for example in a new workspace. It never starts anything.
+- `lp gpu run`: when the GPU comes up but this computer can't reach it over ssh, for example behind a firewall that only lets web traffic out, the job stops within about a minute and a half and says so. It used to wait for minutes, take the machine for lost and ask for a second one.
+- `lp gpu run` shows what the job can really cost at most next to your limit, for example "at most 1, within your limit of 2", the same number as the owner's question in a workspace.
+- `lp gpu run` says plainly when the OpenSSH client is missing, instead of failing with an error from Python.
+- `lp deploy` shows a line every 20 seconds while packages install, the frontend builds or the upload runs, also through a pipe, and keeps their output. When the system ends a step for lack of memory, it says so.
 
 ## 1.0.31 (2026-12-22)
 
@@ -58,7 +69,7 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 - Faster: `lp --version` and `lp --help` start in about 30-45 ms (were about 330 ms), a command's `--help` in about 50 ms, and in a LogicPacks workspace `lp --version` takes about 0.2 s (was 2.5 s). The installed `lp.pyz` unpacks itself once into `~/.logicpacks/cache` so Python keeps its compiled files, and lp builds only the command you run.
 - Faster network commands: one kept-alive connection per server for the whole command, your sign-in (`whoami`) is reused for 30 s, independent server calls run at the same time (`deploy status`, `credits`, `keys status`, `whoami`), the invite and update checks run in the background at most once an hour / once a day, and the keychain is read once per command. `lp deploy delete` no longer starts `wrangler` (it was 5-10 s): your Cloudflare sign-in is read from its files.
 - `--json` output of these commands is unchanged.
-- Prices and balances are shown in credits (1 credit = 0.01 of what LogicPacks charges, the unit of workspaces and GPU credits) and AI balances also as tokens: `lp gpu prices`, `gpu credits`, `gpu launch`, `gpu status`, `ai check`, `ai models`, `credits`, `ai token`, `access-keys ls` and `workspace ls / spend / down / offers`. New flags `gpu launch --max-credits N --max-credits-h N`, `ai token --cap-credits --day-cap-credits`, `ai sponsor --per-user-credits --total-credits`, `access-keys --day-credits --total-credits`, and `workspace config daily_cap_credits | max_credits_h`; the older dollar flags keep working. In `--json` of the gpu, ai, credits and access-keys commands, dollar fields are replaced by credit fields (`<x>_usd` -> `<x>_credits`, `<x>_usd_h` -> `<x>_credits_h`, `dph` -> `credits_per_hour`; `usd_equivalent` and the provider `multiplier` are left out). Operators can set `LP_MONEY=usd` to see dollars.
+- Prices and balances are shown in credits and AI balances also as tokens: `lp gpu prices`, `gpu credits`, `gpu launch`, `gpu status`, `ai check`, `ai models`, `credits`, `ai token`, `access-keys ls` and `workspace ls / spend / down / offers`. New flags `gpu launch --max-credits N --max-credits-h N`, `ai token --cap-credits --day-cap-credits`, `ai sponsor --per-user-credits --total-credits`, `access-keys --day-credits --total-credits`, and `workspace config daily_cap_credits | max_credits_h`; the older dollar flags keep working. In `--json` of the gpu, ai, credits and access-keys commands, dollar fields are replaced by credit fields (`<x>_usd` -> `<x>_credits`, `<x>_usd_h` -> `<x>_credits_h`, `dph` -> `credits_per_hour`; `usd_equivalent` is left out). Operators can set `LP_MONEY=usd` to see dollars.
 - Operators: `lp admin give @handle N` and `lp admin event-code`.
 - A performance budget (`perf/perf-budget.json`, checked by `perf/gate.py`) is now part of every release.
 
@@ -105,7 +116,7 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 - `lp machine`: the Proxmox provider is now called `proxmox` (`lp machine add NAME --proxmox user@host`) and the sandbox VM
   provider `sandbox` (`--sandbox-host`, `lp machine sandbox-host up|status|build`). Saved configs, machine records and scripts
   that use the earlier names keep working.
-- Deploy and Machines help text: the free tier "runs on community hardware"; Deploy is early access in limited regions.
+- Deploy and Machines help text: Deploy is early access in limited regions.
 
 ## 1.0.22 (2026-12-06)
 
@@ -123,23 +134,23 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
   turn counts and salted hashes of message ids (to never count a turn twice); never prompts, code, paths, replies or raw ids.
   `stats project add` (name, public repo, UN SDG), `stats github` (public gist signed by your key through your own `gh`; no
   GitHub token is sent or stored), `stats board`, `stats delete`. Public board: logicpacks.io/leaderboard.
-- LogicPacks Deploy (early access, limited regions, on our own hardware, no uptime promise): `logicpacks deploy` finds the frontend (Vite, static, Next static export)
+- LogicPacks Deploy (early access, limited regions, no uptime promise): `logicpacks deploy` finds the frontend (Vite, static, Next static export)
   and the backend (FastAPI, Flask, Express) and deploys the frontend to YOUR Cloudflare Pages (wrangler, your token from the
   local vault; never sent to us) and the backend to LogicPacks Deploy. `deploy login cloudflare` (pre-filled token link,
   `--from-clipboard`), `deploy login logicpacks`, branch previews, `env set`, `domain add` (DNS through your own token; a
   backend domain uses a tunnel created in your account), `status`, `logs`, `rollback`, `stop`, `delete`, `ci` (GitHub
   Action: main -> production, branches -> previews, deleted branch -> preview removed), `plan`, `waitlist`; MCP tools
   `deploy`, `deploy_status`, `deploy_logs`, `deploy_rollback`, `deploy_delete`, `deploy_env_set`, `deploy_domain`, `deploy_ci`.
-- GPUs: `logicpacks gpu prices` (live hourly prices from community GPU providers, Vast.ai, as-is). Bring your own provider
+- GPUs: `logicpacks gpu prices` (live hourly prices). Bring your own provider
   account: `logicpacks gpu launch --gpu 4090 --hours 1 --max-spend 1` rents on YOUR Vast account with the key from your local
   vault (never sent to us), with a $/h ceiling, a spend cap and auto-stop at the hour limit (opt-in: `machine config allow_rent
-  true`). GPU grants: `logicpacks gpu login`, `gpu grant apply|status|claim`, `gpu credits` (1 GPU credit = $0.01 of provider
-  cost), `gpu launch --grant <id>` runs on the LogicPacks sponsor account through our server, billed per started minute and
+  true`). GPU grants: `logicpacks gpu login`, `gpu grant apply|status|claim`, `gpu credits` (GPU credits are GPU
+  time: a bigger card uses them faster), `gpu launch --grant <id>` runs on our account through our server, billed per started minute and
   stopped at zero credits or the time limit; allowlisted images only (pytorch, cuda, comfyui, ollama), your own SSH key.
   `gpu status`, `gpu stop`, operator `gpu admin grants|approve|reject|launches`. MCP tools `gpu_prices`, `gpu_grant_apply`,
   `gpu_grant_status`, `gpu_credits`.
-- LogicPacks Machines (hosted, early access): `logicpacks machine up` gives you a persistent Linux machine on LogicPacks
-  community hardware, reachable with plain ssh (`ssh -p 2200 m.logicpacks.io`), with snapshots and archive storage. `--from
+- LogicPacks Machines (hosted, early access): `logicpacks machine up` gives you a persistent Linux machine,
+  reachable with plain ssh (`ssh -p 2200 m.logicpacks.io`), with snapshots and archive storage. `--from
   python|node|ai|cyber` (official images or your own snapshots), `--repo github.com/o/r` (repo cloned), `machine ssh`,
   `snapshot`, `snapshots`, `restore`, `archive`, `stop`, `start`, `destroy`, `credits`, `keys`, `ports add`, `images`. Without an
   account, `machine up` creates a guest account tied to your ssh key. Same account and credits as LogicPacks Deploy. MCP tools

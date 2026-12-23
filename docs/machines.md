@@ -210,13 +210,13 @@ Measured: tunnel registered and the hostname answered with the Cloudflare Access
 
 | image | where | result |
 |---|---|---|
-| blender-gpu | Vast RTX 3090 ($0.195/h); GTX 1070 via the pack check ($0.005 total) | OptiX render 960x540 / 128 samples in 5.5 s (3090), 11.2 s (1070) |
-| comfyui | Vast RTX 4090 ($0.408/h) | Wan 2.2 TI2V 5B, 49 frames 640x352 in 22.5 s (after 21 GB of model downloads) |
+| blender-gpu | Vast RTX 3090; GTX 1070 via the pack check | OptiX render 960x540 / 128 samples in 5.5 s (3090), 11.2 s (1070) |
+| comfyui | Vast RTX 4090 | Wan 2.2 TI2V 5B, 49 frames 640x352 in 22.5 s (after 21 GB of model downloads) |
 | chrome | proxmox LXC | Chrome 158 via CDP opened example.com and screenshotted it (also the pack check) |
 | dev | proxmox LXC | node 22.12, bun 1.4.5, python 3.11, uv, docker hello-world |
 | android | proxmox emulator | Android 11 booted in ~64 s, Chrome opened a page; adb worked through the tunnel |
 | media | sandbox VM and proxmox | espeak -> ffmpeg -> faster-whisper tiny transcribed "hello from the logic packs media machine" |
-| idle guard | Vast | an idle machine destroyed itself through the Vast API ~15 min after the last activity (verified: instance gone); a box `lp` could not reach also ended itself after 15 min ($0.014) |
+| idle guard | Vast | an idle machine destroyed itself through the Vast API ~15 min after the last activity (verified: instance gone); a box `lp` could not reach also ended itself after 15 min |
 
 GPU notes: images based on `nvidia/cuda` register CUDA "compat" libraries that break `cuInit` on GeForce cards with an older
 host driver; `lib.sh` (`gpu_fix`) removes them on consumer GPUs. The comfyui image upgrades torch to >= 2.7 (cu126 wheels,

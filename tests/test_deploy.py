@@ -311,6 +311,31 @@ class AppsTest(unittest.TestCase):
         rc, out, _ = self.lp("--path", self.proj, "--json")
         self.assertNotEqual(rc, 0)
         self.assertIn(self.refuse, json.loads(out)["error"])
+class BuildStepTest(unittest.TestCase):
+    """A slow build step says it is still going; a killed one says why (an out-of-memory kill used to give an empty error)."""
+    def setUp(self):
+        self.said, self.tick = [], deploy.STEP_TICK
+        self.say, deploy.say = deploy.say, lambda *a: self.said.append(" ".join(map(str, a)))
+        deploy.STEP_TICK = 0.5
+
+    def tearDown(self):
+        deploy.say, deploy.STEP_TICK = self.say, self.tick
+
+    def test_slow_step_shows_progress(self):
+        r = deploy._run_step([sys.executable, "-c", "import time; print('hello'); time.sleep(1.4)"], "building")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("hello", r.stdout)
+        self.assertGreaterEqual(len([x for x in self.said if x.startswith("  still building")]), 2, self.said)
+
+    def test_killed_step_names_memory(self):
+        r = deploy._run_step([sys.executable, "-c", "import os, signal; print('partial', flush=True); os.kill(os.getpid(), signal.SIGKILL)"], "installing packages")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("partial", r.stdout)
+        self.assertIn("ran out of memory", r.stdout)
+        r = deploy._run_step(["sh", "-c", "exit 137"], "building")
+        self.assertIn("ran out of memory", r.stdout)
+        r = deploy._run_step(["sh", "-c", "echo bad; exit 2"], "building")
+        self.assertNotIn("memory", r.stdout)
 
 
 if __name__ == "__main__":

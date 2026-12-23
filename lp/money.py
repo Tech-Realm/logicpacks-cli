@@ -1,6 +1,6 @@
 """People see credits and tokens, never dollars.
 
-1 credit = 0.01 of what LogicPacks charges (the unit of the launcher and of GPU credits). AI balances also show as tokens
+Credits are the unit of the launcher and of the GPU commands. AI balances also show as tokens
 at TOKENS_PER_USD (the rate logicpacks.io/access and lp agent use). Dollars are shown only when asked for explicitly:
 LP_MONEY=usd (operators). Inside a workspace lpws sets LP_MONEY=credits; credits are also the default everywhere else.
 
@@ -20,6 +20,15 @@ def usd():
 
 def credits(v):
     return float(v or 0) / CREDIT_USD
+
+
+def per_hour(row, which):
+    """Credits per hour of a price row: 'median' or 'lowest'. Older servers send dollars only. None when it has no price."""
+    v = row.get(which + "_credits_h")
+    if v is not None:
+        return float(v)
+    v = row.get(which + "_usd_h")
+    return None if v is None else credits(v)
 
 
 def cr(v, unit=""):

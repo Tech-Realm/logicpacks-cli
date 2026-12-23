@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -137,6 +138,19 @@ def cf_connected():
         return False
 
 
+def workspace_token(old):
+    """Inside a LogicPacks workspace: its token as it is now, when this program started with one that was replaced since (someone
+    lost access). Only for a token that came from the workspace itself, never for a person's or a CI's own one."""
+    if not os.environ.get("LP_MACHINE") or os.environ.get("LPD_TOKEN") != old:
+        return None
+    try:
+        with open(os.path.join(os.environ.get("LPM_RUN", "/lpm-run"), "env")) as f:
+            m = re.search(r"^export LPD_TOKEN=(\S+)$", f.read(), re.M)
+    except OSError:
+        return None
+    return m.group(1) if m and m.group(1) != old else None
+
+
 def lpd_token():
     """A deploy token (LogicPacks machines, older sign-ins, app-scoped CI tokens) or this computer's LogicPacks key (lp login)."""
     t = secret(LPD_KEY, ["LPD_TOKEN", "LOGICPACKS_DEPLOY_TOKEN"]) or secret("LOGICPACKS_API_KEY", ["LOGICPACKS_API_KEY"])
@@ -228,6 +242,11 @@ def lpd(method, path, body=None, raw=None, token=None, timeout=120, auth=True):
     if raw is not None:
         h["Content-Type"] = "application/gzip"
     code, d = http(method, API + path, body, h, raw=raw, timeout=timeout)
+    if code == 401 and auth and not token:      # refused before anything was done: this workspace may have a new token by now
+        new = workspace_token(h["Authorization"][7:])
+        if new:
+            os.environ["LPD_TOKEN"] = new
+            code, d = http(method, API + path, body, dict(h, Authorization="Bearer " + new), raw=raw, timeout=timeout)
     if code >= 300:
         why = d.get("error") or d
         if d.get("error") == "origin_offline" and d.get("message"):   # our servers are restarting
@@ -243,7 +262,7 @@ def me(timeout=120):
     import hashlib
     tok = lpd_token()
     return util.cached("me-" + hashlib.sha256(tok.encode()).hexdigest()[:16], util.ME_TTL,
-                       lambda: lpd("GET", "/v1/me", token=tok, timeout=timeout))
+                       lambda: lpd("GET", "/v1/me", timeout=timeout))
 
 
 def account_id(token=None):
@@ -596,6 +615,38 @@ def _npm():
     return shutil.which("npm") or shutil.which("npm.cmd")
 
 
+STEP_TICK = 20      # seconds between "still ..." lines while a slow build step runs
+
+
+def _run_step(cmd, what, **kw):
+    """A build step (npm install, npm run build, wrangler): its output kept (the last 400 lines), a line every STEP_TICK
+    s while it runs (on a small machine npm install + next build took minutes with no text and looked frozen), and a
+    plain sentence when it was killed (an out-of-memory kill used to end in an empty "npm install failed:")."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **kw)
+    import collections
+    tail = collections.deque(maxlen=400)
+    rd = threading.Thread(target=lambda: tail.extend(p.stdout), daemon=True)
+    rd.start()
+    t0 = time.time()
+    while True:
+        try:
+            p.wait(timeout=STEP_TICK)
+            break
+        except subprocess.TimeoutExpired:
+            s = int(time.time() - t0)
+            say("  still %s (%s) ..." % (what, "%d min %02d s" % (s // 60, s % 60) if s >= 60 else "%d s" % s))
+    rd.join(5)
+    out = "".join(tail)
+    code = p.returncode
+    sig = -code if code < 0 else code - 128 if code in (137, 143) else 0
+    if sig == 9:
+        out += ("\n[%s was killed (SIGKILL). Most often the machine ran out of memory: close other programs (OpenCode, "
+                "dev servers) or use a bigger workspace, then try again]" % what)
+    elif sig:
+        out += "\n[%s was stopped by signal %d]" % (what, sig)
+    return subprocess.CompletedProcess(cmd, code, out, "")
+
+
 def build_frontend(fe, api_url):
     d = fe["dir"]
     if not fe.get("build"):
@@ -614,11 +665,11 @@ def build_frontend(fe, api_url):
     if not os.path.isdir(os.path.join(d, "node_modules")):
         say("  installing frontend packages ...")
         cmd = [npm, "ci"] if os.path.exists(os.path.join(d, "package-lock.json")) else [npm, "install"]
-        r = subprocess.run(cmd + ["--no-audit", "--no-fund"], cwd=d, env=env, capture_output=True, text=True)
+        r = _run_step(cmd + ["--no-audit", "--no-fund"], "installing packages", cwd=d, env=env)
         if r.returncode != 0:
             raise LpError("npm install failed:\n" + (r.stdout + r.stderr)[-2000:])
     say("  building frontend (%s) ..." % fe["kind"])
-    r = subprocess.run([npm, "run", "build"], cwd=d, env=env, capture_output=True, text=True)
+    r = _run_step([npm, "run", "build"], "building", cwd=d, env=env)
     if r.returncode != 0:
         raise LpError("frontend build failed:\n" + (r.stdout + r.stderr)[-3000:])
     out = os.path.join(d, fe["out"])
@@ -645,8 +696,8 @@ def deploy_frontend(fe, name, branch, api_url):
     pbranch = "main" if branch in PROD else branch
     say("  uploading to your Cloudflare Pages project %s (branch %s) ..." % (name, pbranch))
     env = dict(cflogin.env(), CLOUDFLARE_API_TOKEN=tok, CLOUDFLARE_ACCOUNT_ID=acc, CI="1")
-    r = subprocess.run(cflogin.wrangler() + ["pages", "deploy", out, "--project-name", name, "--branch", pbranch,
-                        "--commit-dirty=true"], env=env, capture_output=True, text=True)
+    r = _run_step(cflogin.wrangler() + ["pages", "deploy", out, "--project-name", name, "--branch", pbranch,
+                   "--commit-dirty=true"], "uploading", env=env)
     if r.returncode != 0:
         raise LpError("wrangler pages deploy failed:\n" + (r.stdout + r.stderr)[-3000:])
     m = re.findall(r"https://[a-z0-9.-]+\.pages\.dev", r.stdout + r.stderr)
@@ -1556,7 +1607,7 @@ def _cloudflare_cleanup(name, tunnels, only_ours=False):
 
 # ------------------------------------------------------------------ CI
 WORKFLOW_KEY = """# LogicPacks Deploy: main -> production, every other branch -> a preview; deleting a branch removes its preview.
-# One secret: LOGICPACKS_API_KEY (a LogicPacks key with "Machines and apps", from logicpacks.io/access?tab=keys).
+# One secret: LOGICPACKS_API_KEY (a LogicPacks key with "Workspaces and apps", from logicpacks.io/access?tab=keys).
 name: logicpacks-deploy
 on:
   push:
@@ -1672,6 +1723,58 @@ def cmd_ci(a):
     return _out({"workflow": p, "commands": out_cmds, "secrets_set": bool(a.set_secrets)}, "\n".join(lines))
 
 
+KEYS_PAGE = "https://logicpacks.io/access?tab=keys"
+# What the server says about a key (the field "kind" of GET /v1/me, never its sentence) -> why it can't be the repo's key.
+KEY_NO = {
+    "ai_only": "it is the AI key of a workspace: it can't deploy, and it ends when the workspace stops",
+    "inside_only": "it only works inside its own workspace",
+    "service_off": "\"Workspaces and apps\" is switched off for it",
+    "invalid_token": "it is not valid (any more)",
+    "key_expired": "it has expired",
+    "account_blocked": "its account is blocked",
+    "no_account": "its account has no workspaces or apps yet: open https://logicpacks.io/m once, then try again",
+    "key_day_limit": "it has reached its limit for today, so it can't be checked now: try again tomorrow, or raise its limit",
+}
+
+
+def _workspace_ai_key():
+    """The AI key this workspace has right now; None on a person's computer."""
+    try:
+        with open(os.path.join(os.environ.get("LPM_RUN", "/lpm-run"), "ai")) as f:
+            m = re.search(r"^(?:export )?LOGICPACKS_API_KEY=[\"']?([^\s\"']+)", f.read(), re.M)
+    except OSError:
+        return None
+    return m.group(1) if m else None
+
+
+def ci_key(repo):
+    """The person's own LogicPacks key for a repo secret, checked with the server first: one that can't deploy is never saved."""
+    how = "Make one with only \"Workspaces and apps\" on %s, then run: gh secret set LOGICPACKS_API_KEY%s" % (KEYS_PAGE, repo)
+    env, stored, box = os.environ.get("LOGICPACKS_API_KEY"), None, _workspace_ai_key()
+    try:
+        stored = _vault().get("LOGICPACKS_API_KEY")
+    except Exception:
+        pass
+    inside = bool(os.environ.get("LP_MACHINE"))      # there the environment has the workspace's AI key
+    key = next((k for k in ((stored, env) if inside else (env, stored)) if k and k != box), None)
+    if not key:
+        raise LpError("The workflow file is written, but no secret was saved: %s. %s" % (
+            "this workspace has only its own AI key, which can't deploy" if inside else "there is no LogicPacks key on this computer", how))
+    try:
+        code, d = http("GET", API + "/v1/me", None, {"Authorization": "Bearer " + key}, timeout=30)
+    except LpError:
+        code, d = 0, {}
+    d = d if isinstance(d, dict) else {}
+    if code == 200 and d.get("handle"):
+        return key
+    why = KEY_NO.get(d.get("kind")) if 400 <= code < 500 else None
+    if not why:
+        raise LpError("The workflow file is written, but no secret was saved: the key on this computer could not be checked%s. Run the same command again later."
+                      % (" (the server said %d)" % code if code else ": no answer from the server"))
+    raise LpError("The workflow file is written, but no secret was saved. The key on this computer can't be used: %s. %s"
+                  % (why, "" if d["kind"] in ("no_account", "key_day_limit", "account_blocked") else how))
+
+
 def cmd_ci_key(a, root, name):
     pip = a.pip or "logicpacks>=1.0.26"
     p = os.path.join(root, ".github", "workflows", "logicpacks-deploy.yml")
@@ -1681,20 +1784,18 @@ def cmd_ci_key(a, root, name):
     repo = (" --repo " + a.repo) if a.repo else ""
     lines = ["wrote %s" % os.path.relpath(p, root), ""]
     if a.set_secrets:
-        key = secret("LOGICPACKS_API_KEY", ["LOGICPACKS_API_KEY"])
-        if not key:
-            raise LpError("no LogicPacks key on this computer: run `lp login` first (or paste a key with gh secret set LOGICPACKS_API_KEY)")
         if not shutil.which("gh"):
             raise LpError("GitHub CLI (gh) is needed for --set-secrets")
+        key = ci_key(repo)
         r = subprocess.run(["gh", "secret", "set", "LOGICPACKS_API_KEY"] + (["--repo", a.repo] if a.repo else []), input=key, cwd=root,
                            capture_output=True, text=True)
         if r.returncode != 0:
             raise LpError("gh secret set failed: %s" % r.stderr[-500:])
         lines.append("Repo secret LOGICPACKS_API_KEY set with your gh login (this computer's key; a separate key per repo is")
-        lines.append("cleaner: make one with only \"Machines and apps\" on logicpacks.io/access?tab=keys).")
+        lines.append("cleaner: make one with only \"Workspaces and apps\" on logicpacks.io/access?tab=keys).")
     else:
         lines += ["Set ONE repo secret (no Cloudflare token needed):",
-                  "  gh secret set LOGICPACKS_API_KEY%s     # paste a key from logicpacks.io/access?tab=keys (Machines and apps)" % repo,
+                  "  gh secret set LOGICPACKS_API_KEY%s     # paste a key from logicpacks.io/access?tab=keys (Workspaces and apps)" % repo,
                   "  (or: lp deploy ci --set-secrets   uses this computer's lp login key)"]
     lines += ["", "Then commit .github/workflows/logicpacks-deploy.yml and push: main -> production, other branches -> previews,",
               "a deleted branch removes its preview."]

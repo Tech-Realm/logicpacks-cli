@@ -1,5 +1,5 @@
 {
-  "_rule": "A release is refused when lp is over these budgets (perf/gate.py, run by scripts/release.py). Raising any number here needs a line starting with BUDGET-RAISE in the commit message that raises it (say why). Timings: median of `runs` runs of the built lp.pyz on the release Mac, after one warm-up run.",
+  "_rule": "A release is refused when lp is over these budgets (perf/gate.py, run by scripts/release.py). With the released lp as baseline (the usual case), a timing may instead be up to 10% (at least 3 ms) slower than the released lp measured in the same run, and never over 1.5x its budget. Raising any number here needs a line starting with BUDGET-RAISE in the commit message that raises it (say why). Timings: median of `runs` runs of the built lp.pyz on the release Mac, after one warm-up run.",
   "runs": 7,
   "startup_ms": {
     "--version": 50,

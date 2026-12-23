@@ -128,12 +128,21 @@ class Credits(unittest.TestCase):
         if self.old is not None:
             os.environ["LP_MONEY"] = self.old
 
+    def test_price_rows_in_credits_or_dollars(self):
+        from lp import gpurun
+        for row in ({"median_credits_h": 48.0}, {"median_usd_h": 0.48}, {"median_credits_h": 48.0, "median_usd_h": 9}):
+            self.assertAlmostEqual(money.per_hour(row, "median"), 48)
+            api = lambda *a, **k: {"models": [dict(row, gpu="RTX 4090")]}
+            self.assertEqual(gpurun.estimate(api, "RTX 4090", 30), (24, 32))
+        self.assertIsNone(money.per_hour({}, "median"))
+        self.assertEqual(money.scrub({"lowest_credits_h": 4.3, "lowest_usd_h": 9}), {"lowest_credits_h": 4.3})
+
     def test_people_see_credits(self):
         self.assertEqual(money.money(0.123, "/h"), "12.3 credits/h")
         self.assertEqual(money.money(2.7246), "272 credits")
         self.assertEqual(money.money(0.004), "0.4 credits")
         self.assertNotIn("$", money.money(2.7246))
-        d = {"handle": "a", "balance_usd": 2.5, "dph": 0.2, "usd_equivalent": 1.05, "providers": {"x": {"multiplier": 4, "on": 1}},
+        d = {"handle": "a", "balance_usd": 2.5, "dph": 0.2, "usd_equivalent": 1.05, "providers": {"x": {"multiplier": 2, "on": 1}},
              "rows": [{"lowest_usd_h": 0.1, "gpu": "3090"}], "price_usd": {"in": 0.5}}
         s = money.scrub(d)
         self.assertEqual(s["balance_credits"], 250.0)
@@ -161,6 +170,23 @@ class BudgetRule(unittest.TestCase):
         self.assertTrue(gate.raised(old, dict(old, runs=3)))
         self.assertTrue(gate.raised(old, dict(old, never_imported={"--help": ["ssl"]})))
         self.assertEqual(gate.raised(old, dict(old, _rule="y")), [])
+
+    def test_timing_against_the_released_lp(self):
+        sys.path.insert(0, os.path.join(ROOT, "perf"))
+        import gate
+        self.assertTrue(gate.timing_ok(50, False, 50)[0])          # no baseline: the plain budget
+        self.assertFalse(gate.timing_ok(51, False, 50)[0])
+        self.assertTrue(gate.timing_ok(120, 110, 100)[0])          # a busy computer: both slow, new not 10% slower
+        self.assertFalse(gate.timing_ok(130, 110, 100)[0])         # more than 10% slower than the released lp
+        self.assertTrue(gate.timing_ok(33, 30, 50)[0])             # small numbers: 3 ms of slack
+        self.assertFalse(gate.timing_ok(34, 30, 50)[0])
+        self.assertFalse(gate.timing_ok(151, 150, 100)[0])         # never over 1.5x the budget
+        self.assertTrue(gate.timing_ok(140, None, 100)[0])         # the released lp has no such command: the ceiling
+        self.assertFalse(gate.timing_ok(151, None, 100)[0])
+        self.assertTrue(gate.timing_ok(141, 124, 150, ratio=1.02, best=120)[0])   # medians 14% apart, pairs say 2%: noise
+        self.assertFalse(gate.timing_ok(141, 124, 150, ratio=1.14, best=120)[0])  # pairs say 14%: slower
+        self.assertTrue(gate.timing_ok(160, 150, 100, ratio=1.0, best=140)[0])    # one busy run over the ceiling, the fastest under it
+        self.assertFalse(gate.timing_ok(160, 150, 100, ratio=1.0, best=151)[0])
 
 
 if __name__ == "__main__":

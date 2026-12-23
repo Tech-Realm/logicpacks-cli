@@ -249,7 +249,7 @@ def admin(a):
             print("No event code yet: lp admin event-code --rotate")
             return 1
         import time as _t
-        print("%s  (%s)  %d of %d used, %d people have the plan, about $%.2f our cost, ends %s%s" % (
+        print("%s  (%s)  %d of %d used, %d people have the plan, about $%.2f, ends %s%s" % (
             r["code"], r["state"], r["uses"], r["cap"], r["people"], r["cost_usd"], _t.strftime("%Y-%m-%d", _t.gmtime(r["expires"])),
             ", note: " + r["note"] if r.get("note") else ""))
         return 0
@@ -267,7 +267,7 @@ def admin(a):
         if r.get("needs_confirm"):
             print(r.get("text") or "Needs --yes")
             return 1
-        print("@%s got $%g of credits at our cost: %s" % (r["handle"], r["usd"], ", ".join("%s %s" % (k, "{:,}".format(v)) for k, v in (r.get("moves") or {}).items())))
+        print("@%s got $%g of credits: %s" % (r["handle"], r["usd"], ", ".join("%s %s" % (k, "{:,}".format(v)) for k, v in (r.get("moves") or {}).items())))
         return 0
     r = client.Registry().post("/v1/spaces/%s/approve" % a.space, {"approve": a.action == "approve"})
     print("%s is now %s" % (r["id"], r["visibility"]))

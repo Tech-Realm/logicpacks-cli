@@ -116,6 +116,20 @@ class T(unittest.TestCase):
         with self.assertRaises(LpError):
             gpu.cmd_launch(parse("gpu", "launch", "--credits", "--image", "evil/miner"))
 
+    def test_credits_are_gpu_time_not_money(self):
+        import contextlib, io
+        for js in (False, True):
+            for env in ({}, {"LP_MONEY": "usd"}):
+                out = io.StringIO()
+                with mock.patch.object(gpu, "api", lambda *a, **k: {"handle": "a", "balance": 60, "usd_equivalent": 0.6, "unit": "1 credit = $0.01"}), \
+                     mock.patch.dict(gpu.D.OUT, {"json": js}), mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out):
+                    gpu.cmd_credits(None)
+                self.assertIn("60", out.getvalue())
+                self.assertNotIn("usd", out.getvalue())
+                self.assertNotIn("$", out.getvalue())
+                if not js:
+                    self.assertIn("GPU credits are GPU time: a bigger card uses them faster", out.getvalue())
+
     def test_first_sponsored_launch_prints_notice_once(self):
         import io
         a = parse("gpu", "launch", "--credits", "--gpu", "3060", "--yes")

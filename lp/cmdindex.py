@@ -110,8 +110,7 @@ TOP = [('mcp', [], 'MCP server (Pack Mode) for Claude Code, Codex, OpenCode, Cur
  ('contributor', [], 'maintainers: grant|revoke an outside contributor temporary real access (overlay profile)', True),
  ('admin',
   [],
-  'registry admin: approve public spaces; give @handle <usd> (credits at our cost, the person rebalances); event-code '
-  '[--rotate]',
+  'registry admin: approve public spaces; give @handle <usd> (credits, the person rebalances); event-code [--rotate]',
   True),
  ('revoke', [], 'revoke grants for a key (all, or --from a user)', True),
  ('grants', [], 'list grants (given and received)', True),
