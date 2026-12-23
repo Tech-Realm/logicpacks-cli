@@ -84,8 +84,8 @@ def call(method, path, body=None, token=None, sign=True, timeout=40):
     if sign and not token and "/account/" in path:
         token = machine_token()        # a machine that nobody signed in to: its own token reads the owner's account
         if token and method != "GET":
-            raise LpError("this workspace's token reads your credits and calls models; to make or revoke tokens sign in: "
-                          "logicpacks login --handle <name>")
+            raise LpError("this workspace's token reads your credits and calls models; make or revoke tokens on your own computer "
+                          "or on your account page: https://logicpacks.io/access")
     if body is not None and sign and not token:
         body = dict(body, nonce=os.urandom(6).hex())       # the gateway refuses the same signed write twice
     data = json.dumps(body).encode() if body is not None else b""
@@ -111,6 +111,8 @@ def call(method, path, body=None, token=None, sign=True, timeout=40):
             code = err.get("code") if isinstance(err, dict) else None
         except Exception:
             msg, code = e.reason, None
+        if code == "launcher_only":              # written for the person: shown as it is
+            raise LpError(msg)
         if e.code == 403 and code == "not_enabled":
             raise LpError(NOT_ENABLED)
         raise LpError("%s (%d)" % (msg, e.code))
@@ -209,6 +211,15 @@ def cmd_revoke(a):
     _out(a, d, "revoked %s" % a.id)
 
 
+def ai_key():
+    """The key that AI calls use here: the env, the workspace's own, else the one from `lp login`. Never made with the signing key: the gateway refuses that."""
+    from . import lplogin
+    k = os.environ.get("LOGICPACKS_API_KEY") or machine_token() or lplogin.stored_key()
+    if not k:
+        raise LpError("no LogicPacks key here: sign in with `lp login`, or make an API key on https://logicpacks.io/access and set LOGICPACKS_API_KEY")
+    return k
+
+
 def _token(pack, rotate=False, cap=None, day_cap=None, scopes=None, account=None):
     mt = None if account else machine_token()
     if mt:   # in a machine: one token for everything on it (the launcher made it; it cannot make more)
@@ -254,12 +265,7 @@ def cmd_token(a):
 
 
 def cmd_check(a):
-    tok = a.token or os.environ.get("LOGICPACKS_API_KEY")
-    if a.pack:
-        tok = _token(a.pack)["token"]
-    tok = tok or machine_token()
-    if not tok:
-        raise LpError("give a pack (logicpacks ai check <pack>), --token, or set LOGICPACKS_API_KEY")
+    tok = a.token or ai_key()
     d = call("GET", "/v1/check" + ("?live=1" if a.live else ""), token=tok)
     lines = ["%s  token %s  pack %s  account @%s  balance %s" % ("OK " if d["ok"] else "NOT READY", d["token"]["hint"], d["pack"],
                                                                  d["account"], _balance(d["balance_usd"]))]
@@ -279,10 +285,7 @@ def cmd_check(a):
 
 
 def cmd_models(a):
-    tok = os.environ.get("LOGICPACKS_API_KEY") if not a.pack else _token(a.pack)["token"]
-    if not tok:
-        tok = _token("cli")["token"]
-    d = call("GET", "/v1/models", token=tok)
+    d = call("GET", "/v1/models", token=ai_key())
     lines = []
     for m in d["data"]:
         pr = m["price_usd"]

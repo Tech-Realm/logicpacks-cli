@@ -332,6 +332,26 @@ class T(unittest.TestCase):
                 self.assertEqual([t for t in (msg, text) if t in out.getvalue()], list(want))
                 self.assertNotIn("None", out.getvalue())
 
+    def test_a_limit_switched_on_after_the_price_is_said_in_plain_words(self):
+        def refuse(text):
+            def call(method, path, body=None):
+                e = LpError("LogicPacks Deploy: " + text, code=2)
+                e.http = 426
+                raise e
+            return call
+        need = "this launch needs shown_limit_gb, the download and upload limit you were shown."
+        for body, text, plain in (({}, need, True), ({"shown_limit_gb": 25}, need, False), ({}, "update lp", False)):
+            with self.assertRaises(LpError) as e:
+                gpu.send_launch(dict(body, gpu="RTX 3060"), lambda t: None, call=refuse(text))
+            self.assertEqual("switched on just now" in str(e.exception) and "shown_limit_gb" not in str(e.exception), plain, str(e.exception))
+            self.assertEqual((e.exception.code, getattr(e.exception, "gpu_code", None)), (2, "price_changed" if plain else None))
+
+    def test_tools_still_loading_is_said_while_it_runs(self):
+        p = {"text": "Ready: the GPU and PyTorch work. The first 30 seconds are free.", "loading": ["base"]}
+        self.assertEqual(gpu._progress({"state": "running", "progress": p}), [p["text"]])
+        for d in ({"state": "running", "progress": {"text": "Ready.", "loading": []}}, {"state": "running"}, {"state": "destroyed", "progress": p}):
+            self.assertEqual(gpu._progress(d), [])
+
     def test_wait_has_an_exit_code(self):
         import json
         boot = dict(self.RUN, state="creating", billed=0)
@@ -435,6 +455,146 @@ class T(unittest.TestCase):
         from lp.machine import core
         with self.assertRaises(LpError):
             core.up("gpu", vast_image="evil/miner:latest")
+
+
+class WayIn(unittest.TestCase):
+    """A GPU started in a workspace only lets that workspace in: people get the server's one command, never the bare address."""
+    NOTE = "From your own computer: ssh -t -p 2200 warm-yak@m.logicpacks.io lpm-gpu   (or GPU tab > Connect)."
+
+    def said(self, which, **more):
+        import contextlib
+        import io
+        d = dict({"id": "gl_1", "state": "running", "gpu": "RTX 3060", "dph": 0.08, "minutes": 30, "billed": 1, "ssh": "ssh -p 41000 root@198.51.100.7"}, **more)
+        out = io.StringIO()
+        with mock.patch.object(gpu, "api", lambda m, p, *a, **k: d if p.endswith("gl_1") else {"launches": [d]}), mock.patch.object(gpu, "_tok", return_value="t"), contextlib.redirect_stdout(out):
+            gpu.run(parse("gpu", "status", *which))
+        return out.getvalue()
+
+    def test_status(self):
+        for which in (("gl_1",), ()):
+            got = self.said(which, connect_note=self.NOTE, message=self.NOTE)
+            self.assertIn(self.NOTE, got)
+            self.assertNotIn("198.51.100.7", got)
+            self.assertIn("lpm-gpu get YOUR_FILES", got)
+            got = self.said(which)                       # from their own computer, or an older server: as before
+            self.assertIn("ssh -p 41000 root@198.51.100.7", got)
+            self.assertIn("scp -r -P 41000 root@198.51.100.7:/root/YOUR_FILES .", got)
+
+
+    def test_a_workspace_that_is_gone(self):
+        """The server's note then names no lpm-gpu: there is no workspace to run it in."""
+        note = "The GPU's own address only lets in the key it was started with."
+        got = self.said(("gl_1",), connect="ssh -p 41000 root@198.51.100.7", connect_note=note)
+        self.assertIn(note, got)
+        self.assertNotIn("lpm-gpu", got)
+
+    def test_json_keeps_the_address_and_says_what_it_is_worth(self):
+        import json
+        new = {"connect": "ssh -t -p 2200 warm-yak@m.logicpacks.io lpm-gpu", "connect_note": self.NOTE}
+        own = {"connect": "ssh -p 41000 root@198.51.100.7"}
+        for machine, more, says in (("m1", new, "in connect_note"), (None, new, "in connect_note"), ("m1", {}, "GPU tab > Connect"), (None, {}, None), ("m1", own, None), (None, own, None)):
+            for which in (("gl_1",), ()):
+                with mock.patch.dict(os.environ, {"LP_MACHINE": machine or ""}), mock.patch.dict(gpu.D.OUT, {"json": True}):
+                    got = json.loads(self.said(which + ("--json",), **more))
+                d = got if which else got["grant_launches"][0]
+                self.assertEqual((d["ssh"], d.get("connect"), d.get("connect_note")), ("ssh -p 41000 root@198.51.100.7", more.get("connect"), more.get("connect_note")))
+                self.assertTrue(says in d["ssh_note"] if says else "ssh_note" not in d, (machine, more, d))
+
+
+class SmallThings(unittest.TestCase):
+    def test_launch_and_price_take_hours_and_minutes(self):
+        sent = []
+
+        def asked():
+            raise LpError("stop here")
+        for argv, minutes in ((["--minutes", "6"], 6), (["--hours", "0.1"], 6), (["--hours", "2"], 120), ([], 60)):
+            a = parse("gpu", "price", *argv)
+            with mock.patch.object(gpu, "_server_asks_first", side_effect=asked), self.assertRaises(LpError):
+                gpu.cmd_price(a)
+            self.assertEqual(a.minutes, minutes, argv)
+            a = parse("gpu", "launch", "--credits", "--yes", "--max-credits", "5", *argv)
+            with mock.patch.object(gpu, "_ssh_key", return_value="ssh-ed25519 AAAA"), mock.patch.object(gpu, "_notice_once"), \
+                    mock.patch.object(gpu, "_launch_sponsored", side_effect=lambda a, body: sent.append(body) or asked()), self.assertRaises(LpError):
+                gpu.cmd_launch(a)
+            self.assertEqual(sent[-1]["minutes"], minutes, argv)
+        for cmd in ("price", "launch"):
+            with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                parse("gpu", cmd, "--minutes", "6", "--hours", "1")
+        with self.assertRaises(LpError):
+            gpu.cmd_launch(parse("gpu", "launch", "--minutes", "0"))
+
+    def test_fetch_can_be_repeated(self):
+        import argparse
+        p = argparse.ArgumentParser()
+        gpu.add_parsers(p.add_subparsers())
+        for argv, want in (([], None), (["--fetch"], []), (["--fetch", "a", "b"], ["a", "b"]), (["--fetch", "a", "--fetch", "b"], ["a", "b"])):
+            self.assertEqual(p.parse_args(["gpu", "job", "gr_1"] + argv).fetch, want)
+
+    def test_prices_with_a_key_that_may_not_read_the_credits(self):
+        from lp import gpu_session as S
+        e = LpError("LogicPacks Deploy: this key can't do that", code=2)
+        e.http = 403
+
+        def api(method, path, body=None, auth=True):
+            if path == "/credits":
+                raise e
+            return {"models": [{"gpu": "RTX 3060", "available": 3, "grant_ok": True, "vram_gb": 12, "median_usd_h": 0.1}]}
+        with mock.patch.object(gpu, "api", api):
+            p = S.prices()
+        self.assertEqual([r["gpu"] for r in p], ["RTX 3060"])
+        self.assertNotIn("not signed in", str(getattr(p, "note", "")))
+
+
+class Mcp(unittest.TestCase):
+    """The MCP tools only build command lines: what may start a GPU and what may not."""
+
+    def setUp(self):
+        from lp import mcp
+        self.M, self.ran, self.reply = mcp, [], (0, "{}", "")
+        p = mock.patch.object(mcp, "_lp", side_effect=lambda args, **k: self.ran.append(args) or self.reply)
+        p.start()
+        self.addCleanup(p.stop)
+        self.h = gpu.mcp_handlers(mcp)
+
+    def test_a_launch_needs_the_agreed_number(self):
+        for bad in ({}, {"agreed_credits": 0}, {"agreed_credits": True}, {"agreed_credits": "9"}, {"agreed_credits": None}):
+            with self.assertRaises(self.M.ToolError):
+                self.h["gpu_launch"](dict({"gpu": "RTX 3060", "minutes": 30}, **bad))
+        self.assertEqual(self.ran, [])
+        self.h["gpu_launch"]({"gpu": "RTX 3060", "minutes": 30, "agreed_credits": 9})
+        self.assertEqual(self.ran[0][:9], ["gpu", "launch", "--credits", "--gpu", "RTX 3060", "--hours", "0.5000", "--max-credits", "9"])
+        self.h["gpu_price"]({"gpu": "RTX 3060", "minutes": 30})
+        self.assertNotIn("--yes", self.ran[1])
+        self.assertNotIn("launch", self.ran[1])
+
+    def test_an_exit_code_there_is_an_answer_not_an_error(self):
+        self.reply = (3, '{"exit_code": 3, "stdout": "a", "stderr": ""}', "")
+        self.assertEqual(self.h["gpu_run"]({"id": "gl_0a1b", "command": "exit 3"})["exit_code"], 3)
+        self.assertEqual(self.ran[0], ["gpu", "exec", "--json", "gl_0a1b", "--", "exit 3"])
+        self.reply = (2, "", "lp: The GPU is not running.")
+        with self.assertRaisesRegex(self.M.ToolError, "not running"):
+            self.h["gpu_run"]({"id": "gl_0a1b", "command": "true"})
+
+    def test_ids_and_paths_are_checked(self):
+        n = len(self.ran)
+        for t, a in (("gpu_stop", {"id": "--help"}), ("gpu_put", {"id": "gl_1", "path": "rel"}), ("gpu_get", {"id": "gl_1", "path": "-x", "to": "/tmp"}),
+                     ("gpu_get", {"id": "gl_1", "path": "out", "to": "here"})):
+            with self.assertRaises(self.M.ToolError):
+                self.h[t](a)
+        self.assertEqual(len(self.ran), n)
+
+    def test_the_command_line_takes_what_the_tools_send(self):
+        import argparse
+        p = argparse.ArgumentParser()
+        gpu.add_parsers(p.add_subparsers(dest="cmd"))
+        self.h["gpu_launch"]({"gpu": "RTX 3060", "minutes": 30, "agreed_credits": 9, "image": "pytorch"})
+        self.h["gpu_run"]({"id": "gl_1", "command": "nvidia-smi --json"})
+        self.h["gpu_put"]({"id": "gl_1", "path": os.path.abspath("x"), "to": "data"})
+        self.h["gpu_get"]({"id": "gl_1", "path": "out", "to": os.path.abspath("x"), "overwrite": True})
+        self.h["gpu_status"]({})
+        self.h["gpu_stop"]({"id": "gl_1"})
+        got = [p.parse_args(x) for x in self.ran]
+        self.assertEqual((int(got[0].max_credits), got[0].yes, got[0].json, got[1].cmd[-1], got[1].json, got[3].overwrite), (9, True, True, "nvidia-smi --json", True, True))
 
 
 if __name__ == "__main__":

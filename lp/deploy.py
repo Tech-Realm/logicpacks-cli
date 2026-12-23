@@ -32,7 +32,7 @@ import time
 import urllib.error
 import urllib.parse
 
-from . import net, util
+from . import __version__, net, util
 
 from .util import LpError
 
@@ -42,7 +42,7 @@ CF_KEY = "LPD_CLOUDFLARE_TOKEN"
 LPD_KEY = "LPD_TOKEN"
 CONF = os.path.join(".logicpacks", "deploy.json")
 PROD = ("main", "master", "production")
-UA = "logicpacks-deploy"
+UA = "logicpacks-deploy/" + __version__      # our server takes a name without a version for an old command
 PERMS = [{"key": "page", "type": "edit"}, {"key": "dns", "type": "edit"}, {"key": "zone", "type": "read"},
          {"key": "argotunnel", "type": "edit"}, {"key": "account_settings", "type": "read"},
          {"key": "user_details", "type": "read"}, {"key": "memberships", "type": "read"}]
@@ -146,6 +146,36 @@ def lpd_token():
     return t
 
 
+def signin_kind(path="/etc/lpm/env"):
+    """Which sign-in lpd_token() picks here, in the same order and without its value. kind: workspace (the workspace's own), token (a deploy
+    sign-in of an account), key (a LogicPacks key) or None. Only for showing: what a sign-in may do is decided by the server."""
+    def stored(name):
+        try:
+            return bool(_vault().get(name))
+        except Exception:
+            return False
+    here = bool(os.environ.get("LP_MACHINE"))
+    if here and stored(LPD_KEY):
+        return {"kind": "token", "from": "vault " + LPD_KEY}
+    for e in ("LPD_TOKEN", "LOGICPACKS_DEPLOY_TOKEN"):
+        if os.environ.get(e):
+            own = None
+            try:
+                with open(path) as f:
+                    for line in f:
+                        k, _, v = line.strip().replace("export ", "", 1).partition("=")
+                        if k == "LPD_TOKEN":
+                            own = v.strip().strip("'\"")
+            except OSError:
+                pass
+            return {"kind": "workspace" if own and own == os.environ[e] else "token", "from": "env " + e}
+    if stored(LPD_KEY):
+        return {"kind": "token", "from": "vault " + LPD_KEY}
+    if os.environ.get("LOGICPACKS_API_KEY"):
+        return {"kind": "key", "from": "env LOGICPACKS_API_KEY"}
+    return {"kind": "key", "from": "vault LOGICPACKS_API_KEY"} if stored("LOGICPACKS_API_KEY") else {"kind": None, "from": None}
+
+
 # ------------------------------------------------------------------ http
 def http(method, url, body=None, headers=None, raw=None, timeout=60):
     import urllib.request
@@ -202,8 +232,8 @@ def lpd(method, path, body=None, raw=None, token=None, timeout=120, auth=True):
         why = d.get("error") or d
         if d.get("error") == "origin_offline" and d.get("message"):   # our servers are restarting
             why = "%s. Run the same command again." % str(d["message"]).rstrip(".")
-        e = LpError("LogicPacks Deploy: %s" % why, code=2)
-        e.http = code
+        e = LpError(str(why) if d.get("kind") in ("launcher_only", "needs_yes") else "LogicPacks Deploy: %s" % why, code=2)      # these are written for the person
+        e.http, e.kind, e.said = code, d.get("kind"), str(why)
         raise e
     return d
 
@@ -351,7 +381,24 @@ def login_link(a):
     return redeem_code(code)
 
 
+def _login_in_workspace(a):
+    """A workspace has its own key. A code or a sign-up here would put a whole account into it, for everyone who has a shell there."""
+    who = os.environ.get("LP_HANDLE") or "you"
+    if getattr(a, "code", None) or a.email:
+        raise LpError("this workspace is already signed in as @%s with its own key. A full sign-in doesn't belong in a workspace: use your own "
+                      "computer, or https://logicpacks.io/m" % who, code=2)
+    if who.startswith("guest-"):       # signing up in that browser keeps the workspace; nothing has to come back here
+        return _out({"ok": True, "machine": os.environ.get("LP_MACHINE"), "handle": who, "link": "https://logicpacks.io/m"},
+                    "This workspace belongs to a guest. Open https://logicpacks.io/m in the browser where you started this workspace and sign up there. "
+                    "It keeps your workspace.\nIf you only came over ssh, get a sign-in link with: ssh -p 2200 m.logicpacks.io web")
+    return _out({"ok": True, "machine": os.environ.get("LP_MACHINE"), "handle": who},
+                "Inside a LogicPacks workspace you are already signed in as @%s (the workspace carries its own key)." % who)
+
+
 def login_logicpacks(a):
+    from . import lplogin
+    if lplogin.in_machine():
+        return _login_in_workspace(a)
     if getattr(a, "code", None):
         return redeem_code(a.code)
     if not a.email:   # sign in (or sign up) in the browser: link + one-time code
@@ -803,7 +850,8 @@ def _apps_text(d):
     cols = [i for i in range(5) if i != 4 or any(r["source"] for r in d["apps"])]   # an older server sends no source: no column
     w = {i: max(len(r[i]) for r in rows) for i in cols}
     lines = ["  ".join([r[i].ljust(w[i]) for i in cols] + [r[5]]) for r in rows]
-    return "\n".join(lines + ["", _used(d) + ". Details: lp deploy status --app NAME   Delete one: lp deploy delete --app NAME"]
+    return "\n".join(lines + ["", _used(d) + ". Details: lp deploy status --app NAME   Delete one: " +
+                              ("Deployments on https://logicpacks.io/m" if os.environ.get("LP_MACHINE") else "lp deploy delete --app NAME")]
                      + (["Manage in the browser: %s" % d["manage"]] if d.get("manage") else []))
 
 
@@ -1026,6 +1074,10 @@ def cmd_rollback(a):
 def cmd_delete(a):
     name = _app_for(a)
     out = {}
+    if getattr(a, "cloudflare_only", False):
+        return _delete_cloudflare_only(a, name)
+    if getattr(a, "hostname", None):
+        raise LpError("--hostname goes only with --cloudflare-only", code=2)
     if not a.yes and sys.stdin.isatty():
         what = "the %s preview of %s" % (a.branch, name) if a.branch else "ALL of %s (backend deployments, env, data, custom domains; frontend project with --frontend)" % name
         if input("Delete %s? [y/N] " % what).strip().lower() not in ("y", "yes"):
@@ -1035,6 +1087,9 @@ def cmd_delete(a):
     try:
         out["backend"] = lpd("DELETE", "/v1/apps/%s%s" % (name, q))
     except LpError as e:
+        if getattr(e, "http", None) == 403 and getattr(e, "said", None) and (os.environ.get("LP_MACHINE") or e.kind == "launcher_only"):
+            e.args = (e.said,)                   # a workspace may not delete a whole app: the server says who can, word for word
+            raise
         if getattr(e, "http", None) != 404:      # refused, or no answer: the app is (or may be) still online, so it keeps its domains
             e.args = ("%s. Its domains and everything in your Cloudflare account were left as they are." % str(e).rstrip("."),)
             raise
@@ -1058,6 +1113,30 @@ def cmd_delete(a):
                          "Cloudflare dashboard.\n" % (name, ", ".join(out["domains_removed"]) or "none", "; ".join("%s (%s)" % (f["what"], f["error"]) for f in failed)))
         return 1
     return 0
+
+
+def _delete_cloudflare_only(a, name):
+    """Only the custom domains of the app in the user's Cloudflare (DNS, tunnels, Workers). The app itself stays online."""
+    if a.branch or a.frontend:
+        raise LpError("--cloudflare-only removes the custom domains of the whole app; leave --branch and --frontend out", code=2)
+    if not a.yes:
+        if not sys.stdin.isatty() or OUT["json"]:
+            raise LpError("nothing was removed: --cloudflare-only needs --yes here", code=2)
+        if input("Remove all custom domains of %s from your Cloudflare account? The app stays. [y/N] " % name).strip().lower() not in ("y", "yes"):
+            return 1
+    on = cf_connected()
+    named = [h.lower().strip(".") for h in getattr(a, "hostname", None) or []]
+    if on:        # named ones: the app may be deleted already, so its record can't be asked; only a tunnel made for exactly this app and name goes
+        gone, failed = _cloudflare_cleanup(name, named or _tunnel_hosts(name), only_ours=bool(named))
+    else:
+        gone, failed = [], []
+    out = {"ok": not failed, "app": name, "app_deleted": False, "cloudflare": "connected" if on else "not_connected", "domains_removed": gone, "failed": failed}
+    if named:
+        out["nothing_there"] = [h for h in named if on and h not in gone and h not in [f["what"] for f in failed]]
+    text = "%s: %s" % (name, "not signed in to Cloudflare here, so there was nothing to remove" if not on else
+                       "removed from your Cloudflare account: %s" % (", ".join(gone) or "nothing"))
+    _out(out, text + "".join("\n  not removed: %s: %s" % (f["what"], f["error"]) for f in failed) + "\nThe app itself was not deleted.")
+    return 1 if failed else 0
 
 
 def _pages_delete(name):
@@ -1400,9 +1479,9 @@ def cmd_domain(a):
     return _out({"ok": True, "removed": host}, "removed %s" % host)
 
 
-def _tunnel_rm(acc, name, host):
+def _tunnel_rm(acc, name, host, target="cfargotunnel.com"):
     tn = _tunnel_name(name, host)
-    _dns_rm(host, "cfargotunnel.com")
+    _dns_rm(host, target)
     for t in cf("GET", "/accounts/%s/cfd_tunnel?name=%s&is_deleted=false" % (acc, tn)) or []:
         try:
             cf("DELETE", "/accounts/%s/cfd_tunnel/%s/connections" % (acc, t["id"]))
@@ -1430,7 +1509,7 @@ def _tunnel_hosts(name):
         raise
 
 
-def _cloudflare_cleanup(name, tunnels):
+def _cloudflare_cleanup(name, tunnels, only_ours=False):
     """This app's custom domains in the user's Cloudflare: tunnels with their DNS, and Workers. (removed, [{what, error}])"""
     gone, failed = [], []
     if not cf_connected():
@@ -1455,7 +1534,17 @@ def _cloudflare_cleanup(name, tunnels):
         cf_token(login=False)
         acc = account_id()
         for h in tunnels:
-            each(h, lambda: _tunnel_rm(acc, name, h))
+            if only_ours:
+                try:
+                    ids = [t["id"] for t in cf("GET", "/accounts/%s/cfd_tunnel?name=%s&is_deleted=false" % (acc, _tunnel_name(name, h))) or []]
+                except LpError as e:
+                    failed.append({"what": h, "error": str(e)[:200]})
+                    continue
+                if not ids:
+                    continue                 # not a tunnel of this app: its DNS record is somebody else's business
+                each(h, lambda: _tunnel_rm(acc, name, h, ids[0] + ".cfargotunnel.com"))
+            else:
+                each(h, lambda: _tunnel_rm(acc, name, h))
         every = _worker_domains(acc)
         for d in every:
             if d["service"] == _worker_name(name, d.get("hostname") or ""):
@@ -1681,8 +1770,11 @@ def add_parsers(sub):
             y.add_argument("--frontend-only", action="store_true")
             y.add_argument("--backend-only", action="store_true")
         if n == "delete":
+            y.epilog = "Inside a LogicPacks workspace: only --branch, for previews deployed from that workspace, and --cloudflare-only. A whole app: Deployments on https://logicpacks.io/m"
             y.add_argument("--yes", action="store_true")
             y.add_argument("--frontend", action="store_true", help="also delete the Pages project in your Cloudflare account")
+            y.add_argument("--cloudflare-only", action="store_true", help="only remove the app's custom domains from your Cloudflare account; the app stays")
+            y.add_argument("--hostname", action="append", metavar="HOST", help="with --cloudflare-only: a domain of an app that is already deleted (repeat)")
     y = s.add_parser("env", parents=[common], help="env set KEY=VALUE ... | env unset KEY ... | env ls (runtime secrets on the app's box)")
     y.add_argument("ecmd", choices=["set", "unset", "ls", "list"])
     y.add_argument("pairs", nargs="*")
@@ -1775,7 +1867,8 @@ MCP_TOOLS = [
      "description": "Roll back to the previous good release: backend and frontend (instant).",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S, "to": {"type": "integer"}}}},
     {"name": "deploy_delete", "annotations": dict(_ACT, destructiveHint=True, title="Delete deployment"),
-     "description": "Delete a preview (branch) or the whole app (backend; frontend=true also deletes the Pages project). Ask first.",
+     "description": "Delete a preview (branch) or the whole app (backend; frontend=true also deletes the Pages project). Ask first. "
+                    "Inside a LogicPacks workspace only previews deployed from that workspace; a whole app needs its owner: Deployments on https://logicpacks.io/m.",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S, "frontend": _B}}},
     {"name": "deploy_env_set", "annotations": dict(_ACT, title="Set env"),
      "description": "Set (or unset) the backend's runtime env vars on its box; restarts it. Values are the app's runtime secrets "

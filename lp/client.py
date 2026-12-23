@@ -34,14 +34,26 @@ def have_identity():
     return os.path.exists(_id_file()) and bool(c.get("handle") or c.get("device"))
 
 
-def identity(create=False):
-    """Return (handle, secret32, public32)."""
+NO_KEY_HERE = ("This is a LogicPacks workspace, so lp does not make an account key here. You are already signed in for work in it. "
+               "For account changes use your account page: https://logicpacks.io/access")
+
+
+def no_account_key_here():
+    """Everyone with a shell in a workspace could use a signing key that is in it. A help for honest use: the server has its own rule."""
+    if os.environ.get("LP_MACHINE"):
+        raise LpError(NO_KEY_HERE)
+
+
+def identity(create=False, device=False):
+    """Return (handle, secret32, public32). device: the key is for a device without an account, which may be made in a workspace too."""
     from . import vault
     v = vault.Vault()
     f = _id_file()
     if os.path.exists(f):
         sk = vault.open_sealed(v.master(), f)   # an LPV1 file (lp <= 1.0.21) is upgraded to LPV2 here
     elif create:
+        if not device:
+            no_account_key_here()
         sk, _ = ed25519.generate()
         util.write_private(f, vault.encrypt(v.master(), sk))
     else:
@@ -78,10 +90,14 @@ class Registry:
             with net.urlopen(req, timeout=self.timeout) as r:
                 return json.loads(r.read().decode() or "{}")
         except urllib.error.HTTPError as e:
+            kind = None
             try:
-                msg = json.loads(e.read().decode()).get("error")
+                d = json.loads(e.read().decode())
+                msg, kind = d.get("error"), d.get("kind")
             except Exception:
                 msg = e.reason
+            if kind == "launcher_only":          # written for the person: shown as it is
+                raise LpError(msg)
             raise LpError("registry %s %s: %s %s" % (method, path.split("?")[0], e.code, msg))
         except urllib.error.URLError as e:
             raise LpError("registry %s unreachable: %s" % (self.base, e.reason))

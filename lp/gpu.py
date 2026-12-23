@@ -31,6 +31,8 @@ IMAGES = {
     "comfyui": {"image": "pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime", "recipe": "comfyui"},
     "ollama": {"image": "nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04", "recipe": None},   # grant boxes only for now
 }
+NAMES = {"3060": "RTX 3060", "3090": "RTX 3090", "4090": "RTX 4090", "a4000": "RTX A4000", "4060 ti": "RTX 4060 Ti", "4060ti": "RTX 4060 Ti",
+         "a6000": "RTX A6000", "l40s": "L40S"}
 TERMS = "https://logicpacks.io/gpu/terms"
 # Same wording as logicpacks.io/gpu (landing src/gpu.js GPU_FREE_NOTICE); printed once, on the first sponsored launch.
 GPU_NOTICE = ("Grant GPUs run on community provider hosts (Vast.ai) that we sponsor. Free compute comes with free risks: a host can "
@@ -39,8 +41,26 @@ GPU_NOTICE = ("Grant GPUs run on community provider hosts (Vast.ai) that we spon
 PAGE = "https://logicpacks.io/gpu"
 
 
+def _ssh_note(d):
+    """What "ssh" in a launch is worth for a person. Only for --json: programs read the address there, and so does an AI that passes it on."""
+    if d.get("connect_note"):
+        return "Only works with the key this GPU was started with, not from other computers. How people get in is in connect_note."
+    if d.get("connect") or not os.environ.get("LP_MACHINE"):      # the server says this address is the way in; or the person's own computer, with its own key
+        return None
+    return "Only works with the key this GPU was started with, not from other computers. People get in with GPU tab > Connect on https://logicpacks.io/m"
+
+
+def _noted(obj):
+    if not isinstance(obj, dict):
+        return obj
+    if isinstance(obj.get("grant_launches"), list):
+        return dict(obj, grant_launches=[_noted(r) for r in obj["grant_launches"]])
+    n = _ssh_note(obj) if obj.get("ssh") and str(obj.get("id")).startswith("gl_") else None
+    return dict(obj, ssh_note=n) if n else obj
+
+
 def _out(obj, text=None):
-    return D._out(money.scrub(obj), text)   # --json: dollar fields become credit fields (lp/money.py)
+    return D._out(money.scrub(_noted(obj)), text)   # --json: dollar fields become credit fields (lp/money.py)
 
 
 def _tok():
@@ -176,6 +196,10 @@ def _ssh_key(path):
 
 
 def cmd_launch(a):
+    if getattr(a, "minutes", None) is not None:
+        if a.minutes < 1:
+            raise LpError("--minutes must be at least 1", code=2)
+        a.hours = a.minutes / 60.0
     if a.image and a.image not in IMAGES:
         raise LpError("--image must be one of: %s" % ", ".join(IMAGES))
     if a.grant or a.credits:
@@ -194,6 +218,120 @@ def _notice_once():
         open(mark, "w").close()
     except OSError:
         pass
+
+
+YES_MAX_S = 930      # the server ends a question after 15 minutes at the latest
+
+
+def open_yes(url):
+    """The page with the question, in the browser of a person who sits at this computer. Never inside a workspace, in CI or over ssh."""
+    if os.environ.get("LP_MACHINE") or os.path.exists("/etc/lpm/env") or any(os.environ.get(k) for k in ("CI", "SSH_CONNECTION", "SSH_TTY")):
+        return False
+    if not (sys.stdin and sys.stdin.isatty() and sys.stderr.isatty()):
+        return False
+    import webbrowser
+    try:
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False
+
+
+def send_launch(body, say, call=None, over=None):
+    """POST /launch, once. In a workspace the server can first want a yes from its owner, given in the browser on our launcher; then this
+    shows where to click and waits. The server starts the GPU when the yes is clicked, with exactly these values. over: says that the one who asked doesn't want it any more."""
+    import urllib.parse
+    call = call or api
+    from . import net, util
+    claim = {k: " ".join(os.environ[e].split())[:60] for k, e in (("asked_by", "LP_ASKED_BY"), ("project", "LP_PROJECT")) if os.environ.get(e, "").strip()}
+    net.close_all()   # a request on a reused connection is sent again when that connection drops: a launch must go out once
+    try:
+        d = call("POST", "/launch", dict(body, can_wait=True, **claim))
+    except LpError as e:
+        if getattr(e, "http", None) == 426 and "shown_limit_gb" in str(e) and not body.get("shown_limit_gb"):      # the server's words there are for API users
+            e.args, e.gpu_code = ("The download and upload limit for GPUs was switched on just now, after you saw the price. Nothing was rented or charged. "
+                                  "Do the same again: it shows the limit first.",), "price_changed"
+        raise
+    if d.get("state") != "waiting_for_yes":
+        if d.get("approved_by") == "daily_amount":
+            say("Started within the daily amount that the owner of this workspace allows.")
+        return d
+    rid, url = str(d.get("request_id") or ""), str(d.get("confirm_url") or "")
+    u = urllib.parse.urlsplit(url)
+    if not re.match(r"^gy_[A-Za-z0-9_-]{6,60}$", rid) or u.scheme != "https" or not re.match(r"^([a-z0-9-]+\.)?logicpacks\.io$", u.netloc) or re.search(r"[\x00-\x20\x7f]", url):
+        raise _no_yes("The server's answer makes no sense, so this does not wait for a yes. Nothing was started.")
+    if os.environ.get("LP_GPU_ASK_FILE"):      # the workspace shows a card in the room; it asks the server for the values itself
+        try:
+            util.write_private(os.environ["LP_GPU_ASK_FILE"], rid)
+        except OSError:
+            pass
+    until = float(d.get("expires_at") or 0)
+    left = until - time.time()
+    if not 0 < left <= YES_MAX_S:    # no time given, or this computer's clock is wrong: the server ends the question, this only stops a wait without end
+        left = YES_MAX_S
+    end = time.time() + left
+    # the link stands alone on its line: notebooks and the workspace turn exactly that into a button
+    say("The owner has to say yes to this GPU: %s, %s min, at most %s credits. Waiting until %s.\n%s"
+        % (d.get("gpu"), d.get("minutes"), d.get("max_credits"), time.strftime("%H:%M UTC", time.gmtime(until or end)), url))
+    open_yes(url)
+    path = "/launch-request/" + rid
+    try:
+        while True:
+            time.sleep(3)            # the server ends a request that nobody has asked about for 15 s
+            if over and over():
+                gl = _cancel(path, call)
+                raise _no_yes(RUNS % gl if gl else "Stopped. No GPU is running for this.", "unavailable" if gl else "not_confirmed")
+            try:
+                r = call("GET", path)
+            except LpError as e:
+                if getattr(e, "http", None) in (403, 404):
+                    raise
+                r = {"state": "waiting_for_yes"}           # no answer decides nothing
+            s = r.get("state")
+            if s == "approved" and isinstance(r.get("launch"), dict) and r["launch"].get("id"):
+                say("The owner said yes.")
+                return r["launch"]
+            if s == "declined":
+                raise _no_yes("The owner said no. Nothing was started.")
+            if s == "failed":
+                raise _no_yes("The owner said yes, but no GPU could be started: %s" % (r.get("error") or "try again later"), "unavailable")
+            if s != "waiting_for_yes" and s != "approved":
+                raise _no_yes("Nobody said yes in time. Nothing was started.")
+            if time.time() > end + 30:
+                gl = _cancel(path, call)
+                raise LpError(RUNS % gl if gl else "No answer from the server. If the owner clicked yes, a GPU may be running: check logicpacks gpu status", code=3)
+    except KeyboardInterrupt:
+        gl = _cancel(path, call)     # a late click must not start a GPU that nobody waits for
+        if gl:
+            say(RUNS % gl)
+        raise
+
+
+def _cancel(path, call):
+    """Withdraws the question. When the owner's click came first the server has started a GPU, which nobody here waits for: stop it.
+    The launch that still runs because it could not be stopped, else None."""
+    try:
+        r = call("DELETE", path) or {}
+    except LpError:
+        return None                  # the server ends a question that nobody asks about any more
+    gl = r["launch"].get("id") if r.get("state") == "approved" and isinstance(r.get("launch"), dict) else None
+    if not gl:
+        return None
+    for i in range(3):
+        try:
+            call("POST", "/launch/%s/stop" % gl)
+            return None
+        except LpError:
+            time.sleep(1 + i)
+    return gl
+
+
+RUNS = "The owner's yes came first and a GPU was started, and it could not be stopped from here: logicpacks gpu stop %s"
+
+
+def _no_yes(text, why="not_confirmed"):
+    e = LpError(text, code=2)
+    e.gpu_code = why                 # for gpu_session
+    return e
 
 
 def _server_asks_first():
@@ -219,6 +357,8 @@ def cmd_price(a):
     """The price of a launch on our credits. Sends only a preview, and only to a server whose previews never rent."""
     if a.image and a.image not in IMAGES:
         raise LpError("--image must be one of: %s" % ", ".join(IMAGES))
+    if getattr(a, "hours", None) is not None:
+        a.minutes = int(round(a.hours * 60))
     _server_asks_first()
     body = {"gpu": a.gpu, "minutes": a.minutes, "ssh_key": _ssh_key(a.ssh_key), "preview": True}
     if a.image:
@@ -233,7 +373,6 @@ def cmd_price(a):
 def _launch_sponsored(a, body):
     """Shows the limit of the machine, asks at a terminal, then launches. shown_limit_gb tells the server that the person saw this
     limit and said yes ("y" or --yes); the machine must include at least that much. Without a yes it is never sent."""
-    from . import net
     ask = sys.stdin.isatty() and sys.stderr.isatty() and not a.yes and not D.OUT["json"]
     if not (ask or a.yes):
         raise LpError("Nothing was started: see the price with `logicpacks gpu price`, then launch with --yes, which accepts that price and the "
@@ -253,16 +392,15 @@ def _launch_sponsored(a, body):
             if not isinstance(p.get("max_credits"), int) or p["max_credits"] > most:
                 raise LpError("Nothing was started: this could now cost %s credits, more than the %d agreed to." % (p.get("max_credits"), most), code=2)
             body = dict(body, max_credits=most)      # the server's hard limit too, if the price moves in this moment
-        if ask:
+        if ask and p.get("needs_yes") is not True:   # else the owner of this workspace is asked in the browser: one question is enough
             sys.stderr.write("Launch it? [y/N] ")
             sys.stderr.flush()
             if sys.stdin.readline().strip().lower() not in ("y", "yes"):
                 raise LpError("not launched")
-        net.close_all()   # a request on a reused connection is sent again when that connection drops: a launch must go out once
         sys.stderr.write("Starting ...\n")   # at once: the server's answer can take a while
         sys.stderr.flush()
         try:
-            return api("POST", "/launch", dict(body, shown_limit_gb=p["limit_gb"]) if p.get("limit_gb") else body)
+            return send_launch(dict(body, shown_limit_gb=p["limit_gb"]) if p.get("limit_gb") else body, lambda t: (sys.stderr.write(t + "\n"), sys.stderr.flush()))
         except LpError as e:
             # 409: the machines left include less than was shown. Show the new limit and ask again; with --yes, stop.
             if not (again and ask and getattr(e, "http", None) == 409):
@@ -278,13 +416,21 @@ def _traffic(d):
     return "\n  " + t["note"] + ("\n  copy your files: " + t["copy"] if t.get("copy") and not t.get("saved") else "")
 
 
+def _way_in(d):
+    """How a person gets in. A GPU started in a workspace knows only that workspace's key: the server then names the one command for their own
+    computer (connect_note), and its bare address is not shown as if it were a way in."""
+    if not d.get("ssh"):
+        return ""
+    return "\n  " + (d.get("connect_note") or d["ssh"])
+
+
 def _keep(d):
     """For a machine that runs: which files go when it ends, and how to copy them first."""
     m = re.match(r"^ssh -p (\d+) (root@[\w.:-]+)$", d.get("ssh") or "")
     t = d.get("traffic") or {}
     if not m or t.get("note"):                  # near the traffic limit the server says it itself
         return ""
-    copy = "scp -r -P %s %s:/root/YOUR_FILES ." % m.groups()
+    copy = "lpm-gpu get YOUR_FILES   (in the workspace)" if "lpm-gpu" in (d.get("connect_note") or "") else "scp -r -P %s %s:/root/YOUR_FILES ." % m.groups()
     if t.get("saved"):                          # lp-save is at work there now
         return "\n  the results of its job are being saved to your file store; other files on it are deleted when it ends. Copy those first: " + copy
     if d.get("file_store"):
@@ -300,10 +446,12 @@ def _gone(d):
 
 
 def _progress(d):
-    """What a launch that is still starting is doing, in the server's words; empty once it runs, and from a server that does not say."""
+    """What a launch that is still starting is doing, in the server's words. Once it runs: only while tools are still loading."""
+    p = d.get("progress")
+    if d.get("state") == "running" and isinstance(p, dict) and p.get("loading") and p.get("text"):
+        return [p["text"]]
     if d.get("state") != "creating":
         return []
-    p = d.get("progress")
     said = [d.get("message"), p.get("text") if isinstance(p, dict) else None]
     return [t for i, t in enumerate(said) if t and t not in said[:i]]
 
@@ -352,8 +500,8 @@ def launch_credits(a):
         if why:
             d = dict(d, error=why)
     _out(d, "%s: %s %s at %s, up to %d min. %s%s" % (
-        d["id"], d["state"], d["gpu"], money.money(d["dph"], "/h"), d["minutes"], "\n  ".join(_progress(d)) or (d.get("message") if d["state"] == "running" else "") or "",   # an ended launch is not "Starting ..." any more
-        (("\n  " + d["ssh"]) if d.get("ssh") else "") + (("\n  ended: " + d["end_reason"]) if d.get("end_reason") and not why else "") + _keep(d) + _traffic(d)))
+        d["id"], d["state"], d["gpu"], money.money(d["dph"], "/h"), d["minutes"], "\n  ".join(_progress(d)) or (d.get("message") if d["state"] == "running" and not d.get("connect_note") else "") or "",   # an ended launch is not "Starting ..." any more
+        _way_in(d) + (("\n  ended: " + d["end_reason"]) if d.get("end_reason") and not why else "") + _keep(d) + _traffic(d)))
     if why:
         sys.stdout.flush()
         sys.stderr.write("lp: %s\n" % why)
@@ -392,11 +540,16 @@ def launch_byo(a):
 
 
 def cmd_status(a):
+    if getattr(a, "safe", False):        # for a screen that others can see: no address, no id, nothing new by accident
+        if not a.id:
+            raise LpError("--safe needs the id of a GPU", code=2)
+        st = _session(a, lambda g: g.status())
+        return _out({k: st.get(k) for k in SAFE}, str(st))
     if a.id and a.id.startswith("gl_"):
         d = api("GET", "/launch/" + a.id)
         return _out(d, "%s %s %s %s, %s min, billed %s credits%s%s" % (
             d["id"], d["state"], d["gpu"], money.money(d["dph"] or 0, "/h"), d.get("minutes"), d.get("billed"),
-            ("\n  " + d["ssh"]) if d.get("ssh") else "", (("\n  ended: " + d["end_reason"]) if d.get("end_reason") else "") + "".join("\n  " + t for t in _progress(d)) + _keep(d) + _traffic(d)))
+            _way_in(d), (("\n  ended: " + d["end_reason"]) if d.get("end_reason") else "") + "".join("\n  " + t for t in _progress(d)) + _keep(d) + _traffic(d)))
     out = {"grant_launches": [], "own_account": []}
     if _tok():
         try:
@@ -413,12 +566,61 @@ def cmd_status(a):
         return _out(out)
     for r in out["grant_launches"][:10]:
         print("sponsored %s %-9s %-9s %s billed %s cr %s" % (r["id"], r["state"], r["gpu"], money.money(r["dph"] or 0, "/h"), r.get("billed"),
-                                                               (r.get("ssh") or r.get("end_reason") or "") + "".join("\n  " + t for t in _progress(r)) + _keep(r) + _traffic(r)))
+                                                               ((_way_in(r) or "") if r.get("ssh") else r.get("end_reason") or "") + "".join("\n  " + t for t in _progress(r)) + _keep(r) + _traffic(r)))
     for r in out["own_account"]:
         print("own acct  %s %-9s %-9s %s" % (r["id"], r["state"], r.get("gpu") or "-", money.money(r.get("dph") or 0, "/h")))
     if not out["grant_launches"] and not out["own_account"]:
         print("no GPUs (logicpacks gpu launch --gpu 4090 --hours 1)")
     return 0
+
+
+SAFE = ("gpu", "state", "step", "steps", "ends_at", "seconds_left", "data_gb", "limit_gb", "credits_used", "max_credits")
+
+
+def _session(a, fn):
+    """fn(the running GPU a.id) with gpu_session's errors as ours."""
+    from . import gpu_session as S
+    try:
+        return fn(S.attach(a.id))
+    except S.GpuError as e:
+        if D.OUT["json"]:
+            _out({"error": str(e), "code": e.code})
+        raise LpError(str(e), code=3 if e.code == "connection_lost" else 2)
+
+
+class _Keep:
+    """The output of a command as text, for --json."""
+    live = False
+
+    def __init__(self):
+        self.got = {"out": [], "err": []}
+
+    def text(self, t, s):
+        self.got[t].append(s)
+
+    def image(self, mime, raw):
+        pass
+
+
+def cmd_exec(a):
+    cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
+    if not cmd:
+        raise LpError("what should run there? logicpacks gpu exec %s -- nvidia-smi" % a.id, code=2)
+    keep = _Keep() if D.OUT["json"] else None
+    code = _session(a, lambda g: g.run(cmd[0] if len(cmd) == 1 else cmd, _sink=keep))
+    if keep:
+        _out({"exit_code": code, "stdout": "".join(keep.got["out"]), "stderr": "".join(keep.got["err"])})
+    return code
+
+
+def cmd_put(a):
+    _session(a, lambda g: g.put(a.path, to=a.to))
+    return _out({"ok": True}) if D.OUT["json"] else 0
+
+
+def cmd_get(a):
+    got = _session(a, lambda g: g.get(a.path, to=a.to or ".", overwrite=a.overwrite))
+    return _out({"files": got}) if D.OUT["json"] else 0
 
 
 def cmd_stop(a):
@@ -466,13 +668,54 @@ def cmd_admin(a):
 
 def run(a):
     D.OUT["json"] = bool(getattr(a, "json", False))
-    return {"prices": cmd_prices, "login": cmd_login, "credits": cmd_credits, "grant": cmd_grant, "launch": cmd_launch, "price": cmd_price,
-            "status": cmd_status, "stop": cmd_stop, "admin": cmd_admin}.get(a.gcmd0 or "prices")(a)
+    return {"prices": cmd_prices, "login": cmd_login, "credits": cmd_credits, "grant": cmd_grant, "launch": cmd_launch, "price": cmd_price, "exec": cmd_exec, "put": cmd_put, "get": cmd_get,
+            "status": cmd_status, "stop": cmd_stop, "run": cmd_run, "job": cmd_job, "admin": cmd_admin}.get(a.gcmd0 or "prices")(a)
+
+
+def cmd_run(a):
+    from . import gpurun
+    return gpurun.cmd_run(a, api, NAMES)
+
+
+def cmd_job(a):
+    from . import gpurun
+    return gpurun.cmd_job(a, api)
+
+
+def ready_made():
+    """In a workspace, the first line of `lp gpu --help`: where the tested jobs are."""
+    d = os.environ.get("LP_GPU_JOBS") or "/lpm/gpu-jobs"
+    if not os.path.isfile(d + "/README.md"):
+        return ""
+    return ("Ready-made, tested jobs for pictures and video (Wan), fine-tuning (LoRA), Gaussian splats and Blender: read %s/README.md first, "
+            "and write an own script only for what they cannot do.\n\n" % d)
+
+
+def add_job_parsers(s, common):
+    """gpu run and gpu job; their code (gpurun) is loaded only when one of them is used."""
+    y = s.add_parser("run", parents=[common], help="a whole job on a new GPU: price, start, run, results, stop")
+    y.add_argument("--gpu", default="4090", help="3060, 4060 ti, a4000, 3090, 4090, a6000, l40s (default 4090)")
+    y.add_argument("--tools", help="ready-made tools the job needs, with commas: blender, splat (gsplat, COLMAP), ml (transformers, diffusers, peft), comfyui")
+    y.add_argument("--image", help="pytorch, cuda, comfyui, ollama (default: the standard PyTorch machine)")
+    y.add_argument("--minutes", type=int, default=30, help="the GPU stops after this many minutes at the latest (5-120)")
+    y.add_argument("--up", action="append", metavar="PATH", help="file or folder to send along (repeat)")
+    y.add_argument("--expect", action="append", metavar="NAME", help="a file the job must make in ./out, for example film.mp4 or 'frames/*.png' (repeat). Without it the job counts as failed")
+    y.add_argument("--out", help="where results go: a new or empty folder (default ./gpu-out/<id>)")
+    y.add_argument("--yes", action="store_true", help="start it, with --max-credits. Only after the person has seen this price (run it without --yes first) and answered yes: asking for the job is not that yes, and each new try needs its own")
+    y.add_argument("--max-credits", type=int, metavar="N", help="the most credits the person agreed to; the GPU stops before it costs more")
+    y.add_argument("cmd", nargs="...", help="-- the command, run in the folder with your uploads; write results to ./out")
+    y = s.add_parser("job", parents=[common], help="your GPU jobs: progress, results, stop")
+    y.add_argument("id", nargs="?")
+    y.add_argument("--wait", type=int, default=0, metavar="S", help="wait up to S seconds for the next stage or the end")
+    y.add_argument("--lines", type=int, default=8)
+    y.add_argument("--fetch", nargs="*", action="extend", metavar="NAME", help="copy results from your file store to here: the named ones (* works), or all")
+    y.add_argument("--stop", action="store_true")
+    y.add_argument("--work", action="store_true", help="(internal) the background part")
 
 
 def add_parsers(sub):
     x = sub.add_parser("gpu", help="GPU prices, grants and launches: bring your own Vast account or apply for a GPU grant",
-                       description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+                       description=ready_made() + __doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=run, gcmd0=None)
     s = x.add_subparsers(dest="gcmd0")
@@ -499,7 +742,9 @@ def add_parsers(sub):
     z.add_argument("id")
     y = s.add_parser("launch", parents=[c], help="start a GPU: your own Vast account (default) or --grant <id> / --credits")
     y.add_argument("--gpu", help="4090, 3090, a6000, l40s ... (default 4090 own account, 3090 sponsored)")
-    y.add_argument("--hours", type=float, default=1.0, help="auto-stop after this many hours (default 1)")
+    t = y.add_mutually_exclusive_group()
+    t.add_argument("--hours", type=float, default=1.0, help="auto-stop after this many hours (default 1)")
+    t.add_argument("--minutes", type=int, help="the same in minutes")
     y.add_argument("--image", help="pytorch, cuda, comfyui or ollama (ollama: sponsored only); without it: the standard setup with PyTorch")
     y.add_argument("--grant", help="run on the LogicPacks sponsor account, paid from your grant's GPU credits")
     y.add_argument("--credits", action="store_true", help="run on the sponsor account from your GPU credit balance")
@@ -513,13 +758,29 @@ def add_parsers(sub):
                    "1: it ended before that; 3: still starting (it may still come up and be billed)")
     y = s.add_parser("price", parents=[c], help="what a launch on our credits would cost at most and include; never starts anything")
     y.add_argument("--gpu", default="3090", help="3060, 3090, 4090 ... (default 3090, as gpu launch)")
-    y.add_argument("--minutes", type=int, default=60, help="default 60")
+    t = y.add_mutually_exclusive_group()
+    t.add_argument("--minutes", type=int, default=60, help="default 60")
+    t.add_argument("--hours", type=float, help="the same in hours")
     y.add_argument("--image", help="as for gpu launch")
     y.add_argument("--ssh-key", help=argparse.SUPPRESS)
     y = s.add_parser("status", parents=[c], help="your GPUs (sponsored and own account) or one launch")
     y.add_argument("id", nargs="?")
+    y.add_argument("--safe", action="store_true", help="only what everybody may see: no address, no id")
+    y = s.add_parser("exec", parents=[c], help="one command on a GPU that is already running (a whole job on a new GPU: gpu run)")
+    y.add_argument("id")
+    y.add_argument("cmd", nargs="...", help="-- the command; it runs in ~/work there, output is live, and its exit code is returned")
+    y = s.add_parser("put", parents=[c], help="copy a file or folder to a running GPU (~/work there, up to 200 MB)")
+    y.add_argument("id")
+    y.add_argument("path")
+    y.add_argument("to", nargs="?", help="folder there, below ~/work")
+    y = s.add_parser("get", parents=[c], help="copy a file or folder from a running GPU (up to 200 MB)")
+    y.add_argument("id")
+    y.add_argument("path", help="below ~/work there")
+    y.add_argument("to", nargs="?", help="folder here (default: this one)")
+    y.add_argument("--overwrite", action="store_true", help="replace files that exist here")
     y = s.add_parser("stop", parents=[c], help="stop a GPU now (gl_... sponsored, or an lp machine id). Files that are only on a rented GPU are deleted: copy them first")
     y.add_argument("id")
+    add_job_parsers(s, c)
     y = s.add_parser("admin", parents=[c], help="operators: grants [--status] | approve <id> [--credits N] | reject <id> | launches "
                                                "(--usd: dollars)")
     y.add_argument("acmd", choices=["grants", "approve", "reject", "launches"])
@@ -535,6 +796,7 @@ def add_parsers(sub):
 # ------------------------------------------------------------------ MCP
 _S = {"type": "string"}
 _I = {"type": "integer"}
+_B = {"type": "boolean"}
 _RO = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": True}
 _ACT = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True}
 MCP_TOOLS = [
@@ -554,6 +816,33 @@ MCP_TOOLS = [
     {"name": "gpu_credits", "annotations": dict(_RO, title="GPU credits"),
      "description": "The user's GPU credit balance, recent ledger and launches.",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "gpu_price", "annotations": dict(_RO, title="Price of a GPU"),
+     "description": "First step before renting a GPU: the most it can cost in credits and what it includes. Never starts anything. Tell the user "
+                    "max_credits and wait for their yes.",
+     "inputSchema": {"type": "object", "required": ["gpu", "minutes"], "properties": {"gpu": _S, "minutes": _I, "image": _S}}},
+    {"name": "gpu_launch", "annotations": dict(_ACT, title="Start a GPU (costs credits)"),
+     "description": "Starts a rented GPU on the user's credits and waits until it is ready. Only after the user saw max_credits from gpu_price and said "
+                    "yes: pass that number as agreed_credits. Never choose it yourself; if the price is above it now, nothing starts. In a LogicPacks "
+                    "workspace its owner is also asked in the browser, and this waits for the answer. Then: gpu_put, gpu_run, gpu_get, and gpu_stop.",
+     "inputSchema": {"type": "object", "required": ["gpu", "minutes", "agreed_credits"],
+                     "properties": {"gpu": _S, "minutes": _I, "agreed_credits": _I, "image": _S}}},
+    {"name": "gpu_run", "annotations": dict(_ACT, title="Run a command on a GPU"),
+     "description": "Runs one shell command in ~/work on a GPU that is already running and returns exit_code, stdout and stderr. For work of more than "
+                    "about 10 minutes start it in the background there (nohup ... > log &) and look at the log with further calls.",
+     "inputSchema": {"type": "object", "required": ["id", "command"], "properties": {"id": _S, "command": _S}}},
+    {"name": "gpu_put", "annotations": dict(_ACT, title="Copy to a GPU"),
+     "description": "Copies a file or folder to ~/work on a running GPU (up to 200 MB). path is absolute; to is a folder below ~/work.",
+     "inputSchema": {"type": "object", "required": ["id", "path"], "properties": {"id": _S, "path": _S, "to": _S}}},
+    {"name": "gpu_get", "annotations": dict(_ACT, title="Copy from a GPU"),
+     "description": "Copies a file or folder below ~/work from a running GPU into the folder to (absolute, up to 200 MB). Files that exist here are "
+                    "replaced only with overwrite. Files that are only on the GPU are deleted when it ends: fetch results before gpu_stop.",
+     "inputSchema": {"type": "object", "required": ["id", "path", "to"], "properties": {"id": _S, "path": _S, "to": _S, "overwrite": _B}}},
+    {"name": "gpu_status", "annotations": dict(_RO, title="GPU status"),
+     "description": "One GPU of the user: state, credits used and time left. Without an id: their GPUs.",
+     "inputSchema": {"type": "object", "properties": {"id": _S}}},
+    {"name": "gpu_stop", "annotations": dict(_ACT, destructiveHint=True, title="Stop a GPU"),
+     "description": "Stops a GPU now and ends its cost. Files that are only there are deleted: use gpu_get first.",
+     "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": _S}}},
 ]
 
 
@@ -573,4 +862,53 @@ def mcp_handlers(M):
 
     def credits(a):
         return M._json(["gpu", "credits"])
-    return {"gpu_prices": prices, "gpu_grant_apply": apply_, "gpu_grant_status": status, "gpu_credits": credits}
+
+    def price(a):
+        return M._json(["gpu", "price", "--gpu", a["gpu"], "--minutes", str(_int(a, "minutes"))] + (["--image", a["image"]] if a.get("image") else []))
+
+    def launch(a):
+        most, minutes = _int(a, "agreed_credits"), _int(a, "minutes")
+        rc, out, err = M._lp(["gpu", "launch", "--credits", "--gpu", a["gpu"], "--hours", "%.4f" % (minutes / 60.0), "--max-credits", str(most), "--yes", "--wait", "60"]
+                             + (["--image", a["image"]] if a.get("image") else []) + ["--json"])
+        return answer(rc, out, err)        # 1 and 3: it ended early or is still starting, with the launch in the answer
+
+    def run_(a):
+        return answer(*M._lp(["gpu", "exec", "--json", gid(a), "--", a["command"]]))
+
+    def put_(a):
+        return M._json(["gpu", "put", gid(a), path(a, "path")] + ([a["to"]] if a.get("to") else []))
+
+    def get_(a):
+        if str(a["path"]).startswith("-"):
+            raise M.ToolError("path must not start with a dash")
+        return M._json(["gpu", "get", gid(a), a["path"], path(a, "to")] + (["--overwrite"] if a.get("overwrite") is True else []))
+
+    def status_(a):
+        return M._json(["gpu", "status"] + ([gid(a)] if a.get("id") else []))
+
+    def stop_(a):
+        return M._json(["gpu", "stop", gid(a)])
+
+    def _int(a, k):
+        v = a.get(k)
+        if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+            raise M.ToolError("%s must be a whole number, 1 or more%s" % (k, ": the number the user agreed to. Nothing was started" if k == "agreed_credits" else ""))
+        return v
+
+    def gid(a):
+        if not re.match(r"^gl_[A-Za-z0-9]+$", str(a.get("id") or "")):
+            raise M.ToolError("id is the gl_... id from gpu_launch or gpu_status")
+        return a["id"]
+
+    def path(a, k):
+        if not os.path.isabs(str(a.get(k) or "")):
+            raise M.ToolError("%s must be an absolute path on this computer" % k)
+        return a[k]
+
+    def answer(rc, out, err):
+        try:
+            return json.loads(out)
+        except ValueError:
+            raise M.ToolError((err or out).strip()[-2000:] or "exit code %d" % rc)
+    return {"gpu_prices": prices, "gpu_grant_apply": apply_, "gpu_grant_status": status, "gpu_credits": credits, "gpu_price": price, "gpu_launch": launch,
+            "gpu_run": run_, "gpu_put": put_, "gpu_get": get_, "gpu_status": status_, "gpu_stop": stop_}

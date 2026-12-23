@@ -28,7 +28,7 @@ logicpacks gpu grant status [<id>]                     # also https://logicpacks
 logicpacks gpu credits                                 # 1 GPU credit = $0.01 of provider cost
 logicpacks gpu price --gpu 3090 --minutes 60           # what it would cost at most; starts nothing
 logicpacks gpu launch --grant <id> --gpu 3090 --hours 1 [--image pytorch|cuda|comfyui|ollama] [--ssh-key ~/.ssh/id_ed25519.pub]
-logicpacks gpu status <gl_id>                          # ssh command once running
+logicpacks gpu status <gl_id>                          # how to get in, once running
 logicpacks gpu stop <gl_id>
 ```
 
@@ -66,12 +66,60 @@ How a grant box works:
 
   With `--json` the same text is in `error`. If the launch itself is refused, nothing starts and the code is 1 or 2. Without `--wait`
   the command returns 0 as soon as the launch is accepted.
+- Some GPUs open before all tools are there. Then the status says "The first 30 seconds are free", and if you stop within them it costs
+  nothing, up to 3 times a day.
 - Without `--image` our server picks its standard setup (PyTorch today; this can change). Pass `--image pytorch` to always get that image.
 - Images come from an allowlist; GPUs from an allowlist (RTX 3060, 3090, 4090, A6000, L40S) on offers up to $0.80/h.
 - Known crypto miners are killed and the box is ended. Usage (account, GPU, price, start, end, credits) is logged.
 - Total grant spend per day has a hard ceiling; when reached, launches wait until 00:00 UTC.
 
-## 3. No GPU
+## 3. From Python and notebooks
+
+```python
+from logicpacks import gpu                  # pip install logicpacks; sign in once with: logicpacks login
+
+gpu.prices()                                # rents nothing
+g = gpu.start("RTX 3060", minutes=30)       # shows the price and the limits, asks, waits until it is ready
+g.put("data")                               # into ~/work on the machine
+g.run("pip install -r data/requirements.txt")
+g.python("train.py")                        # a file from here, or a string of code
+g.get("out")                                # back into this folder
+g.stop()                                    # ends the cost; everything on the machine is deleted
+```
+
+- `start()` never starts a GPU without a yes. "Run all" in a notebook can't give it. In a script, pass `confirm=True` and `max_credits=N`,
+  the most the person agreed to. A GPU that is already running is used again; no second one is started.
+- In a notebook, the import also adds `%%gpu`: that cell runs on the GPU and variables stay from cell to cell. It never starts a GPU.
+  `%%gpu --restart` clears the variables.
+- If the connection drops, the work goes on there and the output continues where it stopped. If you close the notebook, the GPU runs on and
+  costs credits until its end time: `gpu.current()` finds it again, also from a new notebook.
+- Only text, PNG and JPEG pictures and files come back. Nothing from the machine is run on your computer.
+- Errors are `gpu.GpuError` with a `code` for programs, for example `no_credits`, `none_free`, `not_confirmed` or `price_changed`.
+
+The same from a terminal, on a GPU that is already running:
+
+```sh
+logicpacks gpu exec <gl_id> -- nvidia-smi   # output live, its exit code is returned
+logicpacks gpu put <gl_id> data             # into ~/work there
+logicpacks gpu get <gl_id> out              # from ~/work there
+```
+
+A whole job on a new GPU in one command (macOS and Linux; on Windows use `logicpacks gpu launch` and the ssh command it shows, or run this in WSL or a LogicPacks workspace): `logicpacks gpu run --gpu 4090 --minutes 30 --up job.sh -- bash job.sh`
+shows the price and the command that starts it. What the job writes to `./out` comes back to your computer, then the GPU is stopped.
+Name the files it must make with `--expect film.mp4` (repeatable): if one is missing, the job counts as failed. `--out` must be a new or empty folder.
+It runs in the background: `logicpacks gpu job <id> --wait 540` waits for the next step, also while the owner of a workspace is still being asked. A coding agent runs it again until the job is done, so the person gets the result without asking.
+
+### Short guide for coding agents
+
+1. Check the price: `logicpacks gpu price --gpu "RTX 3060" --minutes 30` (MCP: `gpu_price`). It never starts anything.
+2. Tell the person the most it can cost and wait for a yes. Never choose the number or add `--yes` yourself.
+3. Start it with that number: `logicpacks gpu launch --credits --gpu "RTX 3060" --hours 0.5 --max-credits <number> --yes --wait 30` (`gpu_launch`).
+   In a workspace its owner may also be asked in the browser: show the person the link.
+4. Copy files there, run, look at the output: `gpu put`, `gpu exec` (`gpu_put`, `gpu_run`).
+5. Copy the results back and look at them: `gpu get` (`gpu_get`). Files that are only on the machine are deleted when it ends.
+6. Stop it: `logicpacks gpu stop <gl_id>` (`gpu_stop`). It costs credits until then.
+
+## 4. No GPU
 
 Most web apps and APIs need no GPU: LogicPacks Deploy runs backends on CPUs ([deploy](https://logicpacks.io/deploy/terms)).
 

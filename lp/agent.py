@@ -191,17 +191,8 @@ class Gateway:
             from . import lplogin
             key = lplogin.stored_key()      # `lp login`: this computer's own key
         if not key:
-            if not credits.signed_in():
-                raise Allowance("Sign in first: lp login\n" +
-                                allowance_text(403, {"code": "not_enabled"}))
-            try:
-                d = credits._token("cli")
-            except LpError as e:
-                if credits.NOT_ENABLED in str(e) or "not enabled" in str(e):
-                    raise Allowance(allowance_text(403, {"code": "not_enabled"}))
-                raise
-            key = d["token"]
-            base = (d.get("env") or {}).get("LOGICPACKS_BASE_URL") or base
+            # not with the signing key of `lp login --handle`: the gateway makes no AI key for it any more
+            raise Allowance("Sign in first: lp login\n" + allowance_text(403, {"code": "not_enabled"}))
         self.key = key
         self.base = (base or credits.ai_url() + "/v1").rstrip("/")
 

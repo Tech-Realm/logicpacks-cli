@@ -136,6 +136,30 @@ class LoginDeploy(unittest.TestCase):
                 os.environ.pop(k, None)
         self.assertIn("already signed in as @omar", out.getvalue())
 
+    def test_no_full_sign_in_lands_in_a_workspace(self):
+        import argparse
+        import contextlib
+        from unittest import mock
+        ns = lambda **k: argparse.Namespace(**dict({"provider": None, "code": None, "email": None, "handle": None, "accept_terms": True}, **k))
+        for who, link in (("omar", False), ("guest-ab12", True)):
+            with mock.patch.dict(os.environ, LP_MACHINE="m1", LPD_TOKEN="lpd_x", LP_HANDLE=who), mock.patch.object(self.D, "store_secret") as store, \
+                    mock.patch.object(self.D, "lpd", return_value={"url": "https://logicpacks.io/m/connect?x"}) as lpd:
+                for k in ({"code": "ABCD-EFGH"}, {"email": "a@example.com"}):
+                    with self.assertRaises(Exception) as e:
+                        self.D.login_logicpacks(ns(**k))
+                    self.assertEqual(e.exception.code, 2)
+                lpd.assert_not_called()
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.D.login_logicpacks(ns())
+                self.assertEqual("https://logicpacks.io/m in the browser" in out.getvalue(), link)
+                lpd.assert_not_called()
+                store.assert_not_called()
+                err = io.StringIO()
+                with mock.patch.object(self.L, "start", side_effect=KeyboardInterrupt), contextlib.redirect_stderr(err), self.assertRaises(KeyboardInterrupt):
+                    self.L.login(argparse.Namespace(handle=None, registry=None, no_browser=True, start=False, finish=False, json=False, force=True))
+                self.assertIn("Everyone with a shell here", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

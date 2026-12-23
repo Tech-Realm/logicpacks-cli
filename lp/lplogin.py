@@ -154,6 +154,8 @@ def login(a):
             os.environ.get("LP_HANDLE") or "you")
         print(json.dumps({"ok": True, "machine": os.environ.get("LP_MACHINE"), "handle": os.environ.get("LP_HANDLE")}) if getattr(a, "json", False) else msg)
         return 0
+    if in_machine():
+        sys.stderr.write("Careful: this puts your whole account into this workspace. Everyone with a shell here can then use it.\n")
     if getattr(a, "finish", False):
         p = util.load_json(util.path(PENDING), None)
         if not p:
@@ -207,6 +209,8 @@ def account(check=True):
         out.update(source="env " + KEY)
     elif stored_key():
         out.update(source="lp login", handle=c.get("handle"), key=c.get("key_name"), services=c.get("services"))
+    from . import deploy
+    out["signin"] = deploy.signin_kind()      # what lp deploy and lp gpu really use; in a workspace a sign-in made there wins over its own
     if out["source"] and check:
         try:
             from . import deploy

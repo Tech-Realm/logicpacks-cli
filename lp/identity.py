@@ -76,7 +76,7 @@ def ensure_device(label=None):
         return c["handle"]
     if c.get("device") and os.path.exists(client._id_file()):
         return c["device"]
-    _, sk, pk = client.identity(create=True)
+    _, sk, pk = client.identity(create=True, device=True)
     did = device_id(pk)
     r = client.Registry().request("POST", "/v1/devices", {"pubkey": client.b64e(pk), "label": (label or "lp")[:40]},
                                   sign_with=(did, sk))
@@ -118,6 +118,8 @@ def cmd_whoami(a):
     kind = "@" + c["handle"] if c.get("handle") else (c.get("device") + " (device, no account)" if c.get("device") else "-")
     if acc.get("source") == "machine":
         line = "@%s (inside LogicPacks workspace %s)" % (acc.get("handle") or "?", acc.get("machine"))
+        if (acc.get("signin") or {}).get("from") == "vault LPD_TOKEN":
+            line += "\n  lp deploy and lp gpu use a sign-in that was made in this workspace, not the workspace's own"
     elif acc.get("source"):
         line = "@%s (%s%s)" % (acc.get("handle") or acc.get("deploy_handle") or "?", acc["source"],
                                ", key \"%s\": %s" % (acc["key"], ", ".join(acc.get("services") or [])) if acc.get("key") else "")

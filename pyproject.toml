@@ -32,7 +32,7 @@ logicpacks = "lp.cli:main"
 version = {attr = "lp.__version__"}
 
 [tool.setuptools.packages.find]
-include = ["lp*"]
+include = ["lp*", "logicpacks*"]
 
 [tool.setuptools.package-data]
 "*" = ["*", "**/*"]

@@ -31,16 +31,18 @@ class Delete(unittest.TestCase):
 
         def cf(method, path, *a, **k):
             if method == "GET":
+                if "/cfd_tunnel?name=lpd-shop-api-x-com&" in path:
+                    return [{"id": "T1"}]
                 return self.doms if path.endswith("/workers/domains") else {} if path.endswith("/pages/projects/shop") else []
             if path.endswith(tuple(cf_fails) or ("#",)):
                 raise LpError("Cloudflare says no")
             self.log.append((method, path))
-        a = argparse.Namespace(**dict({"app": "shop", "branch": None, "yes": True, "frontend": False, "path": "."}, **opts))
+        a = argparse.Namespace(**dict({"app": "shop", "branch": None, "yes": True, "frontend": False, "cloudflare_only": False, "path": "."}, **opts))
         out, err = io.StringIO(), io.StringIO()
         self.e = None
         with mock.patch.object(D, "_app_for", return_value="shop"), mock.patch.object(D, "lpd", side_effect=lpd), mock.patch.object(D, "cf", side_effect=cf), \
                 mock.patch.object(D, "cf_connected", return_value=on), mock.patch.object(D, "cf_token", return_value="t"), mock.patch.object(D, "account_id", return_value="A"), \
-                mock.patch.object(D, "secret", return_value="t" if on else None), mock.patch.object(D, "_tunnel_rm", side_effect=lambda acc, n, h: self.log.append(("tunnel", h))), \
+                mock.patch.object(D, "secret", return_value="t" if on else None), mock.patch.object(D, "_tunnel_rm", side_effect=lambda acc, n, h, *t: self.log.append(("tunnel", h) + t)), \
                 mock.patch.dict(D.OUT, json=True), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch("sys.stdin") as i:
             i.isatty.return_value = tty
             try:
@@ -63,6 +65,58 @@ class Delete(unittest.TestCase):
             self.assertIn("left as they are", str(self.e))
         self.assertEqual(self.go(refuse=404)[1]["domains_removed"], ["api.x.com", "x.com"])      # gone already: finish an earlier try
 
+    def test_a_workspace_shows_the_servers_sentence_word_for_word(self):
+        said = "This app is still online. Deleting it needs its owner: use Deployments on your launcher."
+        asked, answer = [], {}
+
+        def http(method, url, *a, **k):
+            asked.append((method, url.split("/v1/")[-1]))
+            return (403, answer) if method == "DELETE" else (200, {"domains": []})
+        a = argparse.Namespace(app="shop", branch=None, yes=True, frontend=True, cloudflare_only=False, path=".")
+        ws, plain = {"LP_MACHINE": "calm-otter"}, {"error": said}
+        both = {"error": said, "kind": "launcher_only"}
+        for env, answer, want in ((ws, plain, said), (ws, both, said), ({}, both, said),
+                                  ({}, plain, "LogicPacks Deploy: " + said + " Its domains and everything in your Cloudflare account were left as they are.")):
+            with mock.patch.dict(os.environ, env), mock.patch.object(D, "_app_for", return_value="shop"), mock.patch.object(D, "http", side_effect=http), \
+                    mock.patch.object(D, "lpd_token", return_value="t"), mock.patch.object(D, "cf", side_effect=AssertionError("nothing in Cloudflare may be touched")):
+                if not env:
+                    os.environ.pop("LP_MACHINE", None)
+                with self.assertRaises(LpError) as e:
+                    D.cmd_delete(a)
+            self.assertEqual(str(e.exception), want)
+        self.assertEqual([x for x in asked if x[0] != "GET"], [("DELETE", "apps/shop")] * 4)
+
+    def test_the_server_sees_one_name_with_the_version(self):
+        import http.server
+        import threading
+        from lp import __version__
+        got = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                got.append(self.headers.get_all("User-Agent"))
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        url = "http://127.0.0.1:%d/" % srv.server_port
+        D.http("GET", url)
+        from lp import net
+        import urllib.request
+        net.urlopen(urllib.request.Request(url), timeout=10).read()
+        self.assertEqual(got, [["logicpacks-deploy/" + __version__], ["Python-urllib"]])
+
+    def test_a_workspace_is_not_told_to_use_the_command(self):
+        tool = next(t for t in D.MCP_TOOLS if t["name"] == "deploy_delete")
+        self.assertIn("only previews deployed from that workspace", tool["description"])
+
     def test_what_stays_in_cloudflare_is_said(self):
         rc, d = self.go(cf_fails=("/workers/domains/1",))
         self.assertEqual((rc, d["domains_removed"], [f["what"] for f in d["failed"]]), (1, ["api.x.com"], ["x.com"]))
@@ -74,6 +128,26 @@ class Delete(unittest.TestCase):
     def test_a_worker_that_another_app_uses_too_stays(self):
         self.go(doms=[{"id": "5", "hostname": "admin-x.com", "service": "lpd-shop-admin-x-com"}, {"id": "6", "hostname": "x.com", "service": "lpd-shop-admin-x-com"}])
         self.assertEqual([p for _, p in self.log if "/workers/" in p], ["/accounts/A/workers/domains/5"])
+
+    def test_cloudflare_only_leaves_the_app(self):
+        rc, d = self.go(cloudflare_only=True)
+        self.assertEqual((rc, d), (0, {"ok": True, "app": "shop", "app_deleted": False, "cloudflare": "connected", "domains_removed": ["api.x.com", "x.com"], "failed": []}))
+        self.assertNotIn(("DELETE", "/v1/apps/shop"), self.log)
+        rc, d = self.go(cloudflare_only=True, cf_fails=("/workers/domains/1",))
+        self.assertEqual((rc, d["ok"], d["failed"]), (1, False, [{"what": "x.com", "error": "Cloudflare says no"}]))
+        rc, d = self.go(cloudflare_only=True, on=False)
+        self.assertEqual((rc, d["cloudflare"], self.log), (0, "not_connected", []))
+        for bad in ({"yes": False}, {"branch": "dev"}, {"frontend": True}):
+            self.go(cloudflare_only=True, **bad)
+            self.assertEqual((self.e.code, self.log), (2, []))
+
+    def test_named_domains_of_an_app_that_is_gone(self):
+        rc, d = self.go(cloudflare_only=True, hostname=["API.x.com", "ours.example.com"])
+        self.assertEqual((rc, d["domains_removed"], d["nothing_there"]), (0, ["api.x.com", "x.com"], ["ours.example.com"]))
+        self.assertEqual(self.log[0], ("tunnel", "api.x.com", "T1" + ".cfargotunnel.com"))      # only the DNS record of this very tunnel
+        self.assertEqual([x for x in self.log if "ours" in str(x)], [])
+        self.go(hostname=["api.x.com"])
+        self.assertEqual((self.e.code, self.log), (2, []))
 
     def test_a_preview_keeps_the_domains(self):
         rc, d = self.go(branch="dev")

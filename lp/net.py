@@ -129,7 +129,8 @@ def urlopen(req, timeout=60):
     headers = dict(req.header_items())
     headers.setdefault("Host", u.netloc)
     headers.setdefault("Accept-Encoding", "identity")
-    headers.setdefault("User-Agent", "Python-urllib")
+    if not any(k.lower() == "user-agent" for k in headers):      # urllib writes it "User-agent": one name, not two
+        headers["User-Agent"] = "Python-urllib"
     data = req.data
     if data is not None and not isinstance(data, (bytes, bytearray)):
         data = bytes(data)

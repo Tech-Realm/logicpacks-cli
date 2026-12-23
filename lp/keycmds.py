@@ -197,6 +197,7 @@ def suggest_handle():
 
 def login(a):
     from . import client
+    client.no_account_key_here()         # before anything is written, also when a device key is here that the account would take over
     c = util.config()
     if a.registry:
         c["registry"] = a.registry.rstrip("/")
@@ -229,6 +230,7 @@ def login(a):
 
 def device_approve(a):
     from . import client
+    client.no_account_key_here()         # it would give one more signing key to the account
     r = client.Registry().post("/v1/device/approve", {"code": a.code})
     print("Approved device %s: that machine can now run lp login --handle %s" % (r["approved"], util.config().get("handle")))
     return 0

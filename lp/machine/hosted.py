@@ -42,7 +42,12 @@ def call(method, path="", body=None, auth=True, timeout=600):
         h["Authorization"] = "Bearer " + D.lpd_token()
     code, d = D.http(method, api_base() + path, body, h, timeout=timeout)
     if code >= 300:
-        raise LpError("LogicPacks Workspaces: %s" % (d.get("error") or d), code=2)
+        if d.get("error") == "origin_offline" and d.get("message"):      # our servers are restarting
+            d = dict(d, error="%s. Run the same command again." % str(d["message"]).rstrip("."))
+        only = d.get("kind") == "launcher_only"          # that sentence is written for the person: shown as it is
+        e = LpError(str(d.get("error")) if only and d.get("error") else "LogicPacks Workspaces: %s" % (d.get("error") or d), code=2)
+        e.http, e.kind = code, d.get("kind")
+        raise e
     return d
 
 
@@ -116,9 +121,13 @@ def ensure_account(handle=None, accept=False):
         if not D.OUT["json"]:
             print("Signed in as @%s (%s tier, %s credits). Your ssh key is your login." % (d["handle"], d["tier"], d["credits"]))
         return
+    if os.environ.get("LP_MACHINE"):
+        return                       # a workspace adds no ssh key to the account: everyone with a shell in it could use that key
     try:
         call("POST", "/keys", {"pubkey": pubkey(), "label": "cli " + (os.uname().nodename if hasattr(os, "uname") else "pc")})
     except LpError as e:
+        if getattr(e, "kind", None) == "launcher_only":
+            return                   # everything but ssh from here works without the key
         if "another account" in str(e):
             raise LpError("this computer's ssh key (%s) belongs to another LogicPacks account" % key_paths()[1])
         raise
@@ -250,6 +259,8 @@ def cmd_credits(a):
 
 def cmd_keys(a):
     if a.action == "add":
+        if os.environ.get("LP_MACHINE"):
+            raise LpError("ssh keys are added to your account in the launcher, not from inside a workspace: https://logicpacks.io/m", code=2)
         if ensure_account():
             raise LpError("ssh keys are added to your account in the launcher: https://logicpacks.io/m", code=2)
         k = call("POST", "/keys", {"pubkey": a.pubkey or pubkey(), "label": a.label or "key"})

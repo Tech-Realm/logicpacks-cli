@@ -14,7 +14,8 @@ Gateway: `https://api.logicpacks.io/ai/v1` (OpenAI format).
 
 ```
 logicpacks login --handle you
-logicpacks ai token my-space/my-app --write .env     # writes the values below into .env (0600)
+# new AI keys are made on your account page: https://logicpacks.io/access (API keys)
+logicpacks ai token my-space/my-app --write .env     # inside a workspace: writes the values below into .env (0600)
 logicpacks ai check my-space/my-app --live           # valid? which models? credits left? upstream answering?
 ```
 

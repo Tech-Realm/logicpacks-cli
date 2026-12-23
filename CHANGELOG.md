@@ -5,6 +5,25 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** at most one release a day, batched, each with notes here. A second release the same day only for a security fix or a broken install, and its GitHub release notes say why.
 
+## 1.0.31 (2026-12-22)
+
+- New: a GPU from Python and notebooks. `from logicpacks import gpu`, then `g = gpu.start("RTX 3060", minutes=30)` shows the price, asks, and starts. `g.run()`, `g.python()`, `g.put()`, `g.get()`, `g.status()`, `g.cost()` and `g.stop()` use it. In a notebook, `%%gpu` runs a cell on the GPU and keeps variables between cells. It never starts a GPU by itself.
+- A GPU started in a workspace shows the Connect command for people, not its bare address, which only lets that workspace in. With `--json` the address stays in `ssh`, with `ssh_note` next to it; newer servers add `connect` and `connect_note`.
+- New: `lp gpu run --gpu 4090 --minutes 30 --up FILE -- <command>` runs a whole job on a new GPU: it shows the price, starts the GPU after a yes, sends your files, runs the command, copies the results back and stops the GPU. `lp gpu job` shows the progress. A failed step inside a pipe, a full main memory or a file named with `--expect` that is missing is said, and the job doesn't count as finished. macOS and Linux only; on Windows use `lp gpu launch` and the ssh command it shows, or run it in WSL or a LogicPacks workspace.
+- New: `lp gpu exec <id> -- <command>`, `lp gpu put` and `lp gpu get` use a GPU that is already running. Work goes on there when the connection drops, and the output continues where it stopped. The machine's ssh key is pinned for each rental.
+- Inside a LogicPacks workspace, a whole app can't be deleted from the terminal or by an agent: use Deployments on https://logicpacks.io/m. `lp` shows our server's answer as it is. Previews deployed from that workspace can still be deleted with `--branch`, and nothing changes on your own computer.
+- New: `lp deploy delete --cloudflare-only` removes only the app's custom domains from your Cloudflare account and leaves the app. `--hostname` names the domains of an app that is already deleted.
+- `lp deploy login` inside a workspace no longer puts a full sign-in there; a workspace has its own key. `lp login --force` still does and says what it means.
+- Changed: inside a LogicPacks workspace, `lp` no longer makes a key that signs for a whole account (`lp login --handle`, also with `--force`, and commands that would make that key on the way), and `lp device approve` refuses there. A key that is already there keeps working.
+- Fixed: `lp ai models` and `lp ai check` use `LOGICPACKS_API_KEY` or the key from `lp login`. They used to make an AI key first, which our server no longer allows from `lp`. New AI keys are made on https://logicpacks.io/access.
+- `lp workspace` says in plain words when our servers are restarting.
+- New MCP tools for coding agents: `gpu_price`, `gpu_launch` (needs the credits the person agreed to), `gpu_run`, `gpu_put`, `gpu_get`, `gpu_status` and `gpu_stop`.
+- When the owner of a workspace has to say yes to a GPU, `lp` shows one line and the link on its own line, and waits as long as our server does (up to 15 minutes). On your own computer the page opens by itself.
+- `lp gpu launch` also takes `--minutes`, and `lp gpu price` also takes `--hours`.
+- `lp whoami --json` has a new field `logicpacks.signin`: which sign-in `lp deploy` and `lp gpu` use here, without its value.
+- `lp gpu status <id> --safe` shows only what everybody may see: no address and no id.
+- `lp gpu status`, `launch --wait` and Python's `g.status()` also show the server's message while a GPU that already runs is still loading tools, for example `The first 30 seconds are free`.
+
 ## 1.0.30 (2026-12-21)
 
 - Fixed: after `lp login`, `lp workspace up` offered to create a second account. Now it uses the account you are signed in to and starts the workspace you have. New workspaces and ssh keys are added in the launcher, and the command says so.
