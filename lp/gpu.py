@@ -510,13 +510,14 @@ def launch_credits(a):
         body["image"] = a.image
     d = _launch_sponsored(a, body)
     code, why = 0, None
+    ended = d.get("state") in ("destroyed", "failed")    # the launch answer itself: stopped before it started, in the server's words
     if a.wait and a.wait > 0:
         d, err = _wait(d, a.wait)
         code, why = _wait_result(d, a.wait, err)
         if why:
             d = dict(d, error=why)
     _out(d, "%s: %s %s at %s, up to %d min. %s%s" % (
-        d["id"], d["state"], d["gpu"], money.money(d["dph"], "/h"), d["minutes"], "\n  ".join(_progress(d)) or (d.get("message") if d["state"] == "running" and not d.get("connect_note") else "") or "",   # an ended launch is not "Starting ..." any more
+        d["id"], d["state"], d["gpu"], money.money(d["dph"], "/h"), d["minutes"], "\n  ".join(_progress(d)) or (d.get("message") if (d["state"] == "running" and not d.get("connect_note")) or ended else "") or "",   # an ended launch is not "Starting ..." any more
         _way_in(d) + (("\n  ended: " + d["end_reason"]) if d.get("end_reason") and not why else "") + _keep(d) + _traffic(d)))
     if why:
         sys.stdout.flush()

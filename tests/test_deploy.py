@@ -251,6 +251,36 @@ class AppsTest(unittest.TestCase):
         self.assertEqual(json.loads(self.lp("ls", "--json")[1])["apps"][0]["source"],
                          {"kind": "workspace", "workspace": "red-fox", "label": "My project", "state": "active"})
 
+    def test_stop_and_rollback_of_a_static_site_say_what_applies(self):
+        real = self.http
+
+        def site(method, url, body=None, headers=None, raw=None, timeout=60):
+            path = url[len(deploy.API):].split("?")[0]
+            if path == "/v1/apps/web":
+                return 200, {"name": "web", "deployments": [], "site": {"sites": [{"branch": "main", "url": "https://web.x"}]}}
+            if path in ("/v1/apps/web/stop", "/v1/apps/web/start", "/v1/apps/web/rollback", "/v1/apps/api/stop"):
+                return 404, {"error": "no deployment for branch main"}
+            if path == "/v1/apps/web/site/rollback":
+                return 200, {"release": 2, "url": "https://web.x"}
+            return real(method, url, body, headers, raw, timeout)
+        with mock.patch.object(deploy, "http", site):
+            for cmd in ("stop", "start"):
+                with self.assertRaises(deploy.LpError) as e:
+                    self.lp(cmd, "--app", "web")
+                self.assertIn("web is a static site", str(e.exception))
+                self.assertIn("nothing to " + cmd, str(e.exception))
+                self.assertEqual(e.exception.code, 2)
+            rc, out, _ = self.lp("rollback", "--app", "web")
+            self.assertIn("release 2", out)
+            self.assertNotIn("no deployment for branch", out)        # a site has no backend: not a failure to show
+            with self.assertRaises(deploy.LpError) as e:
+                self.lp("rollback", "--app", "web", "--backend-only")
+            self.assertIn("has no backend to roll back", str(e.exception))
+            with self.assertRaises(deploy.LpError) as e:       # an app with a backend: the server's words, as before
+                self.lp("stop", "--app", "api")
+            self.assertIn("no deployment for branch main", str(e.exception))
+            self.assertNotIn("static site", str(e.exception))
+
     def test_restarting_server_says_try_again(self):
         with mock.patch.object(deploy, "http", return_value=(503, {"error": "origin_offline", "message": "Update in progress, back in about a minute"})):
             with self.assertRaises(deploy.LpError) as e:

@@ -5,6 +5,22 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.33 (2026-12-23)
+
+- `lp deploy domain add` never overwrites a DNS record that is already there. It shows what the host answers now, asks first, and puts the old record back when attaching fails. Without `--replace` and without a terminal it stops and says why.
+- `lp deploy domain add` says which Cloudflare account holds the domain. When the domain is not on Cloudflare yet, it shows the nameserver steps (with GoDaddy and Namecheap by name) and can wait for them with `--wait`. For a bare domain it offers `www` too. Without DNS rights it shows the steps instead of failing.
+- New: `lp deploy domain adopt` records a Worker route you set up by hand, so `lp deploy domain ls` and `rm` know it. Domains you add, adopt or remove are also recorded on our server.
+- Tunnel and Worker names are unique for each app and host, so two apps no longer share one. Names from older versions are still found by `ls` and `rm`.
+- Custom domains added with `lp deploy domain add` (through a Worker, the default) send visitors from http to https.
+- `lp deploy delete` of an app this account doesn't have leaves your Cloudflare account alone.
+- A second `lp deploy` of the same branch while one runs follows the running one instead of failing.
+- `lp deploy env ls|set|unset --branch NAME` shows and changes a preview's own values.
+- `lp deploy` shows its plan in one line before it uploads. `--root` names the backend folder. In a repo with several apps it lists the folders and stops instead of guessing.
+- `lp deploy domain add` on a backend that sleeps when idle offers to keep it always on and says how many credits a day that uses.
+- `lp deploy stop`, `start` and `rollback` on a static site say what applies: nothing of it runs on a server, so there is nothing to stop or start, and `rollback` goes back to its earlier version. They used to say "no deployment for branch main".
+- New: `lp cloudflare login --new` always starts a new sign-in and shows only the link and code of that sign-in. `--force` does the same. `lp` now shows only Cloudflare's own sign-in link and a code of the expected form.
+- `lp gpu launch` shows our server's message when a launch ended before it started, for example "Stopped before it started. The GPU was given back at once, and nothing was charged."
+
 ## 1.0.32 (2026-12-23)
 
 - `lp gpu credits` says what GPU credits are: GPU time, and a bigger card uses them faster. `unit` and the dollar value are no longer part of it, also with `--json`; `balance` stays.

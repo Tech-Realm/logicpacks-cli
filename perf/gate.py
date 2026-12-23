@@ -7,7 +7,8 @@
 
 Timings with --baseline (scripts/release.py passes the released lp.pyz): each run measures the new build and OLD back to back,
 so a busy computer slows both. A timing fails when the new median is more than 10% (and at least 3 ms) slower than OLD's, or
-over CEILING x its budget (the fastest run). "Slower" is the median ratio of back-to-back pairs (PAIRS_STARTUP / PAIRS_NETWORK). A command OLD does not have is held to its plain budget x CEILING. Without --baseline: the plain budgets.
+over CEILING x its budget (the fastest run), unless the released lp's fastest run is over it too on this machine. A timing that fails
+is measured once more with PAIRS_AGAIN fresh pairs, and only that second measurement decides. "Slower" is the median ratio of back-to-back pairs (PAIRS_STARTUP / PAIRS_NETWORK). A command OLD does not have is held to its plain budget x CEILING. Without --baseline: the plain budgets.
 Request counts, imports and the budget file are checked the same way in both modes.
 
 Checks, each against perf/perf-budget.json:
@@ -37,20 +38,34 @@ BUDGET = os.path.join(ROOT, "perf", "perf-budget.json")
 NEVER_FOR_CLI = ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography"]
 SLOWER, SLACK_MS, CEILING = 1.10, 3.0, 1.5
 PAIRS_STARTUP, PAIRS_NETWORK = 15, 7     # with a baseline: back-to-back pairs; a shared machine swings +-12% between single medians
+PAIRS_AGAIN = 25     # a timing that fails against the released lp is measured once more with this many fresh pairs before it fails
 
 
-def timing_ok(new, old, limit, ratio=None, best=None):
+def timing_ok(new, old, limit, ratio=None, best=None, old_best=None):
     """(good, note) for one timing (medians in ms). old False = no baseline run (plain budget); None = OLD cannot run this command
     (budget x CEILING). ratio = median of the new/old ratios of back-to-back pairs (noise of the machine hits both halves of a pair);
-    best = the fastest new run, held to the ceiling (one busy moment is not a slow lp)."""
+    best = the fastest new run, held to the ceiling (one busy moment is not a slow lp). old_best = the released lp's fastest run:
+    when that is over the ceiling too, this machine is slower than the budgets assume and only the relative rule counts."""
     best = new if best is None else best
     if old is False:
         return new <= limit, ""
     if old is None:
         return best <= limit * CEILING, ", released lp has no such command; ceiling %d" % (limit * CEILING)
     ratio = (new / old if old > 0 else 1.0) if ratio is None else ratio
-    good = (ratio <= SLOWER or new - old <= SLACK_MS) and best <= limit * CEILING
-    return good, ", released lp %.0f ms (%+.0f%% by pairs), ceiling %d" % (old, 100.0 * (ratio - 1), limit * CEILING)
+    slow_box = old_best is not None and old_best > limit * CEILING
+    good = (ratio <= SLOWER or new - old <= SLACK_MS) and (slow_box or best <= limit * CEILING)
+    return good, ", released lp %.0f ms (%+.0f%% by pairs), ceiling %d%s" % (
+        old, 100.0 * (ratio - 1), limit * CEILING, " (not counted: the released lp is over it on this machine)" if slow_box else "")
+
+
+def again_if_failed(measure, first, has_old):
+    """measure(n pairs) -> (..., good, note). A timing that fails against the released lp is measured once more with PAIRS_AGAIN
+    fresh pairs, and that second measurement decides (one noisy stretch on a shared machine is not a slower lp)."""
+    r = measure(first)
+    if has_old and not r[-2]:
+        r = measure(PAIRS_AGAIN)
+        r = r[:-1] + (r[-1] + ", measured again with %d pairs" % PAIRS_AGAIN,)
+    return r
 
 
 # ------------------------------------------------------------------ budget raises need BUDGET-RAISE
@@ -211,22 +226,26 @@ def main():
                 continue
             a = args.split()
             _run(py, pyz, a, env, cwd)
-            ts, tb, old = [], [], False
+            old = False
             if base:
                 _, pb = _run(py, base, a, env, cwd)
                 old = None if pb.returncode else True
-            for i in range(max(runs, PAIRS_STARTUP) if old else runs):
-                if old and i % 2:           # the order alternates: neither build always runs second
-                    tb.append(_run(py, base, a, env, cwd)[0])
-                ms, p = _run(py, pyz, a, env, cwd)
-                ts.append(ms)
-                if old and not i % 2:
-                    tb.append(_run(py, base, a, env, cwd)[0])
-            med, ratio = statistics.median(ts), None
-            if old:
-                old, ratio = statistics.median(tb), statistics.median(x / y for x, y in zip(ts, tb) if y > 0)
+
+            def startup(n, has_old):
+                ts, tb, p = [], [], None
+                for i in range(n):
+                    if has_old and i % 2:           # the order alternates: neither build always runs second
+                        tb.append(_run(py, base, a, env, cwd)[0])
+                    ms, p = _run(py, pyz, a, env, cwd)
+                    ts.append(ms)
+                    if has_old and not i % 2:
+                        tb.append(_run(py, base, a, env, cwd)[0])
+                med, o, ratio, ob = statistics.median(ts), old, None, None
+                if has_old:
+                    o, ratio, ob = statistics.median(tb), statistics.median(x / y for x, y in zip(ts, tb) if y > 0), min(tb)
+                return (med, p) + timing_ok(med, o, limit, ratio, min(ts), ob)
+            med, p, good, note = again_if_failed(lambda n: startup(n, old), max(runs, PAIRS_STARTUP) if old else runs, old)
             report["startup_ms"][args] = round(med, 1)
-            good, note = timing_ok(med, old, limit, ratio, min(ts))
             ok("startup: lp " + args, good and p.returncode == 0 and "Traceback" not in p.stderr,
                "%.0f ms (budget %d%s)%s" % (med, limit, note, "" if p.returncode == 0 else " exit %d: %s" % (p.returncode, p.stderr[-200:])))
 
@@ -264,28 +283,32 @@ def main():
                 subprocess.run([py, pyz, "--version"], env=nenv, cwd=cwd, capture_output=True)   # same warm state for each
             else:
                 measure(pyz, a, False)   # the new build fills the cache it is then measured with
-            samples, olds = [], []   # median of 3 (one busy moment on this computer is not a slow lp); requests: the most of any run
-            for i in range(PAIRS_NETWORK if old else 3):
-                if old and i % 2:           # the order alternates: neither build always runs second
-                    olds.append(measure(base, a, cached)[0])
-                    if cached:
-                        measure(pyz, a, False)   # back to the new build's own cache
-                ms, n, p = measure(pyz, a, cached)
-                samples.append((ms, n, p))
-                if old and not i % 2:
-                    olds.append(measure(base, a, cached)[0])
-                    if cached:
-                        measure(pyz, a, False)
-                if p.returncode:
-                    break
-            ms, n = statistics.median(x[0] for x in samples), max(x[1] for x in samples)
             rt = lim["round_trips"] * net["delay_ms"]
-            local, ratio = ms - rt, None
-            if old:
-                old = statistics.median(olds) - rt
-                ratio = statistics.median(max(1.0, x[0] - rt) / max(1.0, y - rt) for x, y in zip(samples, olds))
+
+            def network(count, has_old):
+                samples, olds = [], []   # median of 3 (one busy moment on this computer is not a slow lp); requests: the most of any run
+                for i in range(count):
+                    if has_old and i % 2:           # the order alternates: neither build always runs second
+                        olds.append(measure(base, a, cached)[0])
+                        if cached:
+                            measure(pyz, a, False)   # back to the new build's own cache
+                    ms, n, p = measure(pyz, a, cached)
+                    samples.append((ms, n, p))
+                    if has_old and not i % 2:
+                        olds.append(measure(base, a, cached)[0])
+                        if cached:
+                            measure(pyz, a, False)
+                    if p.returncode:
+                        break
+                ms, n = statistics.median(x[0] for x in samples), max(x[1] for x in samples)
+                local, o, ratio, ob = ms - rt, old, None, None
+                if has_old:
+                    o = statistics.median(olds) - rt
+                    ratio = statistics.median(max(1.0, x[0] - rt) / max(1.0, y - rt) for x, y in zip(samples, olds))
+                    ob = min(olds) - rt
+                return (ms, n, p, local) + timing_ok(local, o, lim["local_ms"], ratio, min(x[0] for x in samples) - rt, ob)
+            ms, n, p, local, tgood, note = again_if_failed(lambda c: network(c, old), PAIRS_NETWORK if old else 3, old)
             report["network"][name] = {"wall_ms": round(ms, 1), "requests": n, "local_ms": round(local, 1)}
-            tgood, note = timing_ok(local, old, lim["local_ms"], ratio, min(x[0] for x in samples) - rt)
             good = p.returncode == 0 and n <= lim["requests"] and tgood
             ok("network: lp " + name, good, "%d request(s) (budget %d), %.0f ms wall, %.0f ms local (budget %d%s)%s" % (
                 n, lim["requests"], ms, local, lim["local_ms"], note, "" if p.returncode == 0 else " exit %d: %s" % (p.returncode, (p.stdout + p.stderr)[-200:])))

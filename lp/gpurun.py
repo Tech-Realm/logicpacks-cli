@@ -540,7 +540,7 @@ def attempt(st, api):
             raise Stopped()
         d = dict(d, **view())
     if d.get("state") != "running":
-        raise LpError("no GPU came up: %s" % (d.get("end_reason") or "try again in a few minutes"))
+        raise LpError("no GPU came up: %s" % (d.get("end_reason") or d.get("message") or "try again in a few minutes"))
     box = Box(d, base(st["id"]))
     t0, why = time.time(), None
     while True:

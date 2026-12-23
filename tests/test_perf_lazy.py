@@ -187,6 +187,32 @@ class BudgetRule(unittest.TestCase):
         self.assertFalse(gate.timing_ok(141, 124, 150, ratio=1.14, best=120)[0])  # pairs say 14%: slower
         self.assertTrue(gate.timing_ok(160, 150, 100, ratio=1.0, best=140)[0])    # one busy run over the ceiling, the fastest under it
         self.assertFalse(gate.timing_ok(160, 150, 100, ratio=1.0, best=151)[0])
+        # a slow machine: the released lp's fastest run is over the ceiling too, so only the relative rule counts
+        good, note = gate.timing_ok(170, 168, 100, ratio=1.01, best=165, old_best=160)
+        self.assertTrue(good)
+        self.assertIn("not counted", note)
+        self.assertFalse(gate.timing_ok(170, 150, 100, ratio=1.13, best=165, old_best=160)[0])   # still not 10% slower
+        self.assertFalse(gate.timing_ok(160, 140, 100, ratio=1.0, best=151, old_best=140)[0])    # released lp under it: the ceiling counts
+
+    def test_a_failing_timing_is_measured_again_with_more_pairs(self):
+        sys.path.insert(0, os.path.join(ROOT, "perf"))
+        import gate
+        asked = []
+
+        def measure(results):
+            return lambda n: (asked.append(n), results[len(asked) - 1])[1]
+        self.assertEqual(gate.again_if_failed(measure([("x", True, "a")]), 15, True), ("x", True, "a"))
+        self.assertEqual(asked, [15])                                     # passed: measured once
+        asked[:] = []
+        r = gate.again_if_failed(measure([("x", False, "a"), ("y", True, "b")]), 15, True)
+        self.assertEqual((asked, r[:2]), ([15, gate.PAIRS_AGAIN], ("y", True)))   # failed once: the second measurement decides
+        self.assertIn("measured again with %d pairs" % gate.PAIRS_AGAIN, r[2])
+        asked[:] = []
+        self.assertFalse(gate.again_if_failed(measure([("x", False, "a"), ("y", False, "b")]), 15, True)[1])
+        asked[:] = []
+        self.assertFalse(gate.again_if_failed(measure([("x", False, "a")]), 7, False)[1])   # no released lp: plain budgets, once
+        self.assertEqual(asked, [7])
+        self.assertEqual(gate.PAIRS_AGAIN, 25)
 
 
 if __name__ == "__main__":

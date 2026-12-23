@@ -404,6 +404,10 @@ class T(unittest.TestCase):
             got = json.loads(out)
             self.assertEqual((self.rc, got["state"], got.get("end_reason"), "error" in got, "lp: " in err),
                              (0, d["state"], d.get("end_reason"), False, False))
+        stopped = dict(gone, message="Stopped before it started. The GPU was given back at once, and nothing was charged.")
+        for args in (("--yes",), yes):                  # the launch answer itself is over: the server's own words are shown
+            calls, out, err, e = self.sponsored([self.PRE, stopped], None, args)
+            self.assertIn("Stopped before it started", out)
 
     def test_nothing_is_sent_to_a_server_that_would_rent_on_a_preview(self):
         """An older server takes a preview for a launch, before the person said yes."""

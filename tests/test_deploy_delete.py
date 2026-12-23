@@ -33,6 +33,8 @@ class Delete(unittest.TestCase):
             if method == "GET":
                 if "/cfd_tunnel?name=lpd-shop-api-x-com&" in path:
                     return [{"id": "T1"}]
+                if path.endswith("/cfd_tunnel/T1/configurations"):     # an lp 1.0.31 tunnel: its own settings say which host it serves
+                    return {"config": {"ingress": [{"hostname": "api.x.com", "service": "http://localhost:8000"}, {"service": "http_status:404"}]}}
                 return self.doms if path.endswith("/workers/domains") else {} if path.endswith("/pages/projects/shop") else []
             if path.endswith(tuple(cf_fails) or ("#",)):
                 raise LpError("Cloudflare says no")
@@ -63,7 +65,10 @@ class Delete(unittest.TestCase):
             rc, d = self.go(refuse=code)
             self.assertEqual((rc, d, self.log), (None, None, [("DELETE", "/v1/apps/shop")]))
             self.assertIn("left as they are", str(self.e))
-        self.assertEqual(self.go(refuse=404)[1]["domains_removed"], ["api.x.com", "x.com"])      # gone already: finish an earlier try
+        rc, d = self.go(refuse=404)     # no such app HERE (another account, a typo, or deleted before): Cloudflare is left alone
+        self.assertEqual((d["domains_removed"], d["not_found"], self.log), ([], True, [("DELETE", "/v1/apps/shop")]))
+        self.assertIn("--cloudflare-only --hostname", d["note"])
+        self.assertIn("nothing was removed in your Cloudflare", self.err)
 
     def test_a_workspace_shows_the_servers_sentence_word_for_word(self):
         said = "This app is still online. Deleting it needs its owner: use Deployments on your launcher."

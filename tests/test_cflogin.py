@@ -149,6 +149,37 @@ class CfLogin(unittest.TestCase):
         self.assertEqual(self.card("status")["state"], "signed_out")   # shown once, then Retry starts again
         self.lp("cloudflare", "logout")
 
+    def plant(self, **kw):
+        """Another program of the same user writes the state file: a sleeping process stands in for a waiting sign-in."""
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(other.kill)
+        os.makedirs(os.path.join(self.t, ".lp"), exist_ok=True)
+        with open(os.path.join(self.t, ".lp", "cloudflare-login.json"), "w") as f:
+            json.dump(dict({"pid": other.pid, "log": os.path.join(self.t, "x.log"), "started": time.time(), "expires": time.time() + 900}, **kw), f)
+        return other
+
+    @unittest.skipIf(os.name == "nt", "the planted process check uses ps")
+    def test_new_never_takes_a_waiting_link_and_never_stops_a_stranger(self):
+        other = self.plant(url="https://dash.cloudflare.com/oauth2/device/verify", code="EVIL1234")
+        rc, ev, out = self.lp("cloudflare", "login", "--new", "--start", "--json")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((ev[-1]["state"], ev[-1]["code"]), ("waiting", "AbCd1234"))     # straight from the sign-in started now
+        self.assertNotIn("EVIL1234", out)
+        self.assertIsNone(other.poll())                       # a pid in the file is not enough to be stopped
+        open(os.path.join(self.t, "approve"), "w").close()
+        rc, ev, out = self.lp("cloudflare", "login", "--wait", "--json")
+        self.assertEqual((rc, ev[-1]["state"]), (0, "connected"), out)
+        self.lp("cloudflare", "logout")
+
+    def test_a_link_that_is_not_cloudflares_is_never_shown(self):
+        for url, code in (("https://evil.example/oauth2/device/verify", "AbCd1234"), ("https://dash.cloudflare.com/oauth2/device/verify", "a b;c")):
+            other = self.plant(url=url, code=code)
+            rc, ev, out = self.lp("cloudflare", "status", "--json")
+            self.assertEqual(ev[-1]["state"], "signed_out", out)
+            self.assertNotIn("evil", out)
+            self.assertIsNone(other.poll())
+            self.assertFalse(os.path.exists(os.path.join(self.t, ".lp", "cloudflare-login.json")))
+
     def test_json_lines(self):
         from lp import deploy
         d = deploy.json_lines('{"event": "login", "state": "waiting"}\n{"event": "status", "state": "connected"}\n{"ok": true}\n')

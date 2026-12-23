@@ -252,7 +252,7 @@ def lpd(method, path, body=None, raw=None, token=None, timeout=120, auth=True):
         if d.get("error") == "origin_offline" and d.get("message"):   # our servers are restarting
             why = "%s. Run the same command again." % str(d["message"]).rstrip(".")
         e = LpError(str(why) if d.get("kind") in ("launcher_only", "needs_yes") else "LogicPacks Deploy: %s" % why, code=2)      # these are written for the person
-        e.http, e.kind, e.said = code, d.get("kind"), str(why)
+        e.http, e.kind, e.said, e.body = code, d.get("kind"), str(why), d if isinstance(d, dict) else {}
         raise e
     return d
 
@@ -766,16 +766,44 @@ def deploy_backend(be, name, branch, start=None, wait=True, size=None, always_on
     q = "?branch=%s" % urllib.parse.quote(branch) + ("&start=%s" % urllib.parse.quote(start) if start else "")
     q += ("&size=%s" % size if size else "") + ("&always_on=%s" % ("1" if always_on else "0") if always_on is not None else "")
     say("  uploading backend (%d KB) to LogicPacks Deploy ..." % (len(blob) // 1024))
-    d = lpd("POST", "/v1/apps/%s/deploy%s" % (name, q), raw=blob, timeout=300)
+    joined = None
+    try:
+        d = lpd("POST", "/v1/apps/%s/deploy%s" % (name, q), raw=blob, timeout=300)
+    except LpError as e:
+        b = getattr(e, "body", None) or {}
+        if getattr(e, "http", None) != 409 or b.get("kind") != "deploy_running" or not b.get("poll"):
+            raise
+        joined = b
+        since = time.strftime("%H:%M", time.localtime(b["since"])) if _num(b.get("since")) else "a moment ago"
+        _out({"event": "joined", "app": name, "branch": branch, "release": b.get("release"), "since": b.get("since"), "poll": b["poll"]},
+             "  a deploy of %s is already running since %s (release %s), following it" % (name, since, b.get("release")))
+        d = {"poll": b["poll"], "release": b.get("release")}
     if not wait:
         return d
-    t0, last = time.time(), None
+    r = _follow(d)
+    if joined:
+        r["joined"] = True
+        r["note"] = "your files were not sent; run lp deploy again if you changed them"
+        if OUT["json"]:
+            sys.stderr.write("lp: %s\n" % r["note"])
+        else:
+            say("  " + r["note"])
+    return r
+
+
+def _follow(d):
+    """Poll a release until it is live or failed: the result of our own deploy, or of the running one we joined."""
+    t0, last, said = time.time(), None, time.time()
     while time.time() - t0 < 1200:
         time.sleep(3)
         r = lpd("GET", d["poll"])
         if r["status"] != last:
             say("  backend: %s" % r["status"])
-            last = r["status"]
+            last, said = r["status"], time.time()
+        elif time.time() - said >= STEP_TICK:      # the same "still ..." line as the build steps, so a long install never looks frozen
+            s = int(time.time() - t0)
+            say("  still %s (%s) ..." % (r["status"], "%d min %02d s" % (s // 60, s % 60) if s >= 60 else "%d s" % s))
+            said = time.time()
         if r["status"] == "live":
             return {"url": r["url"], "release": r["n"], "branch": r["branch"], "runtime": r.get("runtime"), "start": r.get("start")}
         if r["status"] == "failed":
@@ -935,10 +963,71 @@ def new_app_notice(name, a, conf):
         say(msg)
 
 
+MONO_SIGNS = ("pnpm-workspace.yaml", "lerna.json", "nx.json", "turbo.json")
+MONO_DIRS = ("frontend", "web", "client", "site", "app", "ui", "server", "backend", "api")
+MONO_GROUPS = ("apps", "packages", "services")
+
+
+def _monorepo(root):
+    """Folders that could be the app when the repo holds several (workspaces, or more than one backend), else []."""
+    def has(d):
+        return any(os.path.exists(os.path.join(d, f)) for f in ("package.json", "requirements.txt", "pyproject.toml"))
+    dirs = [d for d in MONO_DIRS if os.path.isdir(os.path.join(root, d)) and has(os.path.join(root, d))]
+    for g in MONO_GROUPS:
+        gd = os.path.join(root, g)
+        if os.path.isdir(gd):
+            dirs += [os.path.join(g, x) for x in sorted(os.listdir(gd)) if os.path.isdir(os.path.join(gd, x)) and has(os.path.join(gd, x))]
+    sign = bool(_pkg(root).get("workspaces")) or any(os.path.exists(os.path.join(root, f)) for f in MONO_SIGNS)
+    backends = [d for d in dirs if backend_at(os.path.join(root, d))]
+    if (sign and dirs) or len(backends) >= 2:
+        return [{"dir": d, "backend": bool(backend_at(os.path.join(root, d))), "frontend": bool(frontend_at(os.path.join(root, d)))} for d in dirs]
+    return []
+
+
+def _plan(root, fe, be, start=None):
+    """What will be deployed, in one line (and as data)."""
+    p = {"root": os.path.relpath(root) if root != os.getcwd() else ".", "backend": None, "frontend": None}
+    parts = []
+    if be:
+        rel = os.path.relpath(be["dir"], root)
+        if be["runtime"] == "python":
+            inst = "pip install -r requirements.txt" if os.path.exists(os.path.join(be["dir"], "requirements.txt")) else "pip install ."
+            st = start or "detected on the server (FastAPI/Flask, else a Procfile)"
+        else:
+            pkg = _pkg(be["dir"])
+            inst = ("npm ci" if os.path.exists(os.path.join(be["dir"], "package-lock.json")) else "npm install") + \
+                   (", npm run build" if (pkg.get("scripts") or {}).get("build") else "")
+            st = start or ("npm start" if (pkg.get("scripts") or {}).get("start") else "node %s" % (pkg.get("main") or "index.js"))
+        p["backend"] = {"dir": rel, "runtime": be["runtime"], "install": inst, "start": st}
+        parts.append("backend %s (%s: %s; start: %s)" % (rel, be["runtime"], inst, st))
+    if fe:
+        rel = os.path.relpath(fe["dir"], root)
+        p["frontend"] = {"dir": rel, "kind": fe.get("kind"), "build": fe.get("build"), "out": fe.get("out")}
+        parts.append("frontend %s (%s%s)" % (rel, fe.get("kind"), ": %s -> %s" % (fe["build"], fe.get("out")) if fe.get("build") else ""))
+    return p, "Plan: " + "; ".join(parts)
+
+
 def cmd_deploy(a):
     root = _root(a)
     conf = load_conf(root)
     fe, be = detect(root)
+    if getattr(a, "root", None):
+        d = os.path.normpath(os.path.join(root, a.root))
+        be = backend_at(d) if os.path.isdir(d) else None
+        if not be:
+            raise LpError("no backend in %s: it needs requirements.txt or pyproject.toml, a FastAPI/Flask main.py/app.py, or a package.json "
+                          "with express, fastify, koa, hono or nest" % a.root)
+        conf["backend_dir"] = os.path.relpath(d, root)
+        if fe and os.path.normpath(fe["dir"]) == d:
+            fe = None
+    elif not conf.get("backend_dir") and not conf.get("frontend_dir"):
+        cands = _monorepo(root)
+        if cands:
+            cmd = "lp deploy --root <folder>"
+            _out({"event": "plan_needed", "candidates": cands, "command": cmd})
+            raise LpError("This looks like a monorepo, so lp does not guess which folder is the app:\n%s\nPick the backend folder: %s "
+                          "(remembered for the next deploys)." % ("\n".join("  %s%s" % (c["dir"], "  (backend)" if c["backend"] else
+                                                                                       "  (frontend)" if c["frontend"] else "") for c in cands), cmd), code=2)
     if conf.get("frontend") is False or a.backend_only:
         fe = None
     if conf.get("backend") is False or a.frontend_only:
@@ -955,6 +1044,8 @@ def cmd_deploy(a):
     name = app_name(root, a, conf)
     branch = a.branch or git_branch(root)
     res = {"app": name, "branch": branch, "production": branch in PROD}
+    res["plan"], line = _plan(root, fe, be, a.start or conf.get("start"))
+    say(line)          # --json: in the result ("plan"); deploy --json stays one line unless something asks or joins
     say("Deploying %s (branch %s%s): %s" % (name, branch, ", production" if branch in PROD else ", preview",
         " + ".join(x for x in ("frontend " + os.path.relpath(fe["dir"], root) if fe else "", "backend " + os.path.relpath(be["dir"], root) if be else "") if x)))
     cloudflare = bool(getattr(a, "cloudflare", False) or conf.get("frontend_on") == "cloudflare") and not getattr(a, "hosted", False)
@@ -1085,9 +1176,14 @@ def cmd_rollback(a):
             out["backend"] = lpd("POST", "/v1/apps/%s/rollback?branch=%s" % (name, urllib.parse.quote(branch)),
                                  {"release": a.to} if a.to else {})
         except LpError as e:
-            if a.backend_only:
+            if _no_backend(e) and _static_only(name):
+                if a.backend_only:
+                    raise LpError("%s is a static site: it has no backend to roll back. lp deploy rollback (without --backend-only) "
+                                  "goes back to the site's earlier version." % name, code=2)
+            elif a.backend_only:
                 raise
-            out["backend"] = {"skipped": str(e)}
+            else:
+                out["backend"] = {"skipped": str(e)}
     hosted = None
     if not a.backend_only:
         try:
@@ -1114,6 +1210,8 @@ def cmd_rollback(a):
     lines = []
     if (out.get("backend") or {}).get("ok"):
         lines.append("backend  -> release %s  %s" % (out["backend"]["release"], out["backend"]["url"]))
+        if out["backend"].get("note"):
+            lines.append("  " + out["backend"]["note"])
     if (out.get("frontend") or {}).get("rolled_back_to"):
         lines.append("frontend -> %s" % out["frontend"]["rolled_back_to"][:16])
     for k in ("backend", "frontend"):
@@ -1144,9 +1242,17 @@ def cmd_delete(a):
         if getattr(e, "http", None) != 404:      # refused, or no answer: the app is (or may be) still online, so it keeps its domains
             e.args = ("%s. Its domains and everything in your Cloudflare account were left as they are." % str(e).rstrip("."),)
             raise
-        out["backend"] = {"skipped": str(e)}     # there is no such app: clean up what an earlier try left behind
+        out["backend"] = {"skipped": str(e)}     # no such app HERE: maybe deleted before, maybe another account or a typo
+        out["not_found"] = True
     failed = []
-    if not a.branch:
+    if not a.branch and out.get("not_found"):
+        # a 404 can't tell "deleted before" from "signed in to another LogicPacks account": the same-named app of the other
+        # account would lose its domains. Cloudflare stays as it is; leftovers go by name, on purpose
+        out["domains_removed"] = []
+        out["note"] = ("There is no app %s on this LogicPacks account, so nothing was removed in your Cloudflare. If it was deleted before "
+                       "and its domains are left over: lp deploy delete --app %s --cloudflare-only --hostname <domain> --yes" % (name, name))
+        sys.stderr.write("lp: %s\n" % out["note"])
+    elif not a.branch:
         out["domains_removed"], failed = _cloudflare_cleanup(name, tunnels)
     if a.frontend and not a.branch and _pages_ok(a):
         try:
@@ -1204,13 +1310,37 @@ def _pages_delete(name):
     cf("DELETE", "/accounts/%s/pages/projects/%s" % (acc, name))
 
 
+def _no_backend(e):
+    return getattr(e, "http", None) == 404 and "no deployment for branch" in str(e)
+
+
+def _static_only(name):
+    """True when the app is only a static site (nothing runs on a server): stop, start and a backend rollback do not apply."""
+    try:
+        return _app_row(dict(lpd("GET", "/v1/apps/%s" % name), name=name))["kind"] == "frontend"
+    except LpError:
+        return False
+
+
 def cmd_stop_start(a):
     name = _app_for(a)
-    d = lpd("POST", "/v1/apps/%s/%s?branch=%s" % (name, a.dcmd, urllib.parse.quote(a.branch or "main")))
+    try:
+        d = lpd("POST", "/v1/apps/%s/%s?branch=%s" % (name, a.dcmd, urllib.parse.quote(a.branch or "main")))
+    except LpError as e:
+        if _no_backend(e) and _static_only(name):
+            raise LpError("%s is a static site: nothing of it runs on a server, so there is nothing to %s. It is online until it is deleted "
+                          "(lp deploy delete; in a LogicPacks workspace: Deployments on your launcher). To go back to an earlier version: "
+                          "lp deploy rollback." % (name, a.dcmd), code=2)
+        raise
     return _out(d, "%s: %s" % (d["branch"], d["state"]))
 
 
-def _env_set_file(name, path):
+def _envq(a):
+    b = getattr(a, "branch", None)
+    return "?branch=%s" % urllib.parse.quote(b) if b else ""
+
+
+def _env_set_file(name, path, q=""):
     env = {}
     for line in _read(path).splitlines():
         line = line.strip()
@@ -1218,15 +1348,18 @@ def _env_set_file(name, path):
             k, v = line.split("=", 1)
             env[k.strip().replace("export ", "")] = v.strip().strip('"').strip("'")
     if env:
-        lpd("POST", "/v1/apps/%s/env" % name, {"set": env, "restart": False})
+        lpd("POST", "/v1/apps/%s/env%s" % (name, q), {"set": env, "restart": False})
         say("  env: %d value(s) from %s set on the app's box" % (len(env), path))
 
 
 def cmd_env(a):
     name = _app_for(a)
+    q = _envq(a)
     if a.ecmd in ("ls", "list", None):
-        d = lpd("GET", "/v1/apps/%s/env" % name)
-        return _out(d, "\n".join(d["keys"]) or "(no env vars)")
+        d = lpd("GET", "/v1/apps/%s/env%s" % (name, q))
+        own = set(d.get("branch_keys") or [])
+        text = "\n".join(k + ("   (this preview's own)" if k in own else "") for k in d["keys"]) or "(no env vars)"
+        return _out(d, ("branch %s:\n" % d["branch"] if d.get("branch") else "") + text)
     if a.ecmd == "set":
         kv = {}
         for item in a.pairs:
@@ -1235,11 +1368,13 @@ def cmd_env(a):
             k, v = item.split("=", 1)
             kv[k] = v
         if a.env_file:
-            _env_set_file(name, a.env_file)
-        d = lpd("POST", "/v1/apps/%s/env" % name, {"set": kv, "restart": not a.no_restart})
+            _env_set_file(name, a.env_file, q)
+        d = lpd("POST", "/v1/apps/%s/env%s" % (name, q), {"set": kv, "restart": not a.no_restart})
     else:
-        d = lpd("POST", "/v1/apps/%s/env" % name, {"unset": a.pairs, "restart": not a.no_restart})
-    return _out(d, "env keys: %s%s" % (", ".join(d["keys"]) or "-", ("  (restarted: %s)" % ", ".join(d["restarted"])) if d.get("restarted") else ""))
+        d = lpd("POST", "/v1/apps/%s/env%s" % (name, q), {"unset": a.pairs, "restart": not a.no_restart})
+    return _out(d, "env keys%s: %s%s%s" % (" (branch %s)" % d["branch"] if d.get("branch") else "", ", ".join(d["keys"]) or "-",
+                                           ("  (restarted: %s)" % ", ".join(d["restarted"])) if d.get("restarted") else "",
+                                           ("  (at their next start: %s)" % ", ".join(d["next_start"])) if d.get("next_start") else ""))
 
 
 # ------------------------------------------------------------------ domains (user's own zone, user's token, on this machine)
@@ -1253,13 +1388,28 @@ def _zone_for(host):
     return None
 
 
-def _dns_upsert(zone, host, target):
+def _dns_existing(zone, host, target=None, replace=False):
+    """The record already at `host`, if lp may overwrite it; raises when it is someone else's (another service's CNAME, an A record).
+    A CNAME lp made itself (comment) or one that already points at `target` is ours. Before 1.0.32 any CNAME was overwritten
+    without a word, and removed again when the add failed afterwards."""
     ex = cf("GET", "/zones/%s/dns_records?name=%s" % (zone["id"], host)) or []
+    if not ex:
+        return None
+    r = ex[0]
+    if r["type"] != "CNAME":
+        raise LpError("%s already has an %s record in your zone %s. Nothing was changed. Remove that record in Cloudflare DNS first, or "
+                      "use another name." % (host, r["type"], zone["name"]))
+    if not replace and r.get("comment") != "logicpacks deploy" and (not target or r.get("content") != target):
+        raise LpError("%s already points to %s in your zone %s. Nothing was changed. Run again with --replace to point it at your app "
+                      "instead (that record is replaced)." % (host, r.get("content"), zone["name"]))
+    return r
+
+
+def _dns_upsert(zone, host, target, replace=False):
+    r = _dns_existing(zone, host, target, replace)
     body = {"type": "CNAME", "name": host, "content": target, "proxied": True, "comment": "logicpacks deploy"}
-    if ex:
-        if ex[0]["type"] != "CNAME":
-            raise LpError("%s already has a %s record; remove it first" % (host, ex[0]["type"]))
-        return cf("PUT", "/zones/%s/dns_records/%s" % (zone["id"], ex[0]["id"]), body)
+    if r:
+        return cf("PUT", "/zones/%s/dns_records/%s" % (zone["id"], r["id"]), body)
     return cf("POST", "/zones/%s/dns_records" % zone["id"], body)
 
 
@@ -1282,17 +1432,44 @@ def _pages_domain_rm(acc, name, host):
     _dns_rm(host, ".pages.dev")
 
 
+def _res_name(name, host, n):
+    """lpd-<app>-<host> plus a short hash of exactly this app and host: "shop" + admin.x.com and "shop-admin" + x.com, or two long
+    hostnames cut at the same place, used to get one name and so one tunnel or Worker (the second add took the first one over)."""
+    import hashlib
+    base = "lpd-%s-%s" % (name, re.sub(r"[^a-z0-9-]", "-", host))
+    return "%s-%s" % (base[:n - 9].rstrip("-"), hashlib.sha256(("%s/%s" % (name, host)).encode()).hexdigest()[:8])
+
+
 def _tunnel_name(name, host):
+    return _res_name(name, host, 60)
+
+
+def _tunnel_name_old(name, host):      # lp 1.0.31 and older; still found and removed, never made
     return ("lpd-%s-%s" % (name, re.sub(r"[^a-z0-9-]", "-", host)))[:60]
+
+
+def _tunnels_for(acc, name, host):
+    """This app's tunnels for exactly this host: the hashed name, or an old-style name whose own settings route this host."""
+    ts = cf("GET", "/accounts/%s/cfd_tunnel?name=%s&is_deleted=false" % (acc, _tunnel_name(name, host))) or []
+    for t in cf("GET", "/accounts/%s/cfd_tunnel?name=%s&is_deleted=false" % (acc, _tunnel_name_old(name, host))) or []:
+        try:
+            ing = ((cf("GET", "/accounts/%s/cfd_tunnel/%s/configurations" % (acc, t["id"])) or {}).get("config") or {}).get("ingress") or []
+        except LpError:
+            continue
+        if any((r.get("hostname") or "").lower() == host for r in ing):
+            ts.append(t)
+    return ts
 
 
 WORKER_JS = """// LogicPacks: your domain in front of your LogicPacks app (made by `lp deploy domain add`; remove: lp deploy domain rm)
 export default {
   async fetch(req, env) {
     const u = new URL(req.url), host = u.host;
+    if (u.protocol === "http:") { u.protocol = "https:"; return Response.redirect(u.toString(), 308); }
     u.protocol = "https:"; u.hostname = env.ORIGIN; u.port = "";
     const h = new Headers(req.headers);
     h.set("X-Forwarded-Host", host);
+    if (env.EDGE_KEY) { h.set("X-LP-Edge", env.EDGE_KEY); h.set("X-LP-Visitor", req.headers.get("CF-Connecting-IP") || ""); }
     const r = await fetch(u.toString(), {method: req.method, headers: h, body: req.body, redirect: "manual"});
     const out = new Response(r.body, r);
     out.headers.delete("Strict-Transport-Security");
@@ -1305,7 +1482,11 @@ export default {
 
 
 def _worker_name(name, host):
-    return ("lpd-%s-%s" % (name, re.sub(r"[^a-z0-9-]", "-", host)))[:63].strip("-")
+    return _res_name(name, host, 63)
+
+
+def _worker_names(name, host):          # the hashed name and the one lp 1.0.31 and older gave
+    return (_worker_name(name, host), ("lpd-%s-%s" % (name, re.sub(r"[^a-z0-9-]", "-", host)))[:63].strip("-"))
 
 
 def _app_origin(name):
@@ -1323,7 +1504,7 @@ def _app_origin(name):
 def _worker_domains(acc, name=None):
     """The custom domains of one app: by the whole Worker name, or the app "shop" would also match those of "shop-admin"."""
     ds = [d for d in cf("GET", "/accounts/%s/workers/domains" % acc) or [] if (d.get("service") or "").startswith("lpd-")]
-    return [d for d in ds if d["service"] == _worker_name(name, d.get("hostname") or "")] if name else ds
+    return [d for d in ds if d["service"] in _worker_names(name, d.get("hostname") or "")] if name else ds
 
 
 def _multipart(parts):
@@ -1349,13 +1530,289 @@ def _cf_raw(method, path, raw, ctype):
     return d.get("result")
 
 
-def _zone_hint(host, acc_name):
-    apex = ".".join(host.split(".")[-2:])
-    return ("%s is not a domain in your Cloudflare account (%s). Add it there first (free plan is fine): "
-            "https://dash.cloudflare.com/?to=/:account/add-site , enter %s, then at your registrar change the nameservers to the two "
-            "Cloudflare shows; when Cloudflare says Active, run this again. Cloudflare then makes the DNS record and the certificate. "
-            "(If you cannot move the DNS: lp deploy --cloudflare puts the frontend on your Pages, which takes a plain CNAME.)"
-            % (host, acc_name, apex))
+REGISTRARS = (   # where the nameservers are changed, by the nameservers a domain has now
+    ("domaincontrol.com", "GoDaddy", "GoDaddy > My Products > your domain > DNS > Nameservers > Change > \"I'll use my own nameservers\", "
+                                     "enter the two Cloudflare nameservers, Save"),
+    ("registrar-servers.com", "Namecheap", "Namecheap > Domain List > Manage (your domain) > Nameservers > \"Custom DNS\", enter the two "
+                                           "Cloudflare nameservers, click the green tick"),
+    ("namecheaphosting.com", "Namecheap", "Namecheap > Domain List > Manage (your domain) > Nameservers > \"Custom DNS\", enter the two "
+                                          "Cloudflare nameservers, click the green tick"),
+)
+WAIT_EVERY = 180          # seconds between checks while nameservers or a DNS record change
+WAIT_MAX = 48 * 3600
+
+
+def _apex(host):
+    return ".".join(host.split(".")[-2:])
+
+
+def _doh(name, typ):
+    """Public DNS (Cloudflare's resolver over HTTPS): [answer data]. [] when there is none or it can't be asked."""
+    try:
+        c, d = http("GET", "https://cloudflare-dns.com/dns-query?name=%s&type=%s" % (urllib.parse.quote(name), typ),
+                    headers={"Accept": "application/dns-json"}, timeout=10)
+    except LpError:
+        return []
+    return [str(x.get("data", "")).rstrip(".").lower() for x in (d.get("Answer") or []) if c == 200]
+
+
+def _ns_now(host):
+    return sorted(set(_doh(_apex(host), "NS")))
+
+
+def _registrar(ns):
+    for suffix, name, steps in REGISTRARS:
+        if any(n.endswith(suffix) for n in ns):
+            return name, steps
+    return None, "at the company where you bought the domain: its DNS or Nameservers settings, set custom nameservers to the two Cloudflare nameservers"
+
+
+def _host_now(host):
+    """What a hostname answers today, in words: public DNS and one HTTPS request (a dead Cloudflare Tunnel shows error 1033 / 530)."""
+    out = {"cname": _doh(host, "CNAME"), "a": _doh(host, "A")[:4], "status": None, "says": ""}
+    try:
+        c, d = http("GET", "https://%s/" % host, timeout=12)
+        out["status"] = c
+        body = (d.get("text") or d.get("error") or "") if isinstance(d, dict) else ""
+        if c == 530 or "1033" in body[:400]:
+            out["says"] = "Cloudflare error 1033: a Cloudflare Tunnel that is down (nothing answers behind it)"
+        elif c >= 500:
+            out["says"] = "an error page (%d)" % c
+        else:
+            out["says"] = "a working site (%d)" % c
+    except LpError as e:
+        out["says"] = "no answer (%s)" % str(e)[:80]
+    return out
+
+
+def _zone_of(host):
+    """(zone, why): the zone in a connected Cloudflare account, else None and a sentence + steps (another account, NS elsewhere)."""
+    z = _zone_for(host)
+    if z and z.get("status") in (None, "active"):
+        return z, None
+    ns = _ns_now(host)
+    apex = _apex(host)
+    acc_name = (_CFS.get("account") or {}).get("name") or account_id()
+    if z:     # added to Cloudflare, nameservers not moved yet
+        reg, steps = _registrar(ns)
+        want = z.get("name_servers") or []
+        return None, {"state": "nameservers", "zone": apex, "account": (z.get("account") or {}).get("name") or acc_name, "ns_now": ns,
+                      "ns_want": want, "registrar": reg,
+                      "message": "%s is in your Cloudflare account %s but not active yet: its nameservers are still %s. Change them to %s. %s. "
+                                 "It takes from minutes to a few hours; `lp deploy domain add %s --wait` checks every %d minutes and finishes then."
+                                 % (apex, (z.get("account") or {}).get("name") or acc_name, ", ".join(ns) or "unknown", " and ".join(want) or
+                                    "the two Cloudflare shows", steps, host, WAIT_EVERY // 60)}
+    if ns and all(n.endswith(".ns.cloudflare.com") for n in ns):
+        return None, {"state": "other_account", "zone": apex, "account": acc_name, "ns_now": ns,
+                      "message": "%s is on Cloudflare, but in another Cloudflare account than the one signed in here (%s). Either sign in "
+                                 "with the account that has it (`lp cloudflare login --force`), or ask its owner to add you as a member "
+                                 "(Cloudflare > Manage Account > Members, with Workers and DNS rights), then run this again." % (apex, acc_name)}
+    reg, steps = _registrar(ns)
+    return None, {"state": "not_on_cloudflare", "zone": apex, "account": acc_name, "ns_now": ns, "registrar": reg,
+                  "message": "%s is not on Cloudflare yet (its DNS is at %s). 1) Add it to your Cloudflare account %s (free plan is fine): "
+                             "https://dash.cloudflare.com/?to=/:account/add-site , enter %s. 2) Change its nameservers %s. "
+                             "3) Run `lp deploy domain add %s --wait`: it checks every %d minutes and finishes when Cloudflare says Active."
+                             % (apex, reg or (", ".join(ns) or "another provider"), acc_name, apex, steps, host, WAIT_EVERY // 60)}
+
+
+def _zone_hint(host, acc_name):     # older callers
+    return _zone_of(host)[1]["message"]
+
+
+def _wait_zone(host, first):
+    """Every WAIT_EVERY seconds: is the zone active in a connected account? Events for agents; the zone when it is."""
+    t0, why = time.time(), first
+    while True:
+        ev = {"event": "waiting", "state": why["state"], "hostname": host, "ns_now": why.get("ns_now"), "ns_want": why.get("ns_want"),
+              "message": why["message"], "next_check_s": WAIT_EVERY}
+        _out(ev, "  waiting: %s (next check in %d min)" % (why["state"], WAIT_EVERY // 60))
+        time.sleep(WAIT_EVERY)
+        z, why = _zone_of(host)
+        if z:
+            return z
+        if time.time() - t0 > WAIT_MAX:
+            raise LpError("%s still isn't active on Cloudflare after %d hours. %s" % (_apex(host), WAIT_MAX // 3600, why["message"]))
+
+
+def _edge_key(name):
+    """This app's key for its Worker (the router then believes the visitor address the Worker sends). None on an older server."""
+    try:
+        return (lpd("GET", "/v1/apps/%s/domains/edge-key" % name) or {}).get("key")
+    except LpError:
+        return None
+
+
+def _record(name, host, edge):
+    """Tell our server (domain ls, app and workspace deletion). An older server refuses: fine, Cloudflare still has it."""
+    try:
+        lpd("POST", "/v1/apps/%s/domains" % name, {"hostname": host, "edge": edge})
+        return True
+    except LpError:
+        return False
+
+
+def _unrecord(name, host):
+    try:
+        lpd("DELETE", "/v1/apps/%s/domains/%s" % (name, host))
+    except LpError:
+        pass
+
+
+def _recorded(name):
+    """The domains our server has for this app through a Worker or route (status "edge")."""
+    try:
+        return [d for d in lpd("GET", "/v1/apps/%s/domains" % name) or [] if isinstance(d, dict) and d.get("status") == "edge"]
+    except LpError:
+        return []
+
+
+def _upload_worker(acc, wn, origin, key):
+    binds = [{"type": "plain_text", "name": "ORIGIN", "text": origin}]
+    if key:
+        binds.append({"type": "secret_text", "name": "EDGE_KEY", "text": key})
+    meta = {"main_module": "worker.js", "compatibility_date": "2025-01-01", "bindings": binds}
+    raw, ct = _multipart([("metadata", "application/json", json.dumps(meta), None),
+                          ("worker.js", "application/javascript+module", WORKER_JS, "worker.js")])
+    _cf_raw("PUT", "/accounts/%s/workers/scripts/%s" % (acc, wn), raw, ct)
+    try:
+        cf("POST", "/accounts/%s/workers/scripts/%s/subdomain" % (acc, wn), {"enabled": False})
+    except LpError:
+        pass
+
+
+def _attach(acc, z, host, wn):
+    return cf("PUT", "/accounts/%s/workers/domains" % acc, {"hostname": host, "service": wn, "zone_id": z["id"], "environment": "production"})
+
+
+def _taken(e):
+    return "100117" in str(e) or "already has externally managed" in str(e)
+
+
+def _ask(q, a):
+    """yes/no: --replace says yes; without a terminal (agents, --json) there is nobody to ask, so no."""
+    if getattr(a, "replace", False):
+        return True
+    if OUT["json"] or not sys.stdin.isatty():
+        return False
+    return input(q + " [y/N] ").strip().lower() in ("y", "yes")
+
+
+def _records_at(z, host):
+    """The DNS records at host, or None when this sign-in may not read DNS (wrangler's sign-in has no DNS rights)."""
+    try:
+        return [r for r in cf("GET", "/zones/%s/dns_records?name=%s" % (z["id"], host)) or [] if r.get("name", host) == host]
+    except LpError:
+        return None
+
+
+def _takeover(a, acc, z, host, wn):
+    """host already has a DNS record. Show what it answers, ask, replace it with the Worker, and put it back if attaching fails."""
+    now = _host_now(host)
+    recs = _records_at(z, host)
+    shown = ", ".join("%s -> %s" % (r["type"], r.get("content")) for r in recs) if recs else (
+        "CNAME -> %s" % now["cname"][0] if now["cname"] else "a record")
+    head = "%s already has a DNS record in your zone %s: %s. Right now it answers: %s." % (host, z["name"], shown, now["says"])
+    _out({"event": "existing", "hostname": host, "zone": z["name"], "records": [{"type": r["type"], "content": r.get("content")} for r in recs or []],
+          "answers": now["says"], "status": now["status"]}, "  " + head)
+    if not _ask("Replace it with your app? (the old record is removed)", a):
+        raise LpError("%s Nothing was changed. To point it at your app, run again and say yes, or add --replace." % head)
+    if recs is not None:      # a sign-in with DNS rights: remove and attach at once (a second or two)
+        gone = []
+        for r in recs:
+            if r["type"] in ("CNAME", "A", "AAAA"):
+                cf("DELETE", "/zones/%s/dns_records/%s" % (z["id"], r["id"]))
+                gone.append(r)
+        for i in range(5):
+            try:
+                return _attach(acc, z, host, wn)
+            except LpError as e:
+                if i == 4:
+                    for r in gone:     # the old record back: the host answers as before
+                        try:
+                            cf("POST", "/zones/%s/dns_records" % z["id"], {k: r[k] for k in ("type", "name", "content", "proxied", "ttl", "comment") if k in r})
+                        except LpError:
+                            pass
+                    raise LpError("%s could not be attached (%s); the old record was put back." % (host, str(e)[:200]))
+                time.sleep(1)
+    # this sign-in can't change DNS: the person removes the record, we attach right after
+    link = "https://dash.cloudflare.com/%s/%s/dns/records" % (acc, z["name"])
+    steps = ("Your Cloudflare sign-in here can't change DNS records. Open %s , find the record for %s (%s), click Edit > Delete. "
+             "This command attaches your app within seconds after that." % (link, host, shown))
+    _out({"event": "waiting", "state": "dns_record", "hostname": host, "url": link, "message": steps}, "  " + steps)
+    t0 = time.time()
+    while time.time() - t0 < 1800:
+        try:
+            return _attach(acc, z, host, wn)
+        except LpError as e:
+            if not _taken(e):
+                raise
+        time.sleep(5)
+    raise LpError("%s still has its old record after 30 minutes. Nothing was changed. %s" % (host, steps))
+
+
+def _check_200(host, secs=150):
+    t0 = time.time()
+    while True:
+        try:
+            c, _ = http("GET", "https://%s/" % host, timeout=15)
+            if c < 400:
+                return c
+        except LpError:
+            c = None
+        if time.time() - t0 > secs:
+            return c
+        time.sleep(10)
+
+
+def _adopt(a, acc, acc_name, name, host):
+    """A domain set up by hand (a Worker route or a Workers Custom Domain) recorded for this app. Nothing changes in Cloudflare."""
+    z, why = _zone_of(host)
+    if not z:
+        raise LpError(why["message"])
+    hit = None
+    for r in cf("GET", "/zones/%s/workers/routes" % z["id"]) or []:
+        pat = (r.get("pattern") or "").split("/")[0].lower()
+        if pat in (host, "*" + host) or (pat.startswith("*.") and host.endswith(pat[1:])):
+            hit = {"kind": "route", "worker": r.get("script"), "route": r.get("pattern")}
+            break
+    if not hit:
+        for d in cf("GET", "/accounts/%s/workers/domains?hostname=%s" % (acc, host)) or []:
+            if d.get("hostname") == host:
+                hit = {"kind": "worker", "worker": d.get("service"), "route": None}
+                break
+    if not hit:
+        raise LpError("%s has no Worker route or Worker domain in your zone %s, so there is nothing to adopt. To put your app on it: "
+                      "lp deploy domain add %s" % (host, z["name"], host))
+    zacc = z.get("account") or {"id": acc, "name": acc_name}
+    edge = dict(hit, zone=z["name"], zone_id=z["id"], account={"id": zacc.get("id"), "name": zacc.get("name")}, adopted=True)
+    rec = _record(name, host, edge)
+    msg = ("%s: recorded for %s (%s %s%s, zone %s, Cloudflare account %s). Nothing was changed in Cloudflare.%s" % (
+        host, name, "Worker route" if hit["kind"] == "route" else "Worker domain", hit["worker"], " on " + hit["route"] if hit["route"] else "",
+        z["name"], zacc.get("name"), "" if rec else " (LogicPacks could not record it yet: older server; run this again later)"))
+    return _out({"ok": True, "hostname": host, "kind": hit["kind"], "worker": hit["worker"], "route": hit["route"], "zone": z["name"],
+                 "account": zacc, "adopted": True, "recorded": rec, "message": msg}, msg)
+
+
+def _wake_hint(a, name):
+    """A domain on a backend that sleeps: its visitors would wait for it to wake. Asked once (terminal), else said with the command."""
+    try:
+        d = lpd("GET", "/v1/apps/%s" % name)
+    except LpError:
+        return None
+    if d.get("always_on") or not any(x.get("branch") in PROD for x in d.get("deployments") or []):
+        return None
+    per_day = int(round((_num(d.get("credits_per_hour_awake")) or 1) * 24))
+    q = ("your domain's visitors would wait for the app to wake (it sleeps after 10 min idle); make it always-on? (~%d credits a day)"
+         % per_day)
+    out = {"event": "always_on_suggested", "app": name, "credits_per_day": per_day, "command": "lp deploy settings --app %s --always-on" % name}
+    if not OUT["json"] and sys.stdin.isatty() and not getattr(a, "_inner", False):
+        if input(q[0].upper() + q[1:] + " [y/N] ").strip().lower() in ("y", "yes"):
+            lpd("POST", "/v1/apps/%s/settings" % name, {"always_on": True})
+            say("  %s is always-on now." % name)
+            return dict(out, done=True)
+        return dict(out, done=False)
+    _out(out, "  Note: %s. Run: %s" % (q.replace("; make it always-on?", "; to keep it awake"), out["command"]))
+    return dict(out, done=False)
 
 
 def cmd_domain_worker(a, name, host):
@@ -1366,11 +1823,22 @@ def cmd_domain_worker(a, name, host):
     acc = account_id()
     acc_name = (_CFS.get("account") or {}).get("name") or acc
     if a.dcmd2 == "ls":
-        doms = [{"hostname": d["hostname"], "worker": d["service"], "zone": d.get("zone_name"), "kind": "worker"} for d in _worker_domains(acc, name)]
+        doms = [{"hostname": d["hostname"], "worker": d["service"], "zone": d.get("zone_name"), "kind": "worker", "recorded": False}
+                for d in _worker_domains(acc, name)]
+        have = {d["hostname"]: d for d in doms}
+        for r in _recorded(name):
+            if r["hostname"] in have:
+                have[r["hostname"]]["recorded"] = True
+                continue
+            doms.append({"hostname": r["hostname"], "worker": r.get("worker"), "zone": r.get("zone"), "kind": r.get("kind") or "worker",
+                         "route": r.get("route"), "adopted": bool(r.get("adopted")), "account_name": r.get("account_name"), "recorded": True})
         return _out({"app": name, "account": {"id": acc, "name": acc_name}, "domains": doms},
-                    "\n".join("%s  (Worker %s, zone %s)" % (d["hostname"], d["worker"], d["zone"]) for d in doms) or "(no custom domains)")
+                    "\n".join("%s  (%s %s, zone %s%s)" % (d["hostname"], "route" if d["kind"] == "route" else "Worker", d["worker"], d["zone"],
+                                                         ", adopted" if d.get("adopted") else "") for d in doms) or "(no custom domains)")
     if not re.match(r"^([a-z0-9-]+\.)+[a-z]{2,}$", host):
         raise LpError("give a hostname like www.example.com or example.com")
+    if a.dcmd2 == "adopt":
+        return _adopt(a, acc, acc_name, name, host)
     wn = _worker_name(name, host)
     if a.dcmd2 == "rm":
         gone = []
@@ -1378,11 +1846,13 @@ def cmd_domain_worker(a, name, host):
             if d.get("hostname") == host and (d.get("service") or "").startswith("lpd-"):
                 cf("DELETE", "/accounts/%s/workers/domains/%s" % (acc, d["id"]))
                 gone.append(d["service"])
-        for w in set(gone) or {wn}:
+        left = {d.get("service") for d in cf("GET", "/accounts/%s/workers/domains" % acc) or []} if gone else set()
+        for w in (set(gone) or {wn}) - left:      # an old shared Worker name that another domain still uses stays
             try:
                 cf("DELETE", "/accounts/%s/workers/scripts/%s?force=true" % (acc, w))
             except LpError:
                 pass
+        _unrecord(name, host)
         return _out({"ok": True, "removed": host, "hostname": host, "status": "removed"}, "removed %s (and its Worker) from your Cloudflare" % host)
     if a.dcmd2 == "check":
         ds = [d for d in cf("GET", "/accounts/%s/workers/domains?hostname=%s" % (acc, host)) or [] if d.get("hostname") == host]
@@ -1393,41 +1863,64 @@ def cmd_domain_worker(a, name, host):
         except LpError:
             pass
         st = "active" if ds and live else "pending" if ds else "missing"
-        return _out({"hostname": host, "status": st, "worker": ds[0]["service"] if ds else None, "url": "https://" + host},
-                    "%s: %s" % (host, {"active": "live at https://" + host, "pending": "attached; the certificate can take a few minutes",
-                                       "missing": "not attached (lp deploy domain add %s)" % host}[st]))
+        out = {"hostname": host, "status": st, "worker": ds[0]["service"] if ds else None, "url": "https://" + host}
+        text = "%s: %s" % (host, {"active": "live at https://" + host, "pending": "attached; the certificate can take a few minutes",
+                                  "missing": "not attached (lp deploy domain add %s)" % host}[st])
+        if st != "active":
+            now = _host_now(host)
+            out["answers"] = now["says"]
+            text += ". It answers now: %s" % now["says"]
+        return _out(out, text)
     # add
     origin = _app_origin(name)
-    z = _zone_for(host)
+    z, why = _zone_of(host)
     if not z:
-        raise LpError(_zone_hint(host, acc_name))
-    say("  %s -> %s through a Worker in your Cloudflare account %s ..." % (host, origin, acc_name))
-    meta = {"main_module": "worker.js", "compatibility_date": "2025-01-01",
-            "bindings": [{"type": "plain_text", "name": "ORIGIN", "text": origin}]}
-    raw, ct = _multipart([("metadata", "application/json", json.dumps(meta), None),
-                          ("worker.js", "application/javascript+module", WORKER_JS, "worker.js")])
-    _cf_raw("PUT", "/accounts/%s/workers/scripts/%s" % (acc, wn), raw, ct)
+        if not getattr(a, "wait", False):
+            raise LpError(why["message"])
+        z = _wait_zone(host, why)
+    zacc = z.get("account") or {"id": acc, "name": acc_name}
+    say("  %s -> %s through a Worker in Cloudflare account %s (it holds the zone %s) ..." % (host, origin, zacc.get("name"), z["name"]))
+    _upload_worker(acc, wn, origin, _edge_key(name))
+    took_over = False
     try:
-        cf("POST", "/accounts/%s/workers/scripts/%s/subdomain" % (acc, wn), {"enabled": False})
-    except LpError:
-        pass
-    try:
-        cf("PUT", "/accounts/%s/workers/domains" % acc, {"hostname": host, "service": wn, "zone_id": z["id"],
-                                                          "environment": "production", "override_existing_dns_record": bool(getattr(a, "replace", False))})
-    except LpError as e:
+        try:
+            _attach(acc, z, host, wn)
+        except LpError as e:
+            if not _taken(e):
+                raise
+            _takeover(a, acc, z, host, wn)
+            took_over = True
+    except (LpError, KeyboardInterrupt):
         try:
             cf("DELETE", "/accounts/%s/workers/scripts/%s?force=true" % (acc, wn))
         except LpError:
             pass
-        if "100117" in str(e) or "already" in str(e).lower():
-            raise LpError("%s already has a DNS record in your zone %s. Remove it in Cloudflare DNS, or run again with --replace "
-                          "(replaces that record)." % (host, z["name"]))
         raise
+    rec = _record(name, host, {"kind": "worker", "worker": wn, "zone": z["name"], "zone_id": z["id"],
+                               "account": {"id": zacc.get("id"), "name": zacc.get("name")}, "adopted": False})
+    code = _check_200(host) if (took_over or getattr(a, "wait", False)) else None
+    st = "active" if code and code < 400 else "pending"
     msg = ("%s -> your app (%s), through Worker %s in your Cloudflare account %s. Cloudflare made the DNS record; the certificate "
-           "takes a minute or two. Check: lp deploy domain check %s" % (host, origin, wn, acc_name, host))
-    return _out({"ok": True, "hostname": host, "kind": "worker", "target": origin, "worker": wn, "zone": z["name"],
-                 "account": {"id": acc, "name": acc_name}, "status": "pending", "dns_auto": True, "dns": [],
-                 "url": "https://" + host, "message": msg}, msg)
+           "takes a minute or two. Check: lp deploy domain check %s" % (host, origin, wn, zacc.get("name"), host))
+    if code:
+        msg += ". https://%s answers %s now" % (host, code)
+    res = {"ok": True, "hostname": host, "kind": "worker", "target": origin, "worker": wn, "zone": z["name"],
+           "account": {"id": zacc.get("id"), "name": zacc.get("name")}, "status": st, "dns_auto": True, "dns": [], "replaced": took_over,
+           "recorded": rec, "url": "https://" + host, "message": msg}
+    if not getattr(a, "_inner", False):
+        w = _wake_hint(a, name)
+        if w:
+            res["always_on"] = w["done"]
+    www = "www." + host
+    if host == _apex(host) and not getattr(a, "_inner", False):
+        want = getattr(a, "www", None)
+        if want is None and not OUT["json"] and sys.stdin.isatty():
+            want = input("Also put %s on your app? [Y/n] " % www).strip().lower() not in ("n", "no")
+        if want:
+            _out(res, msg)
+            b = argparse.Namespace(**dict(vars(a), _inner=True))
+            return cmd_domain_worker(b, name, www)
+    return _out(res, msg)
 
 
 def cmd_domain_hosted(a, name, host):
@@ -1454,8 +1947,8 @@ def cmd_domain_hosted(a, name, host):
 def cmd_domain(a):
     root = _root(a)
     name = app_name(root, a, load_conf(root))
-    if not (getattr(a, "cloudflare", False) or load_conf(root).get("frontend_on") == "cloudflare" or getattr(a, "backend", False)
-            and secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"])):
+    if a.dcmd2 == "adopt" or not (getattr(a, "cloudflare", False) or load_conf(root).get("frontend_on") == "cloudflare" or getattr(a, "backend", False)
+                                  and secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"])):
         return cmd_domain_worker(a, name, (a.hostname or "").lower().strip("."))
     if a.dcmd2 == "check":
         raise LpError("check is for domains on LogicPacks hosting; with --cloudflare look in your Cloudflare dashboard")
@@ -1484,7 +1977,7 @@ def cmd_domain(a):
         dns_auto, dns = False, [{"type": "CNAME", "name": host, "value": sub}]
         if z:
             try:
-                _dns_upsert(z, host, sub)
+                _dns_upsert(z, host, sub, replace=bool(getattr(a, "replace", False)))
                 dns_auto = True
             except LpError:
                 dns_auto = bool([r for r in cf("GET", "/zones/%s/dns_records?name=%s" % (z["id"], host)) or [] if sub in r.get("content", "")])
@@ -1504,13 +1997,15 @@ def cmd_domain(a):
         z = _zone_for(host)
         if not z:
             raise LpError("backend custom domains need the domain's DNS in your Cloudflare account (add the zone first)")
+        _dns_existing(z, host, replace=bool(getattr(a, "replace", False)))     # before a tunnel is made: nothing to undo when the name is taken
         tn = _tunnel_name(name, host)
-        ex = cf("GET", "/accounts/%s/cfd_tunnel?name=%s&is_deleted=false" % (acc, tn)) or []
+        ex = _tunnels_for(acc, name, host)
+        tn = ex[0].get("name") or tn if ex else tn
         t = ex[0] if ex else cf("POST", "/accounts/%s/cfd_tunnel" % acc, {"name": tn, "config_src": "cloudflare"})
         cf("PUT", "/accounts/%s/cfd_tunnel/%s/configurations" % (acc, t["id"]),
            {"config": {"ingress": [{"hostname": host, "service": "http://localhost:8000"}, {"service": "http_status:404"}]}})
         run_token = cf("GET", "/accounts/%s/cfd_tunnel/%s/token" % (acc, t["id"]))
-        _dns_upsert(z, host, "%s.cfargotunnel.com" % t["id"])
+        _dns_upsert(z, host, "%s.cfargotunnel.com" % t["id"], replace=bool(getattr(a, "replace", False)))
         try:
             d = lpd("POST", "/v1/apps/%s/domains" % name, {"hostname": host, "tunnel_token": run_token})
         except LpError:
@@ -1533,7 +2028,7 @@ def cmd_domain(a):
 def _tunnel_rm(acc, name, host, target="cfargotunnel.com"):
     tn = _tunnel_name(name, host)
     _dns_rm(host, target)
-    for t in cf("GET", "/accounts/%s/cfd_tunnel?name=%s&is_deleted=false" % (acc, tn)) or []:
+    for t in _tunnels_for(acc, name, host):
         try:
             cf("DELETE", "/accounts/%s/cfd_tunnel/%s/connections" % (acc, t["id"]))
         except LpError:
@@ -1587,7 +2082,7 @@ def _cloudflare_cleanup(name, tunnels, only_ours=False):
         for h in tunnels:
             if only_ours:
                 try:
-                    ids = [t["id"] for t in cf("GET", "/accounts/%s/cfd_tunnel?name=%s&is_deleted=false" % (acc, _tunnel_name(name, h))) or []]
+                    ids = [t["id"] for t in _tunnels_for(acc, name, h)]
                 except LpError as e:
                     failed.append({"what": h, "error": str(e)[:200]})
                     continue
@@ -1598,7 +2093,7 @@ def _cloudflare_cleanup(name, tunnels, only_ours=False):
                 each(h, lambda: _tunnel_rm(acc, name, h))
         every = _worker_domains(acc)
         for d in every:
-            if d["service"] == _worker_name(name, d.get("hostname") or ""):
+            if d["service"] in _worker_names(name, d.get("hostname") or ""):
                 each(d["hostname"], lambda: worker(acc, d))
     except LpError as e:
         failed.append({"what": "custom domains that could not be looked up", "error": str(e)[:200]})
@@ -1840,6 +2335,7 @@ def add_parsers(sub):
     x.add_argument("--start", help="backend start command (default: detected; must listen on $PORT)")
     x.add_argument("--env-file", help="send these KEY=VALUE lines as the app's env (e.g. .env) before deploying")
     x.add_argument("--path", default=".", help="repo folder (default: .)")
+    x.add_argument("--root", help="the backend's folder inside the repo (monorepos); remembered in .logicpacks/deploy.json")
     x.add_argument("--cloudflare", action="store_true", help="frontend to YOUR Cloudflare Pages (your token) instead of LogicPacks hosting")
     x.add_argument("--hosted", action="store_true", help="back to LogicPacks hosting after --cloudflare")
     x.add_argument("--no-spa", action="store_true", help="unknown paths answer 404 (404.html) instead of index.html")
@@ -1881,14 +2377,19 @@ def add_parsers(sub):
     y.add_argument("pairs", nargs="*")
     y.add_argument("--env-file")
     y.add_argument("--no-restart", action="store_true")
+    y.add_argument("--branch", help="a preview's own values, on top of the app's (default: the app's, which every branch gets)")
     y.add_argument("--path", default=".")
     y = s.add_parser("domain", parents=[common], help="domain add|check|rm|ls <host>: your domain in YOUR Cloudflare (lp cloudflare "
                                                       "login: a link and a code, no token); Cloudflare makes the DNS record and certificate")
-    y.add_argument("dcmd2", choices=["add", "check", "rm", "ls"])
+    y.add_argument("dcmd2", choices=["add", "check", "rm", "ls", "adopt"])
     y.add_argument("--cloudflare", action="store_true")
     y.add_argument("hostname", nargs="?")
     y.add_argument("--backend", action="store_true", help="point the domain at the backend (default: frontend when there is one)")
     y.add_argument("--replace", action="store_true", help="replace a DNS record that already exists for that name (your zone)")
+    y.add_argument("--wait", action="store_true", help="add: when the domain is not active on Cloudflare yet (nameservers), check every 3 "
+                                                         "minutes and finish then; also wait for HTTPS to answer")
+    y.add_argument("--www", dest="www", action="store_true", default=None, help="add an apex domain: also www.<domain> (asked when there is a terminal)")
+    y.add_argument("--no-www", dest="www", action="store_false")
     y.add_argument("--path", default=".")
     y = s.add_parser("ci", parents=[common], help="write a GitHub Action (main -> production, branches -> previews) + secrets commands")
     y.add_argument("--path", default=".")
@@ -1938,7 +2439,7 @@ MCP_TOOLS = [
                     "main/master = production, other branches = preview URLs. Needs a sign-in first: deploy_signin (inside a "
                     "LogicPacks workspace nothing). cloudflare=true sends the frontend to the user's own Pages instead. Returns the URL.",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S, "frontend_only": _B, "backend_only": _B,
-                                                      "cloudflare": _B,
+                                                      "cloudflare": _B, "root": _S,
                                                       "start": _S, "env_file": _S,
                                                       "size": {"type": "string", "enum": ["small", "medium", "large"]},
                                                       "always_on": _B}}},
@@ -1975,14 +2476,18 @@ MCP_TOOLS = [
      "description": "Set (or unset) the backend's runtime env vars on its box; restarts it. Values are the app's runtime secrets "
                     "and live on the app's box. Prefer env_file (e.g. .env) so values do not pass through the chat.",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "set": {"type": "object"}, "unset": {"type": "array", "items": _S},
-                                                      "env_file": _S}}},
+                                                      "env_file": _S, "branch": _S}}},
     {"name": "deploy_domain", "annotations": dict(_ACT, title="Custom domain"),
      "description": "add|check|rm|ls the user's own domain for the app, in THEIR Cloudflare account (no token, no DNS records to type "
                     "when the domain is a zone there: Cloudflare makes the record and certificate). If it returns state=signin_needed, "
                     "show the user url and code (Cloudflare sign-in), call cloudflare_login with action=wait, then call this again. "
-                    "replace=true replaces an existing DNS record of that name.",
-     "inputSchema": {"type": "object", "required": ["action"], "properties": {"action": {"type": "string", "enum": ["add", "check", "rm", "ls"]},
-                                                                             "hostname": _S, "backend": _B, "replace": _B, "path": _S, "app": _S}}},
+                    "An existing DNS record is never replaced unless replace=true: on add the result first streams an event "
+                    "{event: existing, records, answers}; show it to the user and ask before calling again with replace=true. "
+                    "wait=true waits for nameservers (checks every 3 minutes) and for HTTPS to answer. www=true also adds www.<apex>. "
+                    "action=adopt records a domain the user set up by hand (a Worker route) for this app, changing nothing in Cloudflare.",
+     "inputSchema": {"type": "object", "required": ["action"], "properties": {"action": {"type": "string", "enum": ["add", "check", "rm", "ls", "adopt"]},
+                                                                             "hostname": _S, "backend": _B, "replace": _B, "wait": _B, "www": _B,
+                                                                             "path": _S, "app": _S}}},
     {"name": "cloudflare_login", "annotations": dict(_ACT, title="Connect the user's Cloudflare"),
      "description": "Sign in to the user's OWN Cloudflare account (Cloudflare's wrangler sign-in; no API token). action=start returns "
                     "url and code: tell the user 'open <url>, enter <code> and approve'. Then call action=wait (returns when approved, "
@@ -2052,6 +2557,8 @@ def mcp_handlers(M):
         args += [f for f, k in (("--frontend-only", "frontend_only"), ("--backend-only", "backend_only")) if a.get(k)]
         if a.get("start"):
             args += ["--start", a["start"]]
+        if a.get("root"):
+            args += ["--root", a["root"]]
         if a.get("env_file"):
             args += ["--env-file", a["env_file"]]
         if a.get("size"):
@@ -2060,7 +2567,7 @@ def mcp_handlers(M):
             args += ["--always-on" if a["always_on"] else "--sleep-when-idle"]
         if a.get("cloudflare"):
             args += ["--cloudflare"]
-        return M._json(args, cwd=cwd(a), timeout=1800)
+        return _jlines(M, args, cwd=cwd(a), timeout=1800)      # plan / joined events first, then the result
 
     def stats(a):
         return M._json(["deploy", "stats"] + base(a) + (["--month"] if a.get("period") == "month" else []), cwd=cwd(a))
@@ -2098,22 +2605,25 @@ def mcp_handlers(M):
 
     def env(a):
         out = {}
+        br = ["--branch", a["branch"]] if a.get("branch") else []
         if a.get("set") or a.get("env_file"):
-            out = M._json(["deploy", "env", "set"] + base(a) + ["%s=%s" % kv for kv in (a.get("set") or {}).items()] +
+            out = M._json(["deploy", "env", "set"] + base(a) + br + ["%s=%s" % kv for kv in (a.get("set") or {}).items()] +
                           (["--env-file", a["env_file"]] if a.get("env_file") else []), cwd=cwd(a))
         if a.get("unset"):
-            out = M._json(["deploy", "env", "unset"] + base(a) + list(a["unset"]), cwd=cwd(a))
-        return out or M._json(["deploy", "env", "ls"] + base(a), cwd=cwd(a))
+            out = M._json(["deploy", "env", "unset"] + base(a) + br + list(a["unset"]), cwd=cwd(a))
+        return out or M._json(["deploy", "env", "ls"] + base(a) + br, cwd=cwd(a))
 
     def dom(a):
-        if a["action"] in ("add", "rm", "ls") and not secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]):
+        if a["action"] in ("add", "rm", "ls", "adopt") and not secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]):
             st = _jlines(M, ["cloudflare", "status"])
             if st.get("state") != "connected":
                 ev = st if st.get("state") == "waiting" else _jlines(M, ["cloudflare", "login", "--start"], timeout=700)
                 return dict(ev, state="signin_needed" if ev.get("url") else ev.get("state"),
                             next="show the user url and code, call cloudflare_login action=wait, then call deploy_domain again")
         return _jlines(M, ["deploy", "domain", a["action"]] + ([a["hostname"]] if a.get("hostname") else []) + base(a) +
-                       (["--backend"] if a.get("backend") else []) + (["--replace"] if a.get("replace") else []), cwd=cwd(a), timeout=900)
+                       (["--backend"] if a.get("backend") else []) + (["--replace"] if a.get("replace") else []) +
+                       (["--wait"] if a.get("wait") else []) + (["--www"] if a.get("www") else ["--no-www"] if a.get("www") is False else []),
+                       cwd=cwd(a), timeout=WAIT_MAX + 900 if a.get("wait") else 900)
 
     def cfl(a):
         act = a["action"]

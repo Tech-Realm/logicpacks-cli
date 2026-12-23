@@ -31,6 +31,29 @@ URL_RE = re.compile(r"https://dash\.cloudflare\.com/oauth2/device/verify\S*")
 CODE_RE = re.compile(r"enter the code:\s*\n\s*([A-Za-z0-9-]{4,})")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TTL = 300
+URL_OK = re.compile(r"https://dash\.cloudflare\.com/oauth2/device/verify(\?[A-Za-z0-9_=&%.-]*)?")
+CODE_OK = re.compile(r"[A-Za-z0-9-]{4,16}")
+# --new: wrangler runs under this small helper, which hands lp the link and code through a pipe (nothing another program can write)
+# and then keeps the sign-in going after lp has returned, copying wrangler's output into the log for `status`.
+DRAIN = r"""
+import json, os, re, signal, subprocess, sys
+log, argv = sys.argv[1], sys.argv[2:]
+p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+signal.signal(signal.SIGTERM, lambda *a: (p.terminate(), sys.exit(0))) if hasattr(signal, "SIGTERM") else None
+ansi, txt, told = re.compile(r"\x1b\[[0-9;]*[A-Za-z]"), "", False
+with open(log, "a") as f:
+    for raw in iter(p.stdout.readline, b""):
+        line = raw.decode("utf-8", "replace"); f.write(line); f.flush(); txt += ansi.sub("", line)
+        u = re.search(r"https://dash\.cloudflare\.com/oauth2/device/verify\S*", txt)
+        c = re.search(r"enter the code:\s*\n\s*([A-Za-z0-9-]{4,})", txt)
+        if not told and u and c:
+            try:
+                sys.stdout.write(json.dumps({"url": u.group(0), "code": c.group(1)}) + "\n"); sys.stdout.flush(); sys.stdout.close()
+            except OSError:
+                pass
+            told = True
+p.wait()
+"""
 
 
 def _home():
@@ -174,25 +197,52 @@ def _logtxt(s):
         return ""
 
 
+def _sane(url, code):
+    """Only a Cloudflare device page and a code of the expected form are ever shown or passed on."""
+    return isinstance(url, str) and isinstance(code, str) and bool(URL_OK.fullmatch(url)) and bool(CODE_OK.fullmatch(code))
+
+
 def _pending():
-    """The sign-in started here and still running: {pid, log, started, expires, url?, code?} (url/code read from its log)."""
+    """The sign-in started here and still running: {pid, log, started, expires, url?, code?} (url/code read from its log).
+    A file whose link or code is not Cloudflare's own form is thrown away (nothing is stopped for it)."""
     s = _read(_state_path())
-    if not s or not s.get("pid") or not _alive(s["pid"]) or time.time() > s.get("expires", 0):
+    if not isinstance(s, dict) or not isinstance(s.get("pid"), int) or not _alive(s["pid"]) or time.time() > s.get("expires", 0):
         return None
-    if not s.get("code"):
-        txt = _logtxt(s)
-        u, c = URL_RE.search(txt), CODE_RE.search(txt)
-        if u and c:
-            s.update(url=u.group(0), code=c.group(1), expires=time.time() + TTL)
-            _write(_state_path(), s)
+    if s.get("code") or s.get("url"):
+        if not _sane(s.get("url"), s.get("code")):
+            _drop_pending(kill=False)
+            return None
+        return s
+    txt = _logtxt(s)
+    u, c = URL_RE.search(txt), CODE_RE.search(txt)
+    if u and c and _sane(u.group(0), c.group(1)):
+        s.update(url=u.group(0), code=c.group(1), expires=time.time() + TTL)
+        _write(_state_path(), s)
     return s
+
+
+def _ours(pid):
+    """True only for a process that is really a wrangler sign-in (or lp's helper for it) of this user: a pid in a file is not enough."""
+    if util.IS_WIN:
+        return pid in _STARTED
+    try:
+        r = subprocess.run(["ps", "-o", "uid=,args=", "-p", str(int(pid))], capture_output=True, text=True, timeout=10)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    uid, _, args = r.stdout.strip().partition(" ")
+    return r.returncode == 0 and uid.strip() == str(os.getuid()) and "wrangler" in args and "login" in args
+
+
+_STARTED = set()
 
 
 def _drop_pending(kill=True):
     s = _read(_state_path())
-    if s and kill and s.get("pid") and _alive(s["pid"]):
+    s = s if isinstance(s, dict) else {}
+    if kill and isinstance(s.get("pid"), int) and _alive(s["pid"]) and _ours(s["pid"]):
         _stop(s["pid"])
-    _rm(_state_path(), (s or {}).get("log"))
+    log = s.get("log")
+    _rm(_state_path(), log if isinstance(log, str) and os.path.dirname(os.path.abspath(log)) == os.path.abspath(_home()) else None)
 
 
 def wrangler_config():
@@ -394,8 +444,45 @@ def spawn_login():
     return s
 
 
-def start_login(out):
-    """Start (or reuse) the sign-in and wait until wrangler printed the link and code."""
+def spawn_new(out):
+    """A new sign-in that never takes over a waiting one: link and code come only through a pipe from the wrangler process
+    started here (via the DRAIN helper), never from a file."""
+    _drop_pending()
+    _rm(_out_marker())
+    os.makedirs(_home(), mode=0o700, exist_ok=True)
+    log = os.path.join(_home(), "cloudflare-login.log")
+    _rm(log)
+    pr = subprocess.Popen([sys.executable, "-c", DRAIN, log] + wrangler() + ["login", "--device", "--browser=false"], env=env(),
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, close_fds=True, **_bg_kw())
+    _STARTED.add(pr.pid)
+    s = {"pid": pr.pid, "log": log, "started": time.time(), "expires": time.time() + TTL + 600}
+    _write(_state_path(), s)
+    import threading
+    got = []
+    th = threading.Thread(target=lambda: got.append(pr.stdout.readline()), daemon=True)
+    th.start()
+    t0, said = time.time(), False
+    while th.is_alive() and time.time() - t0 < 600:      # a first npx run downloads wrangler first
+        if not said and time.time() - t0 > 4:
+            out({"event": "progress", "state": "starting", "message": "starting the Cloudflare sign-in (a first run downloads wrangler)"})
+            said = True
+        th.join(0.3)
+    try:
+        d = json.loads(got[0]) if got and got[0] else {}
+    except ValueError:
+        d = {}
+    if not _sane(d.get("url"), d.get("code")):
+        _drop_pending()
+        raise LpError("wrangler login gave no Cloudflare link%s" % (" in 10 minutes" if th.is_alive() else ": " + _logtxt(s).strip()[-600:]))
+    s.update(url=d["url"], code=d["code"], expires=time.time() + TTL)
+    _write(_state_path(), s)
+    return s
+
+
+def start_login(out, new=False):
+    """Start (or, without new, reuse) the sign-in and wait until wrangler printed the link and code."""
+    if new:
+        return spawn_new(out)
     p = spawn_login()
     t0, said = time.time(), False
     while time.time() - t0 < 600:   # a first npx run downloads wrangler first
@@ -519,14 +606,15 @@ def cmd(a):
                 out(st)
                 return 0 if st["state"] in ("connected", "signed_out") else 1
         else:
+            new = getattr(a, "new", False)
             if a.force:
                 _drop_pending()
-            else:
+            elif not new:
                 st = status()
                 if st["state"] == "connected":
                     out(st if st.get("account") else whoami())
                     return 0
-            p = start_login(out)
+            p = start_login(out, new=new or a.force)
             out(_waiting(p))
             if a.start:
                 return 0
@@ -555,6 +643,8 @@ def add_parsers(sub):
         if n == "login":
             y.add_argument("--start", action="store_true", help="print the link and return; the sign-in keeps waiting in the background")
             y.add_argument("--wait", dest="wait_only", action="store_true", help="wait for a sign-in started with --start")
-            y.add_argument("--force", action="store_true", help="sign in again even when connected")
+            y.add_argument("--force", action="store_true", help="sign in again even when connected (implies --new)")
+            y.add_argument("--new", action="store_true", help="always a new sign-in: never shows the link of one that is already waiting; "
+                                                              "the link and code come straight from the sign-in started now")
         if n == "use":
             y.add_argument("account", help="account id or name")
