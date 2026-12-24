@@ -72,7 +72,10 @@ def resolve_pack(ref):
         except Exception:
             pass
     if not hits:
-        raise LpError("pack %r not found locally (lp space clone <space> first, or pass a path)" % ref)
+        if space:   # asked the registry too: it isn't listed (removed, never public, or not shared with this account)
+            raise LpError("no pack %s: it isn't listed, or isn't shared with you. Search with `lp pack find <words>`, "
+                          "or pass the path of a pack folder." % ref)
+        raise LpError("no pack named %r on this computer. Name it as space/pack, or pass the path of a pack folder." % ref)
     if len(hits) > 1:
         raise LpError("pack %r is in several spaces: %s (use space/pack)" % (ref, ", ".join(h["space"] for h in hits)))
     return hits[0]["path"]

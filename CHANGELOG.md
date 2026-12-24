@@ -5,6 +5,10 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.35 (2026-12-24)
+
+- `lp pack use` on a pack that isn't there says so plainly ("no pack x/y: it isn't listed, or isn't shared with you") and no longer suggests `lp space clone`.
+
 ## 1.0.34 (2026-12-23)
 
 - Fixed on Windows: `lp deploy` from 1.0.33 stopped with "path is on mount 'C:', start on mount 'D:'" when the project and the current folder were on different drives. It now shows such a folder with its full path.
