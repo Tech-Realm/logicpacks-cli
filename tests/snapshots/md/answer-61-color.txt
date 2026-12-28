@@ -1,0 +1,40 @@
+<1;38;5;43>Build & run a pack</>
+
+Here is what <1>LogicPacks</> can do for you — with <38;5;215>lp pack find</>
+and <3>friends</>:
+
+<38;5;43>•</> <1>GPU work</> — rent a GPU by the hour with <38;5;215>lp gpu start</>; it
+  stops itself when idle so you never pay for a forgotten
+  box, which is a very long line that has to wrap nicely
+  under the bullet.
+<38;5;43>•</> <1>Deploys</> — <38;5;215>lp deploy</> from any folder
+  <38;5;43>◦</> nested item with a <4;38;5;75>link<2> (https://logicpacks.io/docs)</>
+<38;5;43>1.</> First step
+<38;5;43>2.</> Second step that is also long enough to need wrapping at
+   narrow widths, so we can see the hanging indent work.
+
+<2>┌──────────────┬────────────────────────────────┬──────────┐</>
+<2>│</> <1>Command</>      <2>│</> <1>What it does</>                   <2>│</>     <1>Cost</> <2>│</>
+<2>├──────────────┼────────────────────────────────┼──────────┤</>
+<2>│</> <38;5;215>lp gpu start</> <2>│</> rents a GPU                    <2>│</> per hour <2>│</>
+<2>│</> <38;5;215>lp deploy</>    <2>│</> ships the app in this folder   <2>│</>     free <2>│</>
+<2>│</>              <2>│</> to a URL                       <2>│</>          <2>│</>
+<2>└──────────────┴────────────────────────────────┴──────────┘</>
+
+<2>  python</>
+<2>  │ <38;5;176>def</> hello(name):  <38;5;244># greet</>
+<2>  │ </>    <38;5;176>return</> f<38;5;114>"hi {name}"</> + str(<38;5;180>42</>)
+
+<2>│ <3>A quote that says something.</>
+
+<2>────────────────────────────────────────────────────────────</>
+Done.
+
+Wide text: 日本語のテキストはそれぞれ二つの列を使います、折
+り返しも正しくなければなりません。 Emoji 🚀 too.
+A very_long_identifier_without_any_spaces_that_must_be_cut_s
+omewhere_because_it_cannot_fit_on_one_row_at_all.
+Escaped *not italic* and 2*3*4 math, snake_case_name, and a
+<4;38;5;75>https://logicpacks.io</> link.
+<38;5;43>• ☑</> done task
+<38;5;43>• ☐</> open task

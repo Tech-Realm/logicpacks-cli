@@ -1,5 +1,5 @@
 """`lp agent`: a light, multi-turn coding and ops agent in the terminal. It talks to the LogicPacks AI gateway (OpenAI format,
-DeepSeek by default) with your managed key, and works with tools: shell, files, search, web pages, a todo list and the LogicPacks
+Smarter by default, else Default) with your managed key, and works with tools: shell, files, search, web pages, a todo list and the LogicPacks
 CLI itself.
 
   lp agent                       start a session in this folder
@@ -35,7 +35,8 @@ import uuid
 from . import __version__, util
 from .util import LpError
 
-DEFAULT_MODEL = "deepseek-flash"
+DEFAULT_MODEL = "gpt-oss-20b"           # "Default" on the gateway; used only when the account's model list can't be read
+PREFERRED = ("mistral-5-nano", "gpt-oss-20b")   # Smarter, then Default: the first one this account's /v1/models offers wins
 GRANT_URL = "https://logicpacks.io/access?request=ai"
 TOKENS_PER_USD = 450000              # the access layer shows AI grants as tokens at this rate (logicpacks.io/access)
 MAX_TOOL_OUT = 30000
@@ -81,6 +82,19 @@ def dim(s):
 
 def bold(s):
     return _c("1", s)
+
+
+def _cols():
+    try:
+        return os.get_terminal_size(sys.stdout.fileno()).columns or 100
+    except (OSError, ValueError, AttributeError):
+        return 200
+
+
+def fit(s, pad=2):
+    """One line cut to the terminal width (… at the end): step lines never run past the edge."""
+    cols = _cols() - pad
+    return s if len(s) <= cols else s[:max(10, cols - 1)] + "…"
 
 
 def say(s="", err=False):
@@ -247,20 +261,39 @@ class Gateway:
         with self._req("GET", path, timeout=30) as r:
             return json.loads(r.read().decode() or "{}")
 
-    def load_prices(self):
-        if self.prices:
-            return self.prices
+    def load_models(self):
+        """This account's chat models, in the gateway's order (it lists only what this account may use: Priority models only
+        for accounts that have them). Fills self.prices for the ones with a price per token."""
+        if getattr(self, "_models", None) is not None:
+            return self._models
+        rows = []
         try:
             for m in self.get("/models").get("data", []):
+                if m.get("kind", "chat") != "chat" or not m.get("id"):
+                    continue
+                rows.append(m)
                 p = m.get("price_usd") or {}
-                if m.get("kind", "chat") == "chat" and isinstance(p.get("in"), (int, float)):
+                if isinstance(p.get("in"), (int, float)):
                     self.prices[m["id"]] = p
         except (LpError, Allowance, ValueError, OSError):
-            pass
+            return []
+        self._models = rows
+        return rows
+
+    def load_prices(self):
+        self.load_models()
         return self.prices
 
     def models(self):
-        return sorted(self.load_prices())
+        return list(dict.fromkeys(m["id"] for m in self.load_models()))
+
+    def default_model(self):
+        """Smarter, else Default, else the first chat model this account has; DEFAULT_MODEL when the list can't be read."""
+        ids = self.models()
+        for want in PREFERRED:
+            if want in ids:
+                return want
+        return ids[0] if ids else DEFAULT_MODEL
 
     def check(self):
         """Balance and any token allowance the gateway reports (/check)."""
@@ -765,7 +798,7 @@ class UI:
     def approve(self, name, args, preview):
         key = name if name != "lp" else "lp"
         if self.auto or key in self.always:
-            say(dim("  " + preview.splitlines()[0]))
+            say(dim(fit("  " + preview.splitlines()[0])))
             return True
         if not self.interactive:
             return False
@@ -820,23 +853,39 @@ class Agent:
 
     def ask_model(self):
         printed = []
+        md = None
 
         def on_text(t):
+            nonlocal md
             if not printed:
                 self.out("")
+                from .mdterm import Stream       # markdown drawn for the terminal; a pipe gets the text as it is
+                md = Stream(sys.stdout)
             printed.append(t)
-            self.out(t, end="")
+            md.feed(t)
         body = {"model": self.model, "messages": self._messages(), "tools": TOOLS}
         try:
             msg, usage = self.gw.chat(body, on_text if self.stream and not self.quiet else None)
         except KeyboardInterrupt:
+            if md:
+                md.finish()
             if printed:
                 self.s["messages"].append({"role": "assistant", "content": "".join(printed) + " [stopped by the person]"})
             raise
+        finally:
+            if md and md.started:
+                md.finish()
         if printed:
+            if md and not md.tty:
+                md.finish()
             self.out("")
         elif msg.get("content") and not self.quiet and not self.stream:
-            self.out("\n" + msg["content"])
+            from .mdterm import Stream
+            self.out("")
+            m2 = Stream(sys.stdout)
+            m2.feed(msg["content"])
+            m2.finish()
+            self.out("")
         msg = {k: v for k, v in msg.items() if k in ("role", "content", "tool_calls", "reasoning_content")}
         msg["role"] = "assistant"
         if not msg.get("tool_calls"):
@@ -859,11 +908,11 @@ class Agent:
             if dangerous and not self.ui.approve(name, args, preview):
                 why = ("the person said no" if self.ui.interactive else
                        "not allowed without --auto in -p mode; say what you wanted to run and stop")
-                self.out(dim("  denied: " + preview.splitlines()[0]))
+                self.out(dim(fit("  denied: " + preview.splitlines()[0])))
                 self._result(tc, "denied: %s" % why)
                 continue
             if not dangerous and name != "todo_write":
-                self.out(dim("  " + preview.splitlines()[0]))
+                self.out(dim(fit("  " + preview.splitlines()[0])))
             try:
                 res = self.tools.run(name, args)
             except KeyboardInterrupt:
@@ -873,8 +922,9 @@ class Agent:
                 raise
             if name in ("bash", "lp") and not self.quiet:
                 lines = res.rstrip().splitlines()
+                cols = _cols() - 5
                 for l in lines[:8]:
-                    self.out(dim("    " + l[:200]))
+                    self.out(dim("    " + (l if len(l) <= cols else l[:max(10, cols - 1)] + "…")))
                 if len(lines) > 8:
                     self.out(dim("    ... (%d lines)" % len(lines)))
             self._result(tc, res)
@@ -1033,7 +1083,11 @@ def slash(agent, line):
         if not arg:
             say("model: %s" % agent.model)
         elif arg == "list":
-            say("\n".join(agent.gw.models()) or "could not list models")
+            rows = agent.gw.load_models()
+            for m in rows:
+                say("  %s %s%s" % ("*" if m["id"] == agent.model else " ", m["id"], ("  (%s)" % m["label"]) if m.get("label") else ""))
+            if not rows:
+                say("could not list models")
         else:
             ms = agent.gw.models()
             if ms and arg not in ms:
@@ -1146,13 +1200,19 @@ def cmd_agent(a):
         s = {"id": new_id(), "cwd": cwd, "created": time.time(), "messages": [], "usage": {"in": 0, "out": 0, "calls": 0}}
     if a.model:
         s["model"] = a.model
-    s.setdefault("model", os.environ.get("LP_AGENT_MODEL") or DEFAULT_MODEL)
+    if not s.get("model") and os.environ.get("LP_AGENT_MODEL"):
+        s["model"] = os.environ["LP_AGENT_MODEL"]
     prompt = a.prompt
     if prompt is None and a.task:
         prompt = " ".join(a.task)
     if prompt == "-" or (prompt is None and not sys.stdin.isatty() and not a.cont and not a.resume):
         prompt = sys.stdin.read().strip()
     gw = Gateway()
+    if not s.get("model"):
+        try:
+            s["model"] = gw.default_model()
+        except Allowance:
+            s["model"] = DEFAULT_MODEL      # the first request says what is missing, in the usual words
     if prompt:                                         # one task, no questions
         ui = UI(auto=a.auto, interactive=False)
         ag = Agent(gw, s, ui, stream=not a.json, quiet=a.json)
@@ -1187,7 +1247,7 @@ def add_parsers(sub):
     x.add_argument("-r", "--resume", metavar="ID", help="continue a saved session")
     x.add_argument("--list", action="store_true", help="saved sessions of this folder")
     x.add_argument("--all", action="store_true", help="with --list: every folder")
-    x.add_argument("-m", "--model", help="model id (default %s; lp ai models lists them)" % DEFAULT_MODEL)
+    x.add_argument("-m", "--model", help="model id (default: Smarter, else Default, whichever your account has; lp ai models lists them)")
     x.add_argument("--auto", "--yes", dest="auto", action="store_true", help="approve every step without asking")
     x.add_argument("--cwd", help="work in this folder")
     x.add_argument("--json", action="store_true", help="with -p: one JSON line {ok, answer, session, tokens}")

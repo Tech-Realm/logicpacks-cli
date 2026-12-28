@@ -5,6 +5,12 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.38 (2026-12-28)
+
+- `lp agent`: answers are drawn as terminal markdown while they stream: bold, italic, `code` in a colour, fenced code with light highlighting, headings, lists with a hanging indent, tables with box lines, links as their text plus the address. Everything wraps to the terminal width, read again for every line, so a resized window applies to what comes next. A pipe or a file still gets the plain text; `NO_COLOR` keeps the layout without colours.
+- `lp agent`: the default model is Smarter, else Default, whichever your account offers (it was DeepSeek). `/model list` shows each model's name, and models without a per-token price (Default, Smarter) can be picked again.
+- `lp agent`: step lines (commands, files read) are cut to the terminal width instead of running past it.
+
 ## 1.0.37 (2026-12-28)
 
 - `lp gpu`: one SSH key rule for `gpu launch`, `exec`, `put`, `get` and the ssh line they show: `--key FILE` (the private key or its `.pub`; `--ssh-key` still works), else `LP_GPU_KEY`, else `~/.ssh/id_ed25519` (then `id_ecdsa`, `id_rsa`), else lp's own key in `~/.logicpacks/gpu`. `gpu launch` prints the key and its fingerprint, remembers it for that GPU, and shows `ssh -i <file> -p <port> root@<host>`. Before, a launch could take one key while `exec` or a plain `ssh` tried another, and a computer without `~/.ssh` keys could not launch.

@@ -121,7 +121,9 @@ class Maintain(unittest.TestCase):
 
     def _upstream(self):
         bare = os.path.join(self.d, "upstream.git")
-        sh(self.d, "git", "init", "-q", "--bare", bare)
+        # the bare repo's HEAD names main itself: with git's own default (master, when no init.defaultBranch is configured,
+        # as on a fresh Linux user) clones of it check out an unborn master and see none of the pushed files
+        sh(self.d, "git", "init", "-q", "--bare", "-b", "main", bare)
         sh(self.space, "git", "init", "-q", "-b", "main")
         sh(self.space, "git", "add", "-A")
         sh(self.space, "git", "commit", "-qm", "init")

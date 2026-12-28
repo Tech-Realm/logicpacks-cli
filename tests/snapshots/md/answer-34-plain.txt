@@ -1,0 +1,57 @@
+Build & run a pack
+------------------
+
+Here is what LogicPacks can do
+for you — with lp pack find and
+friends:
+
+- GPU work — rent a GPU by the
+  hour with lp gpu start; it
+  stops itself when idle so you
+  never pay for a forgotten box,
+  which is a very long line that
+  has to wrap nicely under the
+  bullet.
+- Deploys — lp deploy from any
+  folder
+  * nested item with a link
+    (https://logicpacks.io/docs)
+1. First step
+2. Second step that is also long
+   enough to need wrapping at
+   narrow widths, so we can see
+   the hanging indent work.
+
+| Command | What it  |     Cost |
+|         | does     |          |
++---------+----------+----------+
+| lp gpu  | rents a  | per hour |
+| start   | GPU      |          |
+| lp      | ships    |     free |
+| deploy  | the app  |          |
+|         | in this  |          |
+|         | folder   |          |
+|         | to a URL |          |
+
+    def hello(name):  # greet
+        return f"hi {name}" +
+    str(42)
+
+│ A quote that says something.
+
+─────────────────────────────────
+Done.
+
+Wide text: 日本語のテキストはそれ
+ぞれ二つの列を使います、折り返し
+も正しくなければなりません。
+Emoji 🚀 too.
+A very_long_identifier_without_an
+y_spaces_that_must_be_cut_somewhe
+re_because_it_cannot_fit_on_one_r
+ow_at_all.
+Escaped *not italic* and 2*3*4
+math, snake_case_name, and a
+https://logicpacks.io link.
+- [x] done task
+- [ ] open task
