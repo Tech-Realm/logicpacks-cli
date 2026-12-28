@@ -1,6 +1,8 @@
 name: ci
 on:
   push:
+    # branches only: a release tag points at the main commit whose push already ran this (the tag run doubled the macOS demand)
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -18,11 +20,14 @@ jobs:
         include:
           - {os: ubuntu-22.04, python: "3.9"}
           - {os: ubuntu-latest, python: "3.13"}
-          - {os: macos-latest, python: "3.13"}
+          # macOS: one job (tests + the flows below), on Intel. Since 21 Dec macOS runners are scarce: the arm64 ones
+          # (macos-latest/-15/-26) often got no machine within 15 min and the job was cancelled ("not acquired by Runner ...
+          # even after multiple attempts"), and a second macOS job waits behind the first. Every release was red from that.
+          - {os: macos-15-intel, python: "3.13"}
           - {os: windows-latest, python: "3.9"}
           - {os: windows-latest, python: "3.13"}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       LP_NO_UPDATE_CHECK: "1"
       LP_MASTER_BACKEND: file
@@ -49,6 +54,21 @@ jobs:
           logicpacks --version
           python scripts/build_pyz.py
           python dist/lp.pyz --version
+      # macOS runs the flows job's smoke flows here, on the wheel just built (see the matrix comment)
+      - if: runner.os == 'macOS'
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: smoke flows (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          SPEC: ${{ github.event.inputs.spec }}
+        run: |
+          python -m venv "$RUNNER_TEMP/lpvenv"
+          "$RUNNER_TEMP/lpvenv/bin/python" -m pip install dist/*.whl
+          W="$GITHUB_WORKSPACE/$(ls dist/*.whl)"
+          cd "$RUNNER_TEMP"
+          if [ -n "$SPEC" ]; then SRC="--spec $SPEC"; else SRC="--wheel $W"; fi
+          "$RUNNER_TEMP/lpvenv/bin/python" "$GITHUB_WORKSPACE/tests/smoke_flows.py" $SRC --service
 
   # The main flows as a user or their agent runs them: add --clone through uvx, the generated mock + run scripts,
   # vault set/get (Windows: Credential Manager), keyd + a guest call through the owner's relay, the Windows login task.
@@ -56,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]   # macOS runs these flows inside its test job (see there)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:

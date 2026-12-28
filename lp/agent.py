@@ -409,12 +409,15 @@ TOOLS = [
             ["todos"]),
     _schema("open_url", "Open a link in the person's browser (in a LogicPacks workspace the browser terminal shows it).", {"url": S}, ["url"]),
 ]
+from . import actions as _actions  # noqa: E402  (the product as tools: Studio, models, billing, sharing, zones...; lp/actions.py)
+TOOLS += _actions.agent_tools()
 SAFE = {"read_file", "glob", "grep", "list_dir", "todo_write"}
 LP_READ = ("pack find", "pack use", "pack lint", "pack diff", "packs", "whoami", "credits", "ai check", "ai models", "machine ls",
            "machine status", "machine images", "gpu prices", "gpu offers", "gpu credits", "gpu ls", "spaces search", "spaces categories",
-           "status", "doctor", "grants", "invites", "runs", "keys", "key ls", "routes", "--version", "agent --list",
+           "status", "doctor", "grants", "invites", "runs", "keys status", "keys own ls", "keys own providers", "key ls", "routes", "--version", "agent --list",
            "machine t3 ls", "machine t3 activity", "machine shares", "machine ai-key ls", "access-keys ls") + tuple("workspace" + c[7:] for c in ("machine ls", "machine status", "machine images", "machine t3 ls",
            "machine t3 activity", "machine shares", "machine ai-key ls"))   # lp workspace = lp machine (the new name)
+LP_READ_EXACT = ("keys", "keys own")      # these words alone only show; with more words they change things (keys cap, keys own rm ...)
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", "dist", "build", ".next"}
 
 
@@ -432,7 +435,7 @@ def lp_is_read_only(args):
     if not a or "--help" in a or "-h" in a or a[-1] == "help":
         return True
     j = " ".join(a)
-    return any(j == r or j.startswith(r + " ") for r in LP_READ)
+    return j in LP_READ_EXACT or any(j == r or j.startswith(r + " ") for r in LP_READ)
 
 
 class Tools:
@@ -445,6 +448,8 @@ class Tools:
 
     def run(self, name, args):
         f = getattr(self, "t_" + name, None)
+        if not f and name in _actions.BY_NAME:
+            return _cap(_actions.run(name, args))
         if not f:
             return "error: no tool named %s" % name
         try:
@@ -904,7 +909,7 @@ class Agent:
                 self._result(tc, "error: the arguments were not valid JSON; send them again")
                 continue
             preview = tool_preview(name, args, self.tools.cwd)
-            dangerous = name not in SAFE and not (name == "lp" and lp_is_read_only(args.get("args", "")))
+            dangerous = name not in SAFE and not (name == "lp" and lp_is_read_only(args.get("args", ""))) and not _actions.read_only(name)
             if dangerous and not self.ui.approve(name, args, preview):
                 why = ("the person said no" if self.ui.interactive else
                        "not allowed without --auto in -p mode; say what you wanted to run and stop")
@@ -1177,6 +1182,20 @@ def repl(agent):
 
 
 # ---------------------------------------------------------------- command
+def _chosen_model():
+    """The model the person chose: LP_AGENT_MODEL, else `lp models use` / `lp settings` (this folder, this computer, the account as
+    last seen here). None when nothing was chosen: the account's Smarter, else Default, is picked then (Gateway.default_model)."""
+    if os.environ.get("LP_AGENT_MODEL"):
+        return os.environ["LP_AGENT_MODEL"]
+    try:
+        from . import settings
+        e = settings.effective(remote=False)
+        m = e["settings"]["model"] if e["from"].get("model") not in (None, "default") else None
+        return None if str(m or "").startswith("own:") else m      # own keys: lp ask/chat only, for now
+    except Exception:
+        return None
+
+
 def cmd_agent(a):
     cwd = os.path.abspath(a.cwd or os.getcwd())
     if a.list:
@@ -1200,8 +1219,8 @@ def cmd_agent(a):
         s = {"id": new_id(), "cwd": cwd, "created": time.time(), "messages": [], "usage": {"in": 0, "out": 0, "calls": 0}}
     if a.model:
         s["model"] = a.model
-    if not s.get("model") and os.environ.get("LP_AGENT_MODEL"):
-        s["model"] = os.environ["LP_AGENT_MODEL"]
+    if not s.get("model") and _chosen_model():      # LP_AGENT_MODEL, or `lp models use` / `lp settings`; else Smarter/Default below
+        s["model"] = _chosen_model()
     prompt = a.prompt
     if prompt is None and a.task:
         prompt = " ".join(a.task)
@@ -1247,7 +1266,7 @@ def add_parsers(sub):
     x.add_argument("-r", "--resume", metavar="ID", help="continue a saved session")
     x.add_argument("--list", action="store_true", help="saved sessions of this folder")
     x.add_argument("--all", action="store_true", help="with --list: every folder")
-    x.add_argument("-m", "--model", help="model id (default: Smarter, else Default, whichever your account has; lp ai models lists them)")
+    x.add_argument("-m", "--model", help="model id (default: lp models use / lp settings, else Smarter, else Default; lp models lists them)")
     x.add_argument("--auto", "--yes", dest="auto", action="store_true", help="approve every step without asking")
     x.add_argument("--cwd", help="work in this folder")
     x.add_argument("--json", action="store_true", help="with -p: one JSON line {ok, answer, session, tokens}")

@@ -352,7 +352,7 @@ def _own_keys(lid=None, key=None):
     """The keys to try, in this order: the one asked for (--key, LP_GPU_KEY), the one this GPU was started with, lp's own, the person's own
     in ~/.ssh (`lp gpu launch` gives the machine one of those when there is one)."""
     ks = [key or os.environ.get("LP_GPU_KEY"), remembered(lid), _key()[0], os.path.join(util.home(), "gpu-runs", "id_ed25519")]
-    ks += [os.path.expanduser("~/.ssh/" + n) for n in ("id_ed25519", "id_ecdsa", "id_rsa")]
+    ks += [os.path.join(os.path.expanduser("~"), ".ssh", n) for n in ("id_ed25519", "id_ecdsa", "id_rsa")]
     ks = [os.path.expanduser(k[:-4] if k.endswith(".pub") else k) for k in ks if k]
     return list(dict.fromkeys(k for k in ks if os.path.exists(k)))
 

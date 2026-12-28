@@ -311,7 +311,15 @@ def cmd_space_visibility(a):
 
 def cmd_space_web(a):
     """Open your space page signed in: the registry mints a 7-day web session for this account (same as signing in there)."""
-    r = _reg().post("/v1/web/session", {}, auth=True)
+    try:
+        r = _reg().post("/v1/web/session", {}, auth=True)
+    except LpError as e:
+        # The key opens the page only before the account has a browser sign-in; after that the person signs in there (e2e r1).
+        if getattr(e, "kind", None) == "launcher_only" and "/u/" not in str(e):
+            h = util.config().get("handle")
+            raise LpError("You already sign in to LogicPacks on the web, so lp doesn't open the page for you.\n"
+                          "Open your space page and sign in (Google, an emailed code or a passkey): %s/u/%s" % (SITE, h or ""))
+        raise
     return _out(a, r, "Your space: %s/@%s\nOpen it signed in (the link signs this browser in; do not share it):\n  %s"
                 % (SITE, r["handle"], r["url"]))
 

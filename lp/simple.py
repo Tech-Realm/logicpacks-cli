@@ -768,9 +768,21 @@ def cmd_invites(a):
     return 0
 
 
+def space_page():
+    """The person's own space page (the owner's door): where a space or pack invite can always be answered, signed in."""
+    h = util.config().get("handle")
+    return "https://logicpacks.io/u/%s" % h if h else "https://logicpacks.io/u"
+
+
 def cmd_invite(a):
     from . import client, keycmds
-    r = client.Registry().post("/v1/invites/%s/%s" % (a.id, a.action), {})
+    try:
+        r = client.Registry().post("/v1/invites/%s/%s" % (a.id, a.action), {})
+    except LpError as e:
+        # A registry that keeps this for the space page (e2e r1): name that page, never leave only the command that was just refused.
+        if getattr(e, "kind", None) == "launcher_only" and "/u/" not in str(e):
+            raise LpError("%s\nYou can %s invite %s on your space page, signed in: %s" % (e, a.action, a.id, space_page()))
+        raise
     _cache_count(None)
     if a.action == "accept":
         extra = ""

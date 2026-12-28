@@ -2469,6 +2469,11 @@ def add_parsers(sub):
     _sizes(y)
     for sp in s.choices.values():
         sp.set_defaults(fn=run)
+    y = s.add_parser("always-on", help="make APP your plan's included always-on app (the one that was sleeps when idle): always-on APP --included")
+    y.add_argument("app")
+    y.add_argument("--included", action="store_true", help="the plan's included one (the only kind this switches)")
+    y.add_argument("--json", action="store_true")
+    y.set_defaults(fn=lambda a: __import__("lp.plan", fromlist=["x"]).cmd(argparse.Namespace(plan_cmd="always-on", app=a.app, json=a.json)))
 
 
 def _sizes(p):

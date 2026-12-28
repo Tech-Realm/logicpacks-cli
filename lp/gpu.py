@@ -72,6 +72,12 @@ def _tok():
     return D.secret(D.LPD_KEY, ["LPD_TOKEN", "LOGICPACKS_DEPLOY_TOKEN"])
 
 
+def _signed_in():
+    """Any sign-in api() can use, in the order D.lpd_token() picks it: a deploy token, else a LogicPacks key (LOGICPACKS_API_KEY, `lp login`).
+    A GPU started with a key is listed with that key too."""
+    return _tok() or D.secret("LOGICPACKS_API_KEY", ["LOGICPACKS_API_KEY"])
+
+
 def api(method, path, body=None, auth=True):
     if auth:
         return D.lpd(method, "/v1/gpu" + path, body, timeout=120)
@@ -208,7 +214,7 @@ def pick_key(path=None):
             raise LpError("There is no public key %s (make one: ssh-keygen -t ed25519 -f %s). Nothing was started." % (pub, priv), code=2)
         return (priv if os.path.isfile(priv) else None), _read_pub(pub)
     for n in ("id_ed25519", "id_ecdsa", "id_rsa"):
-        priv = os.path.expanduser("~/.ssh/" + n)
+        priv = os.path.join(os.path.expanduser("~"), ".ssh", n)
         if os.path.isfile(priv + ".pub"):
             try:
                 return (priv if os.path.isfile(priv) else None), _read_pub(priv + ".pub")
@@ -629,11 +635,14 @@ def cmd_status(a):
             d["id"], d["state"], d["gpu"], money.money(d["dph"] or 0, "/h"), d.get("minutes"), d.get("billed"),
             _way_in(d), (("\n  ended: " + d["end_reason"]) if d.get("end_reason") else "") + "".join("\n  " + t for t in _progress(d)) + _keep(d) + _traffic(d)))
     out = {"grant_launches": [], "own_account": []}
-    if _tok():
+    signed = bool(_signed_in())
+    if signed:
         try:
             out["grant_launches"] = api("GET", "/launch")["launches"]
         except LpError as e:
             out["grant_error"] = str(e)
+    else:
+        out["signed_in"] = False
     try:
         from .machine import store
         out["own_account"] = [{"id": r["id"], "gpu": r.get("gpu"), "dph": r.get("dph"), "state": r.get("state"),
@@ -641,14 +650,21 @@ def cmd_status(a):
     except Exception:
         pass
     if D.OUT["json"]:
-        return _out(out)
-    for r in out["grant_launches"][:10]:
+        _out(out)
+        return 2 if out.get("grant_error") else 0
+    live = [r for r in out["grant_launches"] if r.get("state") in ("creating", "running")]      # every live one, however long the list
+    for r in live + [r for r in out["grant_launches"] if r not in live][:max(0, 10 - len(live))]:
         print("logicpacks %s %-9s %-9s %s billed %s cr %s" % (r["id"], r["state"], r["gpu"], money.money(r["dph"] or 0, "/h"), r.get("billed"),
                                                                ((_way_in(r) or "") if r.get("ssh") else r.get("end_reason") or "") + "".join("\n  " + t for t in _progress(r)) + _keep(r) + _traffic(r)))
     for r in out["own_account"]:
         print("own acct  %s %-9s %-9s %s" % (r["id"], r["state"], r.get("gpu") or "-", money.money(r.get("dph") or 0, "/h")))
+    if out.get("grant_error"):      # never "no GPUs" when we could not ask: one may be running and billing
+        print("lp: could not list your LogicPacks GPUs: %s" % out["grant_error"], file=sys.stderr)
+        return 2
     if not out["grant_launches"] and not out["own_account"]:
         print("no GPUs (logicpacks gpu launch --gpu 4090 --hours 1)")
+        if not signed:
+            print("  Not signed in here, so GPUs started on logicpacks.io or with a key are not listed: run `lp login` or set LOGICPACKS_API_KEY.")
     return 0
 
 

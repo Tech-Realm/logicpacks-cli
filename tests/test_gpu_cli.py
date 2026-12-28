@@ -631,7 +631,8 @@ class KeyChoice(unittest.TestCase):
             self.skipTest("no ssh-keygen")
         self.home = tempfile.mkdtemp(prefix="lp-keys-")
         os.makedirs(os.path.join(self.home, ".ssh"))
-        self.env = mock.patch.dict(os.environ, {"HOME": self.home, "LP_HOME": os.path.join(self.home, ".logicpacks")})
+        # USERPROFILE too: on Windows ~ is USERPROFILE (HOME is ignored), the same home Windows OpenSSH reads ~/.ssh from
+        self.env = mock.patch.dict(os.environ, {"HOME": self.home, "USERPROFILE": self.home, "LP_HOME": os.path.join(self.home, ".logicpacks")})
         self.env.start()
         self.addCleanup(self.env.stop)
         os.environ.pop("LP_GPU_KEY", None)
@@ -714,3 +715,52 @@ class KeyChoice(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusWithAKey(unittest.TestCase):
+    """r1: `lp gpu status` with only LOGICPACKS_API_KEY asks the server and lists the GPU started with that key."""
+    RUN = {"id": "gl_170ef7065496", "state": "running", "gpu": "RTX 3060", "dph": 0.08, "billed": 1, "minutes": 2}
+
+    def status(self, env, api, *argv):
+        import contextlib
+        import io
+        out, err, asked = io.StringIO(), io.StringIO(), []
+
+        def fake(m, p, *a, **k):
+            asked.append((m, p))
+            return api()
+        clean = {k: "" for k in ("LPD_TOKEN", "LOGICPACKS_DEPLOY_TOKEN", "LOGICPACKS_API_KEY", "LP_MACHINE")}
+        with mock.patch.dict(os.environ, dict(clean, **env)), mock.patch.object(gpu.D, "_vault", side_effect=RuntimeError("no vault")), \
+                mock.patch.object(gpu, "api", fake), mock.patch.dict(gpu.D.OUT, {"json": "--json" in argv}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = gpu.cmd_status(parse("gpu", "status", *argv))
+        return code, out.getvalue(), err.getvalue(), asked
+
+    def test_an_api_key_alone_lists_the_running_gpu(self):
+        import json
+        code, out, err, asked = self.status({"LOGICPACKS_API_KEY": "lpk_test"}, lambda: {"launches": [self.RUN]})
+        self.assertEqual(asked, [("GET", "/launch")])
+        self.assertIn("gl_170ef7065496", out)
+        self.assertNotIn("no GPUs", out)
+        self.assertEqual(code, 0)
+        code, out, err, asked = self.status({"LOGICPACKS_API_KEY": "lpk_test"}, lambda: {"launches": [self.RUN]}, "--json")
+        self.assertEqual([r["id"] for r in json.loads(out)["grant_launches"]], ["gl_170ef7065496"])
+
+    def test_a_running_gpu_is_shown_past_the_first_ten(self):
+        old = [dict(self.RUN, id="gl_old%02d" % i, state="destroyed", end_reason="stopped by the user") for i in range(15)]
+        code, out, err, asked = self.status({"LOGICPACKS_API_KEY": "lpk_test"}, lambda: {"launches": old + [self.RUN]})
+        self.assertIn("gl_170ef7065496", out)
+
+    def test_an_error_is_said_not_hidden_as_no_gpus(self):
+        def boom():
+            raise LpError("LogicPacks Deploy: key_expired")
+        for argv in ((), ("--json",)):
+            code, out, err, asked = self.status({"LOGICPACKS_API_KEY": "lpk_test"}, boom, *argv)
+            self.assertEqual(code, 2)
+            self.assertNotIn("no GPUs", out)
+            self.assertIn("key_expired", out + err)
+
+    def test_not_signed_in_says_so(self):
+        code, out, err, asked = self.status({}, lambda: {"launches": [self.RUN]})
+        self.assertEqual(asked, [])
+        self.assertIn("Not signed in", out)

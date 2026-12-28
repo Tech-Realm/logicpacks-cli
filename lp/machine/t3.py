@@ -277,6 +277,21 @@ def cmd_share(a):
     return _out(d, "\n".join(lines))
 
 
+def cmd_share_any(a):
+    """Two forms: `share @who [--preset P]` (the web's Share, through lp/zones.py) and the older `share <target> <who>`."""
+    if len(a.args) > 2:
+        raise LpError("lp workspace share @who --preset NAME, or lp workspace share <port|t3:ID> <who>")
+    if len(a.args) == 2 and not a.preset:
+        a.target, a.who = a.args
+        a.role = a.role or "viewer"
+        return cmd_share(a)
+    from .. import zones
+    a.who = a.args[-1]
+    if len(a.args) == 2:
+        a.project = a.project or a.args[0]
+    return zones.cmd_share(a)
+
+
 def cmd_shares(a):
     d = _call("GET", _mpath(a, "shares") + ("?activity=1" if getattr(a, "activity", False) else ""))
     if D.OUT["json"]:
@@ -404,12 +419,15 @@ def add_parsers(ms):
     x.set_defaults(fn=wrap(cmd_activity))
     t.set_defaults(fn=lambda a: t.print_help() or 2)
 
-    x = J(ms.add_parser("share", help="(LogicPacks workspace) invite someone to an app port or a project: "
-                                     "share <port|t3:ID> <email|@handle> [--role viewer|developer]"))
-    x.add_argument("target")
-    x.add_argument("who")
-    x.add_argument("--role", choices=ROLES, default="viewer")
-    x.set_defaults(fn=wrap(cmd_share))
+    x = J(ms.add_parser("share", help="(LogicPacks workspace) invite someone: share @who --preset sandboxed|developer|contributor|yolo "
+                                     "[--project t3:ID|PORT]; or share <port|t3:ID> <email|@handle> [--role viewer|developer]"))
+    x.add_argument("args", nargs="+", metavar="[TARGET] WHO")
+    x.add_argument("--role", choices=ROLES)
+    x.add_argument("--preset", help="a Zones preset for a developer invite (lp zones preset ls)")
+    x.add_argument("--project", help="the project to share (t3:<id> or a port; default: the newest project)")
+    x.add_argument("--days", type=int, help="how long the invite lasts")
+    x.add_argument("--yes", action="store_true", help="confirm giving full access (the yolo preset)")
+    x.set_defaults(fn=wrap(cmd_share_any))
     x = J(ms.add_parser("shares", help="(LogicPacks workspace) invites on the workspace: who, role, opened, last seen"))
     x.add_argument("--activity", action="store_true", help="with what each person did")
     x.set_defaults(fn=wrap(cmd_shares))
@@ -421,6 +439,8 @@ def add_parsers(ms):
     x.add_argument("label", nargs="?")
     x.add_argument("--show", action="store_true", help="print the key even when not at a terminal (agents get a 0600 file)")
     x.set_defaults(fn=wrap(cmd_ai_key))
+    from .. import wsweb    # schedules, keep, usage, invites to me, public link, deploy access, levels (through the launcher door)
+    wsweb.add_parsers(ms, J, wrap)
 
 
 # ------------------------------------------------------------------ MCP

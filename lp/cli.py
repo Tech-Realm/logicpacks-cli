@@ -557,6 +557,10 @@ def build_parser(want=None, _record=None):
     # lab: course labs
     for m in ("stats", "deploy", "cflogin", "gpu", "credits", "accesskeys", "agent", "lab"):
         reg(m, lambda m=m: __import__("lp." + m, fromlist=["x"]).add_parsers(sub))
+    # the web's features from the terminal (docs/parity/README.md): Creative Studio, chat, models, billing, settings, the bell, zones
+    for m in ("studio", "chatcmd", "models", "billing", "settings", "notifs", "zones", "plan"):
+        reg(m, lambda m=m: __import__("lp." + m, fromlist=["x"]).add_parsers(sub))
+    reg("wsweb", lambda: __import__("lp.wsweb", fromlist=["x"]).add_top(sub))   # lp beta
     # Super Skills, local mocks, open/up/down, share-repo: registered last and only when the name is free
     for m in ("superskills", "mock.cli", "open", "sharerepo"):
         reg(m, lambda m=m: __import__("lp." + m, fromlist=["x"]).add_parsers(sub))
@@ -624,6 +628,17 @@ def _offer_agent():
 KEYS_SUB = ("status", "host", "managed", "cap", "caps")
 
 
+def _early(av):
+    """Commands that live under an older command's name: `lp keys own`, `lp invite codes`, `lp invite redeem`."""
+    if len(av) >= 2 and av[:2] == ["keys", "own"]:
+        from . import ownkeys
+        return ownkeys.main
+    if len(av) >= 2 and av[0] == "invite" and av[1] in ("codes", "redeem"):
+        from . import accesscodes
+        return accesscodes.main
+    return None
+
+
 def _machine_env(path="/etc/lpm/env"):
     """Inside a LogicPacks machine: LPD_TOKEN, LP_MACHINE and LP_HANDLE from the machine's own env file when this shell
     did not load it (a terminal that is not a login shell, e.g. the Workspace's integrated terminal)."""
@@ -678,6 +693,18 @@ def main(argv=None):
     if av and av[0] == "keyhost":   # server side of the managed key host (sealer, router); not for owners
         from . import managed
         return managed.cmd_keyhost(av[1:])
+    early = _early(av)
+    if early:   # lp keys own ... (lp/ownkeys.py), lp invite codes|redeem ... (lp/accesscodes.py): their own small parsers
+        from .util import LpError
+        try:
+            return early(av[2:] if av[0] == "keys" else av[1:]) or 0
+        except LpError as e:
+            if os.environ.get("LP_DEBUG"):
+                raise
+            sys.stderr.write("lp: %s\n" % e)
+            return e.code
+        except KeyboardInterrupt:
+            return 130
     if len(av) >= 2 and av[0] == "keys" and av[1] in KEYS_SUB:
         # lp keys status | host | managed | cap | caps (lp/keyhostcmds.py): where keys are served from, and spend caps
         from . import keyhostcmds

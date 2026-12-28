@@ -581,7 +581,8 @@ class T(unittest.TestCase):
         gpurun.stop, gpurun.Box.sh = (lambda *a: None), killed          # a killed process does not clean up
         try:
             with self.assertRaises(Killed):
-                self.job("echo one > out/a.txt; sleep 1; echo two > out/b.txt")
+                # 4 s: the third poll must come before the job ends, also on a loaded machine (1 s missed it under load)
+                self.job("echo one > out/a.txt; sleep 4; echo two > out/b.txt")
         finally:
             gpurun.stop, gpurun.Box.sh = real, sh
         self.assertEqual(len(self.api.running()), 1)

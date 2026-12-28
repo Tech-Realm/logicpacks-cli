@@ -123,6 +123,8 @@ from .machine.hosted import MCP_TOOLS as MACHINE_TOOLS  # noqa: E402
 TOOLS += [t for t in MACHINE_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 from .machine.t3 import MCP_TOOLS as T3_TOOLS  # noqa: E402  (workspaces, invites, AI keys on a machine)
 TOOLS += [t for t in T3_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
+from .actions import MCP_TOOLS as PRODUCT_TOOLS  # noqa: E402  (Studio, ask, models, billing, settings, bell, sharing, zones, codes, own keys)
+TOOLS += [t for t in PRODUCT_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 CLIENT = {"name": ""}
 
 
@@ -424,6 +426,14 @@ def _machine_handlers():
 
 
 HANDLERS.update(_machine_handlers())
+
+
+def _product_handlers():
+    from . import actions
+    return actions.mcp_handlers(sys.modules[__name__])
+
+
+HANDLERS.update(_product_handlers())
 
 
 def _opt(a, *keys):

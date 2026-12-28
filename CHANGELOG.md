@@ -5,6 +5,23 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.40 (2026-12-29)
+
+- Everything on the web, from `lp` too. New commands, each also a tool in `lp agent` and in `lp mcp`:
+  - `lp image "prompt"` and `lp video "prompt"`: Creative Studio's models, prices and credits. `--dry-run` shows the price and makes nothing. `--models` lists the models, cheapest first.
+  - `lp ask "question"` (one answer; piped input and `--file` go with it) and `lp chat` (a conversation; `/model`, `/new`, `/exit`).
+  - `lp models`: the models your account can use, with prices and badges (Default, Smarter, Priority, your own key). `lp models use NAME [--here]` sets the default for `lp agent`, `ask` and `chat`, for your account or this folder.
+  - `lp settings [set k=v | unset k] [--here]`: default model, approval, theme, notifications, telemetry and a credits-a-day limit, the same settings as the web's.
+  - `lp billing [usage | topup | move]` and `lp plan`: plan, balance and what it is up to, hours and build minutes this month, app slots, the included always-on app; `move --to gpu|hours` moves part of this month's balance (it asks first); `topup` opens the Billing page in your browser. No card details in lp, ever.
+  - `lp notifications [read]`: the bell.
+  - `lp workspace share @who --preset sandboxed|developer|...`, `lp zones ls|set|preset`, and `lp workspace schedules | schedule | keep | usage | invites | accept | decline | public | deploy-access | access`.
+  - `lp keys own add|ls|test|rm|providers`: your own provider keys (OpenAI, Anthropic, Google, DeepSeek, Mistral, Groq, OpenRouter, xAI, or any OpenAI-compatible endpoint with `add custom --name N --base-url URL`). The key is asked for hidden, never taken from the command line and never shown; `lp ask` and `lp chat` call your provider straight from your computer with `own:<provider>/<model>`.
+  - `lp invite codes [new | send EMAIL]`, `lp access redeem CODE`, `lp deploy always-on APP --included`, `lp beta`.
+- Commands that use the web's account features say so plainly until your LogicPacks server has them.
+- `lp agent`: the default model is the one you chose with `lp models use` or `lp settings`, else Smarter, else Default.
+- `lp gpu status` lists your GPUs with a LogicPacks key too (`LOGICPACKS_API_KEY` or `lp login`), not only with a deploy sign-in; every running GPU is shown, also past the first 10; a list that could not be read says so (exit 2) instead of "no GPUs".
+- A refused invite answer and `lp space web` name your space page (logicpacks.io/u/<handle>) instead of only the refused command.
+
 ## 1.0.39 (2026-12-29)
 
 - Security: keyd now scrubs sealed key values out of compressed responses too. A host allowed for a key that compressed its answer even when asked not to, and echoed the request back, could return the real value to the program inside the compressed body. keyd asks for an uncompressed answer, decodes gzip, deflate and zstd (Python 3.14+) itself, scrubs, and passes the body on uncompressed. A body it cannot decode (br without a brotli module, an unknown or corrupt encoding) is refused with a 502 `encoded_response` error and never passed on. The same applies to shared keys on the owner's keyd and to Cloudflare key hosts.

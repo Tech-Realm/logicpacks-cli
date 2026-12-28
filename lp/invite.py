@@ -982,6 +982,11 @@ def cmd_offboard(a):
 
 
 def cmd_access(a):
+    if a.action == "redeem":     # an access-gate / founder / Free plan code (the web's "Invite or credits code")
+        from . import accesscodes
+        v = accesscodes.redeem(a.url)
+        x = v.get("redeemed") if isinstance(v.get("redeemed"), dict) else {}
+        return _print(a, v, "code used%s" % (": " + ", ".join("%s %s" % (k, x[k]) for k in x) if x else ""))
     if a.action == "show":
         v, _ = fetch_access(a.url)
         return _print(a, v, json.dumps(v, indent=2))
@@ -1017,9 +1022,9 @@ def add_parsers(sub):
     x.add_argument("--dry-run", action="store_true")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=cmd_invite)
-    x = sub.add_parser("access", help="contributors: read and verify an access link (no account needed)")
-    x.add_argument("action", choices=["verify", "show"])
-    x.add_argument("url")
+    x = sub.add_parser("access", help="contributors: read and verify an access link (no account needed); access redeem CODE: an access code")
+    x.add_argument("action", choices=["verify", "show", "redeem"])
+    x.add_argument("url", metavar="url|code")
     x.add_argument("--accept-invite", action="store_true", help="accept the pending GitHub invitation with your gh")
     x.add_argument("--live", action="store_true", help="also call each key's harmless read probe through the owner's keyd")
     x.add_argument("--confirm", action="store_true", help="send the confirmation to the owner")

@@ -42,6 +42,10 @@ def make_repo(base, name="shop", remote="https://github.com/lpqa-demo/shop-demo.
     git(d, "config", "user.name", "lp-test")
     git(d, "config", "user.email", "lp-test@example.com")
     git(d, "config", "commit.gpgsign", "false")
+    # no background `git gc --auto` / maintenance in this repo: a detached repack could drop a loose object while a test
+    # clones it ("failed to copy file to .../objects/77/..."; seen once on the macOS CI runner)
+    git(d, "config", "gc.auto", "0")
+    git(d, "config", "maintenance.auto", "false")
     git(d, "remote", "add", "origin", remote)
     git(d, "add", "-A")
     git(d, "commit", "-qm", "shop-demo")

@@ -97,7 +97,9 @@ class Registry:
             except Exception:
                 msg = e.reason
             if kind == "launcher_only":          # written for the person: shown as it is
-                raise LpError(msg)
+                err = LpError(msg)
+                err.kind = kind
+                raise err
             raise LpError("registry %s %s: %s %s" % (method, path.split("?")[0], e.code, msg))
         except urllib.error.URLError as e:
             raise LpError("registry %s unreachable: %s" % (self.base, e.reason))
