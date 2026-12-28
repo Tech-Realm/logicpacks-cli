@@ -253,6 +253,44 @@ def apply_swaps(url, headers, body, swaps):
     return url, headers, body
 
 
+# A strict session (lpws makes one for a sandboxed person's jailed commands): a placeholder is swapped only where a
+# credential goes: the Authorization header, or a header / query parameter the key's policy names (lp key policy NAME
+# --header X-Api-Key --query key). Anywhere else (a body, the path, free URL text, other headers) the request is refused:
+# a value put there could come back to them through an API that stores or echoes what it is sent.
+PROVIDER_CRED = {"anthropic": {"header": ["x-api-key"]}, "gemini": {"header": ["x-goog-api-key"], "query": ["key"]},
+                 "google": {"header": ["x-goog-api-key"], "query": ["key"]}}
+
+
+def cred_places(m):
+    d = PROVIDER_CRED.get((m.get("provider") or "").lower(), {})
+    hs = {"authorization"} | {h.lower() for h in (m.get("cred_headers") or []) + d.get("header", [])}
+    qs = {q for q in (m.get("cred_query") or []) + d.get("query", [])}
+    return hs, qs
+
+
+def strict_misplaced(ph, m, url, headers, body):
+    """Why this placeholder is in a place a strict session does not swap (None: only in credential places)."""
+    hs, qs = cred_places(m)
+    if body and ph.encode() in body:
+        return "the request body"
+    for k, v in headers:
+        if ph in v and k.lower() not in hs:
+            return "the %s header" % k
+    path, _, q = url.partition("?")
+    if ph in path:
+        return "the URL path"
+    for part in q.split("&") if q else []:
+        k, _, v = part.partition("=")
+        if ph in part and (urllib.parse.unquote(k) not in qs or urllib.parse.unquote_plus(v) != ph):
+            return "the query (%s)" % urllib.parse.unquote(k)[:40]
+    for k, v in headers:
+        if ph in v and k.lower() in hs:
+            # the whole value, or a scheme and the placeholder ("Bearer lp_sealed_..."): nothing else around it
+            if not re.fullmatch(r"(?:[A-Za-z][A-Za-z0-9_-]{0,20} )?" + re.escape(ph), v.strip()):
+                return "the %s header (with other text)" % k
+    return None
+
+
 def local_policy_ok(st, name, m, host, pack):
     if not m.get("hosts"):
         return "key %s has no allowed hosts (lp key policy %s --hosts api.example.com)" % (name, name)
@@ -464,8 +502,18 @@ def handle_request(st, session, method, scheme, host, port, path, headers, body)
         kind, name, m = hit
         if session is None:
             return 407, "Proxy Authentication Required", [("Content-Type", "text/plain")], b"lp keyd: run this through `lp run`\n"
-        if session.get("keys") and name not in session["keys"]:
-            continue
+        if (session.get("keys") or session.get("strict")) and name not in (session.get("keys") or []):
+            continue   # a strict session with no names swaps nothing
+        if kind != "own" and session.get("strict"):
+            continue   # a strict session swaps the owner's own keys only
+        if kind == "own" and session.get("strict"):
+            where = strict_misplaced(ph, m, path, headers, body)
+            if where:
+                util.log("strict-refused key=%s host=%s in=%s" % (name, host, where))
+                return 403, "Forbidden", [("Content-Type", "text/plain"), ("X-LogicPacks-Rule", "sealed-key-place")], \
+                    ("lp keyd: the sealed key %s goes only in the Authorization header%s, not in %s. Nothing was sent.\n"
+                     % (name, " (or %s)" % ", ".join(sorted(cred_places(m)[0] - {"authorization"}) + ["?" + q for q in sorted(cred_places(m)[1])])
+                        if cred_places(m)[0] - {"authorization"} or cred_places(m)[1] else "", where)).encode()
         if kind == "own":
             ok = local_policy_ok(st, name, m, host, session.get("pack"))
             if ok is None:
@@ -993,7 +1041,7 @@ class ProxyHandler(socketserver.StreamRequestHandler):
                                  or host.lower() in [h.lower() for h in sess.get("mock_guard") or []]):
             intercept = True
         elif sess is not None:
-            for name in (sess.get("keys") or list(st.meta) + [r["name"] for r in st.remote.values()]):
+            for name in (sess.get("keys") if sess.get("keys") or sess.get("strict") else list(st.meta) + [r["name"] for r in st.remote.values()]):
                 m = st.meta.get(name)
                 hosts = m.get("hosts") if m else next((r.get("hosts") for r in st.remote.values() if r["name"] == name), [])
                 if host_allowed(host, hosts):
@@ -1030,7 +1078,22 @@ class ProxyHandler(socketserver.StreamRequestHandler):
                 body = httpio.read_body(rf, h2)
                 if target2.startswith("http"):
                     u = urllib.parse.urlsplit(target2)
+                    if (u.hostname or "").lower() != host.lower():
+                        httpio.simple(wf, 421, "Misdirected Request", "lp keyd: this connection is for %s only" % host)
+                        break
                     target2 = (u.path or "/") + ("?" + u.query if u.query else "")
+                elif not target2.startswith("/"):
+                    httpio.simple(wf, 400, "Bad Request", "lp keyd: origin-form target expected")
+                    break
+                # the Host is the one the connection was opened (and its keys checked) for: a request inside it never goes
+                # to another host on the same address (shared front doors route by Host)
+                hh = [v for k, v in h2 if k.lower() == "host"]
+                want = {host.lower(), "%s:%d" % (host.lower(), port)}
+                if len(hh) > 1 or hh and hh[0].strip().lower() not in want:
+                    util.log("host-mismatch connect=%s host=%s" % (host, hh[:2]))
+                    httpio.simple(wf, 421, "Misdirected Request", "lp keyd: this connection is for %s only" % host)
+                    break
+                h2 = [(k, v) for k, v in h2 if k.lower() != "host"] + [("Host", host if port == 443 else "%s:%d" % (host, port))]
                 try:
                     s, r, h, b = handle_request(st, sess, method, "https", host, port, target2, h2, body)
                 except (BadRequest, OSError, socket.timeout):
@@ -1064,15 +1127,18 @@ class ProxyHandler(socketserver.StreamRequestHandler):
             st.reload()
             out = {"ok": True, "pid": os.getpid(), "keys": sorted(st.meta), "shared_in": len(st.remote),
                    "grants_out": len(st.grants), "sessions": len(st.sessions), "version": __version__,
-                   "overlay": OVERLAY_VERSION, "relay": 2,
+                   "overlay": OVERLAY_VERSION, "relay": 2, "strict": 1,
                    "idle_secs": int(time.time() - getattr(st, "last_activity", time.time()))}
         elif path == "/_lp/session" and method == "POST":
             sid = secrets.token_hex(16)
             st.sessions[sid] = {"keys": data.get("keys") or [], "pack": data.get("pack"), "space": data.get("space"),
                                 "mocks": {str(k): str(v) for k, v in (data.get("mocks") or {}).items()}, "created": time.time(),
                                 "mock": {str(h).lower(): int(p) for h, p in (data.get("mock") or {}).items()},
-                                "mock_guard": [str(h).lower() for h in data.get("mock_guard") or []]}
-            out = {"session": sid}
+                                "mock_guard": [str(h).lower() for h in data.get("mock_guard") or []],
+                                "strict": bool(data.get("strict"))}
+            if data.get("strict"):   # no mocks, packs or shared keys in a strict session: only the owner's keys it names
+                st.sessions[sid].update(mocks={}, mock={}, mock_guard=[], pack=None)
+            out = {"session": sid, "strict": bool(data.get("strict"))}
         elif path == "/_lp/session" and method == "DELETE":
             st.sessions.pop(data.get("session"), None)
             out = {"ok": True}

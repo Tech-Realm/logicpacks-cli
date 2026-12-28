@@ -392,6 +392,8 @@ def build_parser(want=None, _record=None):
     x.add_argument("--hosts")
     x.add_argument("--packs")
     x.add_argument("--rate", type=int)
+    x.add_argument("--header", help="header(s) the key goes in besides Authorization, for sandboxed people (e.g. x-api-key)")
+    x.add_argument("--query", help="query parameter(s) the key goes in, for sandboxed people (e.g. key)")
     x.set_defaults(fn=_lazy("keycmds", "key_policy"))
 
     _ovc = None

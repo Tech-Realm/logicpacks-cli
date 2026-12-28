@@ -737,6 +737,14 @@ def deploy_site(fe, name, branch, api_url, spa=True):
 
 
 # ------------------------------------------------------------------ backend -> LogicPacks Deploy
+SECRET_FILES = {".npmrc", ".netrc", ".git-credentials", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"}
+
+
+def _secret_file(f):
+    """Never uploaded: key files and credential files (the same list as the Workspace's sandbox)."""
+    return f in SECRET_FILES or f.endswith((".pem", ".key", ".p12", ".pfx"))
+
+
 def pack_dir(d):
     import tarfile
     buf = io.BytesIO()
@@ -747,7 +755,7 @@ def pack_dir(d):
             for f in files:
                 p = os.path.join(base, f)
                 rel = os.path.relpath(p, d)
-                if f == ".env" or f.startswith(".env.") and not f.endswith(".example"):
+                if f == ".env" or f.startswith(".env.") and not f.endswith(".example") or _secret_file(f):
                     skipped_env.append(rel)
                     continue
                 if os.path.islink(p) or f.startswith("._") or f == ".DS_Store":
@@ -1017,7 +1025,40 @@ def _plan(root, fe, be, start=None):
     return p, "Plan: " + "; ".join(parts)
 
 
+def cmd_sealed_preview(a):
+    """`lp deploy --sealed-preview FILE --app NAME --branch B` (the Workspace runs it for a person with Preview only): FILE is a
+    backend's .tar.gz they packed themselves in their sandbox. Uploaded as-is to an app that already exists, as a preview
+    with NO env of the app's (env=none: only values set for that branch) and its own data. Nothing in the folder is read:
+    no .logicpacks/deploy.json, no start command, no backend folder of theirs."""
+    name, branch, f = a.app, a.branch, a.sealed_preview
+    if not name or not re.fullmatch(r"[a-z][a-z0-9-]{0,23}", name):
+        raise LpError("--sealed-preview needs --app NAME (an app that exists)", code=2)
+    if not branch or branch in PROD or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", branch):
+        raise LpError("--sealed-preview needs a preview --branch (never production)", code=2)
+    st = os.lstat(f)
+    import stat as _st
+    if not _st.S_ISREG(st.st_mode) or st.st_size > 50 * 1024 * 1024:
+        raise LpError("the preview upload must be one plain file of at most 50 MB")
+    with open(f, "rb") as h:
+        blob = h.read()
+    if blob[:2] != b"\x1f\x8b":
+        raise LpError("the preview upload is not a .tar.gz")
+    lpd("GET", "/v1/apps/%s" % name)   # it exists (a preview never makes a new app)
+    res = {"app": name, "branch": branch, "production": False, "sealed": True}
+    say("Deploying %s (branch %s, preview): sealed backend (%d KB, no app env)" % (name, branch, len(blob) // 1024))
+    d = lpd("POST", "/v1/apps/%s/deploy?branch=%s&env=none" % (name, urllib.parse.quote(branch)), raw=blob, timeout=300)
+    if d.get("env") != "none":   # a server that did not understand env=none gave it the app's env: take it down at once
+        try:
+            lpd("DELETE", "/v1/apps/%s?branch=%s" % (name, urllib.parse.quote(branch)))
+        finally:
+            raise LpError("the deploy service here cannot keep a preview's env empty yet: the preview was taken down")
+    res["backend"] = _follow(d)
+    return _out(dict(res, event="done"), "  preview: %s" % res["backend"]["url"])
+
+
 def cmd_deploy(a):
+    if getattr(a, "sealed_preview", None):
+        return cmd_sealed_preview(a)
     root = _root(a)
     conf = load_conf(root)
     fe, be = detect(root)
@@ -2349,6 +2390,7 @@ def add_parsers(sub):
     x.add_argument("--cloudflare", action="store_true", help="frontend to YOUR Cloudflare Pages (your token) instead of LogicPacks hosting")
     x.add_argument("--hosted", action="store_true", help="back to LogicPacks hosting after --cloudflare")
     x.add_argument("--no-spa", action="store_true", help="unknown paths answer 404 (404.html) instead of index.html")
+    x.add_argument("--sealed-preview", metavar="TAR_GZ", help=argparse.SUPPRESS)
     _sizes(x)
     x.set_defaults(fn=run, dcmd=None)
     s = x.add_subparsers(dest="dcmd")

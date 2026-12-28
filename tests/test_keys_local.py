@@ -119,6 +119,72 @@ class LocalKeys(unittest.TestCase):
         finally:
             self.u.lp("key", "kill", "HTTPBIN_KEY", check=False)
 
+    def _strict(self, keys):
+        info = jload(os.path.join(self.u.home, "keyd.json"))
+        req = urllib.request.Request("http://127.0.0.1:%d/_lp/session" % info["proxy_port"], method="POST",
+                                     data=json.dumps({"keys": keys, "strict": True}).encode(),
+                                     headers={"Content-Type": "application/json", "X-LP-Control": info["control"]})
+        out = json.loads(urllib.request.urlopen(req, timeout=10).read())
+        self.assertIs(out["strict"], True)
+        auth = "Basic " + base64.b64encode(("lp:" + out["session"]).encode()).decode()
+        return info, auth
+
+    def _via(self, info, auth, url, headers=None, body=None):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", info["proxy_port"], timeout=20)
+        c.request("POST" if body else "GET", url, body=body, headers=dict({"Proxy-Authorization": auth}, **(headers or {})))
+        r = c.getresponse()
+        b = r.read().decode()
+        c.close()
+        return r.status, b
+
+    def test_15_strict_session_swaps_only_in_credential_places(self):
+        """lpws' sandboxed keys (security review H2): a placeholder in a body, the path, the query or another header is
+        refused and nothing is sent; Authorization (alone, or after a scheme) is swapped; empty names swap nothing."""
+        info, auth = self._strict(["ECHO_KEY"])
+        ph = jload(os.path.join(self.u.home, "keys.json"))["ECHO_KEY"]["placeholder"]
+        n = len(self.echo.seen)
+        st, _ = self._via(info, auth, self.echo.url + "/ok", {"Authorization": "Bearer " + ph})
+        self.assertEqual(st, 200)
+        self.assertEqual(self.echo.seen[-1]["headers"]["Authorization"], "Bearer " + VAL)
+        n = len(self.echo.seen)
+        for url, hdr, body in ((self.echo.url + "/b", {"Authorization": "Bearer " + ph}, ('{"k":"%s"}' % ph).encode()),
+                               (self.echo.url + "/q?note=" + ph, {}, None),
+                               (self.echo.url + "/p/" + ph, {}, None),
+                               (self.echo.url + "/h", {"X-Note": ph}, None),
+                               (self.echo.url + "/h2", {"Authorization": "Bearer junk " + ph}, None),
+                               (self.echo.url + "/q2?key=" + ph, {}, None)):
+            st, b = self._via(info, auth, url, hdr, body)
+            self.assertEqual(st, 403, url)
+            self.assertIn("goes only in the Authorization header", b)
+        self.assertEqual(len(self.echo.seen), n, "nothing reached the host")
+        self.u.lp("key", "policy", "ECHO_KEY", "--header", "x-api-key", "--query", "key")
+        try:
+            for url, hdr in ((self.echo.url + "/xk", {"X-Api-Key": ph}), (self.echo.url + "/qk?key=" + ph, {})):
+                self.assertEqual(self._via(info, auth, url, hdr)[0], 200, url)
+                self.assertIn(VAL, json.dumps(self.echo.seen[-1]))
+        finally:
+            self.u.lp("key", "policy", "ECHO_KEY", "--header", "", "--query", "")
+        info, auth = self._strict([])
+        st, _ = self._via(info, auth, self.echo.url + "/none", {"Authorization": "Bearer " + ph})
+        self.assertNotIn(VAL, json.dumps(self.echo.seen[-1]))
+
+    def test_16_intercepted_host_is_pinned(self):
+        """Inside an intercepted CONNECT the Host must be the CONNECT host (security review H5)."""
+        import socket
+        import ssl
+        info, auth = self._strict(["ECHO_KEY"])
+        port = int(self.echo.url.rsplit(":", 1)[1].split("/")[0])
+        s = socket.create_connection(("127.0.0.1", info["proxy_port"]), timeout=20)
+        s.sendall(("CONNECT 127.0.0.1:%d HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nProxy-Authorization: %s\r\n\r\n" % (port, port, auth)).encode())
+        self.assertIn(b" 200 ", s.recv(4096))
+        ctx = ssl.create_default_context()
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+        t = ctx.wrap_socket(s, server_hostname="127.0.0.1")
+        t.sendall(b"GET / HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n")
+        self.assertIn(b" 421 ", t.recv(4096))
+        t.close()
+
     def test_90_kill_removes_value(self):
         self.u.lp("key", "add", "KILL_ME", "--hosts", "127.0.0.1", input=VAL + "-kill\n")
         self.u.lp("key", "kill", "KILL_ME")

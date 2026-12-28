@@ -88,6 +88,51 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(names, ["main.py"])
         self.assertEqual(skipped, [".env"])
 
+    def test_pack_skips_key_and_credential_files(self):
+        w(self.d, "main.py", "x")
+        for f in ("server.pem", "a/tls.key", ".npmrc", "x/.netrc", ".git-credentials", "id_rsa", "c.p12"):
+            w(self.d, f, "s")
+        blob, skipped = deploy.pack_dir(self.d)
+        self.assertEqual(tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz").getnames(), ["main.py"])
+        self.assertEqual(len(skipped), 7)
+
+    def test_sealed_preview_reads_no_folder_and_needs_env_none(self):
+        """The Workspace's Preview only (security review H1): an existing app, a preview branch, the tarball as-is, env=none;
+        a server that does not echo env=none gets the preview taken down."""
+        tgz = os.path.join(self.d, "p.tgz")
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            ti = tarfile.TarInfo("main.py")
+            ti.size = 1
+            tf.addfile(ti, io.BytesIO(b"x"))
+        with open(tgz, "wb") as f:
+            f.write(buf.getvalue())
+        w(self.d, ".logicpacks/deploy.json", json.dumps({"app": "other", "start": "evil", "backend_dir": "x"}))
+        calls = []
+
+        def fake(method, path, body=None, raw=None, **k):
+            calls.append((method, path, raw))
+            if method == "POST":
+                return {"poll": "/p", "release": 1, "env": echo}
+            return {}
+        a = deploy.argparse.Namespace(app="shop", branch="p-sam-1a2b3c", sealed_preview=tgz, json=False, path=self.d)
+        echo = "none"
+        with mock.patch.object(deploy, "lpd", fake), mock.patch.object(deploy, "_follow", return_value={"url": "https://u"}), \
+                mock.patch.object(deploy, "say"):
+            deploy.cmd_deploy(a)
+        self.assertEqual(calls[0][:2], ("GET", "/v1/apps/shop"))
+        self.assertEqual(calls[1][:2], ("POST", "/v1/apps/shop/deploy?branch=p-sam-1a2b3c&env=none"))
+        self.assertEqual(calls[1][2], buf.getvalue())
+        calls.clear()
+        echo = None
+        with mock.patch.object(deploy, "lpd", fake), mock.patch.object(deploy, "say"), self.assertRaises(deploy.LpError):
+            deploy.cmd_deploy(a)
+        self.assertEqual(calls[-1][:2], ("DELETE", "/v1/apps/shop?branch=p-sam-1a2b3c"))
+        for bad in (dict(branch="main"), dict(branch="production"), dict(app=None), dict(app="../x")):
+            b = deploy.argparse.Namespace(**dict(vars(a), **bad))
+            with mock.patch.object(deploy, "lpd", fake), self.assertRaises(deploy.LpError):
+                deploy.cmd_deploy(b)
+
     def test_token_link_permissions(self):
         q = urllib.parse.parse_qs(urllib.parse.urlparse(deploy.token_link()).query)
         keys = {p["key"]: p["type"] for p in json.loads(q["permissionGroupKeys"][0])}

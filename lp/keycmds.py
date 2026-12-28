@@ -135,6 +135,10 @@ def key_policy(a):
         m["packs"] = _csv(a.packs)
     if a.rate is not None:
         m["rate"] = a.rate
+    if getattr(a, "header", None) is not None:
+        m["cred_headers"] = [h.lower() for h in _csv(a.header)]
+    if getattr(a, "query", None) is not None:
+        m["cred_query"] = _csv(a.query)
     v.save_meta(meta)
     _reload_keyd()
     try:

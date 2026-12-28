@@ -5,6 +5,12 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.36 (2026-12-28)
+
+- Keys: `lp key policy NAME --header X-Api-Key --query key` names where a key may go besides `Authorization`. Strict sessions (used by the Workspace for people you invite) put a key's value only there and refuse a request that carries the placeholder anywhere else.
+- Keys: inside an intercepted HTTPS connection the `Host` must match the host the connection was opened for.
+- `lp deploy` uploads skip key and credential files (`.pem`, `.key`, `.p12`, `.pfx`, `.npmrc`, `.netrc`, `.git-credentials`, `id_*`).
+
 ## 1.0.35 (2026-12-24)
 
 - `lp pack use` on a pack that isn't there says so plainly ("no pack x/y: it isn't listed, or isn't shared with you") and no longer suggests `lp space clone`.
