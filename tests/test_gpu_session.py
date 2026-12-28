@@ -600,8 +600,10 @@ class Notebook(Base):
 class Packaging(unittest.TestCase):
     def test_the_public_name_and_what_lp_loads(self):
         env = dict(os.environ, PYTHONPATH=ROOT)
-        code = "import sys; from logicpacks import gpu; print(gpu.start.__module__, 'IPython' in sys.modules, 'lp.cli' in sys.modules)"
-        self.assertEqual(subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.split(), ["lp.gpu_session", "False", "False"])
+        # logicpacks.gpu.start is the SDK's own wrapper (it also works in mock mode) with the same signature as lp.gpu_session.start
+        code = ("import sys, inspect; from logicpacks import gpu; from lp import gpu_session as g; "
+                "print(inspect.signature(gpu.start) == inspect.signature(g.start), 'IPython' in sys.modules, 'lp.cli' in sys.modules)")
+        self.assertEqual(subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.split(), ["True", "False", "False"])
         code = "import sys; from lp import cli, gpu; cli.build_parser() if hasattr(cli, 'build_parser') else 0; print([m for m in sys.modules if 'gpu_' in m or m.startswith('logicpacks')])"
         self.assertEqual(subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.strip(), "[]")
 

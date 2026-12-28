@@ -49,7 +49,7 @@ PERMS = [{"key": "page", "type": "edit"}, {"key": "dns", "type": "edit"}, {"key"
          {"key": "user_details", "type": "read"}, {"key": "memberships", "type": "read"}]
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "env", "__pycache__", ".pytest_cache", ".mypy_cache", ".next",
              ".logicpacks", ".wrangler", ".idea", ".vscode", ".DS_Store"}
-OUT = {"json": False}
+OUT = {"json": False, "log": None}   # log: a function that also gets every progress line (the Python SDK shows them in a notebook)
 STATUS_URL = os.environ.get("LP_STATUS_URL") or "https://status.logicpacks.io/api.json"
 NOTICE = ("Runs on production-grade servers with redundancy: cloud servers take over if our main server goes down. Your data "
           "is snapshotted; apps fall back to a cached copy. Status: https://status.logicpacks.io")
@@ -57,6 +57,8 @@ PAID_NOTE = "Paid tier on global servers with priority and higher uptime: join t
 
 
 def say(*a):
+    if OUT.get("log"):
+        OUT["log"](" ".join(str(x) for x in a))
     if not OUT["json"]:
         print(*a)
         sys.stdout.flush()

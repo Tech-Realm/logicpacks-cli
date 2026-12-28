@@ -65,6 +65,20 @@ class AiApiTest(unittest.TestCase):
         c = aiapi.chat_price("x" * 400, max_tokens=100)
         self.assertTrue(0 < c["usd_max"] < 0.001)
 
+    def test_media_tiers_are_resolutions(self):
+        # a pay-as-you-go list with its own tier names must not decide the resolution or the price
+        old = dict(aimock.MEDIA[0])
+        aimock.MEDIA[0]["payg_usd"] = {"low": 0.001, "high": 0.2, "per": "image"}
+        try:
+            aiapi.use_opener(aimock.Opener())
+            self.assertEqual(aiapi.smallest("mock-image-fast"), "1K")
+            p = aiapi.media_price("image", size="smallest", n=2)
+            self.assertEqual(p["resolution"], "1K")
+            self.assertAlmostEqual(p["usd"], 0.04)
+        finally:
+            aimock.MEDIA[0].clear()
+            aimock.MEDIA[0].update(old)
+
     def test_image_and_video(self):
         i = aiapi.image("a cat", size="1K")
         self.assertTrue(i["b64_json"])
@@ -77,6 +91,49 @@ class AiApiTest(unittest.TestCase):
                 break
         self.assertEqual(st["status"], "completed")
         self.assertEqual(aiapi.video_content(v["id"])[4:8], b"ftyp")
+
+    def test_image_size_goes_as_resolution(self):
+        seen = []
+        real = self.op.__call__
+
+        def spy(req, timeout=None):
+            if req.full_url.endswith("/images/generations"):
+                seen.append(json.loads(req.data.decode()))
+            return real(req, timeout)
+        aiapi.use_opener(spy)
+        aiapi.image("x", size="smallest")
+        aiapi.image("x", size="512x512")
+        self.assertEqual(seen[0].get("resolution"), "1K")
+        self.assertNotIn("size", seen[0])
+        self.assertEqual(seen[1].get("size"), "512x512")
+
+    def test_smallest_skips_a_refused_tier(self):
+        import io
+        import tempfile
+        import urllib.error
+        old_home = os.environ.get("LP_HOME")
+        os.environ["LP_HOME"] = tempfile.mkdtemp(prefix="lp-aiapi-")
+        real, sent = self.op.__call__, []
+
+        def spy(req, timeout=None):
+            if req.full_url.endswith("/images/generations"):
+                b = json.loads(req.data.decode())
+                sent.append(b.get("resolution"))
+                if b.get("resolution") == "1K":
+                    raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, io.BytesIO(json.dumps({"error": {
+                        "code": "request_refused", "message": "the provider refused these settings for this model. You were not charged."}}).encode()))
+            return real(req, timeout)
+        try:
+            aiapi.use_opener(spy)
+            r = aiapi.image("x", size="smallest")
+            self.assertEqual(sent, ["1K", "2K"])
+            self.assertTrue(r["b64_json"])
+            self.assertEqual(aiapi.media_price("image", size="smallest")["resolution"], "2K")    # remembered
+        finally:
+            if old_home is None:
+                os.environ.pop("LP_HOME", None)
+            else:
+                os.environ["LP_HOME"] = old_home
 
     def test_upload(self):
         self.assertTrue(aiapi.upload(aimock.png(4, 4)).startswith("https://"))

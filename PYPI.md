@@ -31,6 +31,18 @@ uvx logicpacks@latest add github.com/simonw/llm --clone    # or: pipx install lo
 cd llm; Start-Process -NoNewWindow .\lp-mock.cmd; .\lp-run.cmd <command>
 ```
 
+## Python
+
+```python
+import logicpacks as lpc
+lpc.login()                                    # a link and a code; in Jupyter it never blocks
+lpc.chat("Explain LoRA in two lines")          # streams
+lpc.image("a lighthouse at dawn", dry_run=True)   # the price first
+lpc.examples.copy()                            # example notebooks
+```
+
+Docs: https://github.com/Tech-Realm/logicpacks-cli/blob/main/docs/python.md
+
 No terminal needed: on macOS, Linux or Windows, ask your agent in any agent IDE chat (Claude Code, Cursor, Codex, VS Code)
 to run these commands for you.
 

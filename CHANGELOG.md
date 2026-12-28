@@ -5,6 +5,14 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.41 (2026-12-29)
+
+- New: the Python SDK, `import logicpacks as lpc`. `lpc.login()` (browser link and code that never waits for typed input, or `LOGICPACKS_API_KEY`, or your `lp login`), `lpc.chat()` (Smarter by default, streaming, pictures and files, your own Python functions as tools), `lpc.image()`, `lpc.images()`, `lpc.video()`, `lpc.models()`, `lpc.use_model()`, `lpc.keys` (your own provider keys, read with getpass, shown masked), `lpc.credits()`, `lpc.billing()`, `lpc.gpu` (price, launch, exec, put, get, stop, whole jobs), `lpc.workspace`, `lpc.deploy` and `lpc.spaces`. Everything that uses credits has `dry_run=True`. Async variants, and `import logicpacks` stays under a millisecond. Docs: docs/python.md.
+- New: mock mode (`LOGICPACKS_MOCK=1` or `lpc.mock(True)`): no account, no network, nothing charged.
+- New: example notebooks in the package (`lpc.examples.ls()`, `lpc.examples.copy()`): quickstart, chatbot, own keys, GPU, files, batch pictures, agent tools, deploy, ComfyUI, Blender, fine-tuning with resume, Gaussian splats, deploy with a tunnel, account and billing.
+- SDK: `lpc.deploy(path, tunnel=True, port=...)` keeps the backend running on your computer; `lpc.billing.status()` (hours, build minutes, balance with what it is "up to", deploy credits, app slots, the included always-on app), `lpc.billing.move(to="gpu"|"hours", amount, dry_run=)`, `lpc.deploy.always_on(app)`, `lpc.access.redeem(code)`, `lpc.settings`, `lpc.notifications`. Parts that need a newer lp say so.
+- SDK: `lpc.zones` (share a workspace with a preset or as a viewer, zones per person, presets), `lpc.keys.test/pays/model/per_model/workspace`, `lpc.access.new_invite/send`.
+
 ## 1.0.40 (2026-12-29)
 
 - Everything on the web, from `lp` too. New commands, each also a tool in `lp agent` and in `lp mcp`:

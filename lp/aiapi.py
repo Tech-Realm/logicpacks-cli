@@ -135,17 +135,57 @@ def model_row(model_id):
 
 def _cheapest(rows, kind):
     def low(m):
-        p = [v for v in (m.get("payg_usd") or m["price_usd"] or {}).values() if isinstance(v, (int, float))]
+        p = list(_tiers(m).values()) if kind in ("image", "video") and _nums(m.get("price_usd")) else \
+            [v for v in _price_table(m)[0].values() if isinstance(v, (int, float))]
         return (0 if m.get("own_key") else 1, min(p) if p else 9e9)
     return sorted(rows, key=low)[0]
 
 
 # ------------------------------------------------------------------ prices (estimates; the gateway's own price list)
+def _nums(t):
+    return {k: v for k, v in (t or {}).items() if isinstance(v, (int, float))}
+
+
+REFUSED_TTL = 86400
+
+
+def _refused_path():
+    from . import util
+    return os.path.join(util.home(), "ai-refused.json")
+
+
+def refused_tiers():
+    """{"model|tier": time} the provider refused lately (not charged); "smallest" skips them for a day."""
+    try:
+        with open(_refused_path(), encoding="utf-8") as f:
+            d = json.load(f)
+        return {k: v for k, v in d.items() if isinstance(v, (int, float)) and v > time.time() - REFUSED_TTL}
+    except (OSError, ValueError):
+        return {}
+
+
+def _mark_refused(mid, tier):
+    d = refused_tiers()
+    d["%s|%s" % (mid, tier)] = time.time()
+    try:
+        from . import util
+        util.write_private(_refused_path(), json.dumps(d))
+    except Exception:       # only a hint for next time
+        pass
+
+
+def _tiers(m):
+    """The resolutions a media model takes, with their list price, minus the ones the provider refused lately."""
+    bad = refused_tiers()
+    return {k: v for k, v in _nums(m.get("price_usd")).items() if "%s|%s" % (m["id"], k) not in bad}
+
+
 def _price_table(m):
-    """(table, is_own). Pay-as-you-go prices first when the gateway lists them, else credit prices."""
+    """(table, is_own). The model's own price list (its keys are the resolutions the gateway takes); the pay-as-you-go list only when
+    there is no other (Default and Smarter): pay-as-you-go media tiers have names of their own ("low", "0.5k") that are no resolution."""
     if m.get("own_key") or m.get("pack_key"):
         return {}, True
-    return (m.get("payg_usd") or m.get("price_usd") or {}), False
+    return (m.get("price_usd") if _nums(m.get("price_usd")) else m.get("payg_usd") or {}), False
 
 
 def est_tokens(messages):
@@ -177,12 +217,22 @@ def chat_price(messages, model=DEFAULT_CHAT, max_tokens=1000):
     return out
 
 
+def smallest(model_id):
+    """The cheapest resolution a media model lists (its price tiers), or None."""
+    m = model_row(model_id) or {}
+    t = _tiers(m) if m else {}
+    return min(t, key=lambda k: (t[k], k)) if t else m.get("default_resolution")
+
+
 def media_price(kind, model=None, size=None, seconds=None, n=1):
-    """{model, resolution, unit, each_usd, usd, n}: what n pictures (or one video of `seconds`) cost at list price; 0 on your own key."""
+    """{model, resolution, unit, each_usd, usd, n}: what n pictures (or one video of `seconds`) cost at list price; 0 on your own key.
+    size "smallest": the cheapest resolution the model lists."""
     mid = resolve(model, kind)
     m = model_row(mid) or {}
     t, own = _price_table(m)
     tiers = {k: v for k, v in t.items() if isinstance(v, (int, float))}
+    if size == "smallest":
+        size = smallest(mid)
     res = size if size in tiers else (m.get("default_resolution") if m.get("default_resolution") in tiers else (min(tiers, key=tiers.get) if tiers else None))
     each = 0.0 if own else tiers.get(res)
     units = (seconds or 5) if (m.get("unit") == "second" or t.get("per") == "second") else 1
@@ -298,8 +348,10 @@ def part(x):
             return image_part(s) if _is_url(s) and not re.search(r"\.(pdf|txt|md|csv|json)(\?|$)", s, re.I) or s.startswith("data:") else {
                 "type": "text", "text": s}
         if os.path.isfile(os.path.expanduser(s)):
-            return image_part(s) if s.lower().endswith(IMAGE_EXT) or sniff(open(os.path.expanduser(s), "rb").read(16)) in (
-                "image/png", "image/jpeg", "image/webp", "image/gif") else file_part(s)
+            with open(os.path.expanduser(s), "rb") as f:
+                head = f.read(16)
+            return image_part(s) if s.lower().endswith(IMAGE_EXT) or sniff(head) in ("image/png", "image/jpeg", "image/webp", "image/gif") \
+                else file_part(s)
         return {"type": "text", "text": s}
     raise LpError("cannot put %s into a message" % type(x).__name__)
 
@@ -365,26 +417,40 @@ def upload(src, mime=None):
 def image(prompt, model=None, size=None, ref=None, idempotency_key=None, **opts):
     """One picture. size: a resolution the model lists ("1K", "2K", ...) or WxH where the model takes it. ref: a picture to start from
     (path, URL, bytes, PIL). Returns {model, url, b64_json, revised_prompt, charged_usd}."""
-    mid = resolve(model, "image")
-    body = dict(opts, model=mid, prompt=prompt)
-    if size:
-        body["resolution" if re.match(r"^\d+K$", str(size), re.I) else "size"] = size
-    if ref is not None:
-        body["image"] = [upload(r) for r in (ref if isinstance(ref, (list, tuple)) else [ref])]
-    body["idempotency_key"] = idempotency_key or "sdk-" + os.urandom(12).hex()
+    cheapest = size == "smallest"
+    refs = [upload(r) for r in (ref if isinstance(ref, (list, tuple)) else [ref])] if ref is not None else None
+    for attempt in range(4 if cheapest else 1):
+        mid = resolve(model, "image")
+        body = dict(opts, model=mid, prompt=prompt)
+        if cheapest:
+            size = smallest(mid)
+        if size:
+            body["size" if re.match(r"^\d+x\d+$", str(size)) else "resolution"] = size     # a tier the model lists ("web", "1K") is a resolution
+        if refs:
+            body["image"] = refs
+        body["idempotency_key"] = (idempotency_key or "sdk-" + os.urandom(12).hex()) if attempt == 0 else "sdk-" + os.urandom(12).hex()
+        try:
+            d, h = _image_call(body)
+            break
+        except LpError as e:
+            # "smallest": a tier the provider refuses (not charged) is remembered and the next cheapest is tried
+            if not cheapest or "refused these settings" not in str(e) or attempt == 3:
+                raise
+            _mark_refused(mid, size)
+    x = (d.get("data") or [{}])[0]
+    return {"model": mid, "url": x.get("url"), "b64_json": x.get("b64_json"), "revised_prompt": x.get("revised_prompt"),
+            "charged_usd": _charged(h), "idempotency_key": body["idempotency_key"]}
+
+
+def _image_call(body):
     for _ in range(40):          # 503 gateway_still_making: ask again with the same key; it never makes a second picture
         try:
-            d, h = _call("POST", "/images/generations", body, timeout=200)
-            break
+            return _call("POST", "/images/generations", body, timeout=200)
         except LpError as e:
             if "still" not in str(e).lower():
                 raise
             time.sleep(5)
-    else:
-        raise LpError("the picture is still being made; ask again later with idempotency_key=%r (it is not charged twice)" % body["idempotency_key"])
-    x = (d.get("data") or [{}])[0]
-    return {"model": mid, "url": x.get("url"), "b64_json": x.get("b64_json"), "revised_prompt": x.get("revised_prompt"),
-            "charged_usd": _charged(h), "idempotency_key": body["idempotency_key"]}
+    raise LpError("the picture is still being made; ask again later with idempotency_key=%r (it is not charged twice)" % body["idempotency_key"])
 
 
 def fetch(url, timeout=120):
@@ -405,6 +471,8 @@ def video_start(prompt, model=None, seconds=None, resolution=None, ratio=None, f
     """Start a video. Returns the gateway's job {id, status, model, ...}; poll video_state(id)."""
     mid = resolve(model, "video")
     body = dict(opts, model=mid, prompt=prompt)
+    if resolution == "smallest":
+        resolution = smallest(mid)
     for k, v in (("seconds", seconds), ("resolution", resolution), ("ratio", ratio)):
         if v is not None:
             body[k] = v
