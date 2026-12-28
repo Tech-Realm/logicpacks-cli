@@ -1,5 +1,5 @@
 """`lp agent`: a light, multi-turn coding and ops agent in the terminal. It talks to the LogicPacks AI gateway (OpenAI format,
-Smarter by default, else Default) with your managed key, and works with tools: shell, files, search, web pages, a todo list and the LogicPacks
+Smarter by default, else Default, else the first model your account can use) with your managed key, and works with tools: shell, files, search, web pages, a todo list and the LogicPacks
 CLI itself.
 
   lp agent                       start a session in this folder
@@ -47,6 +47,11 @@ ALLOWANCE_CODES = {"out_of_credits", "not_enabled", "account_day_cap", "key_day_
                    "token_day_cap", "free_ceiling", "no_grant", "needs_grant", "allowance_used", "out_of_tokens",
                    "insufficient_quota", "account_blocked", "usage_limit", "allowance_exhausted", "grant_used", "daily_ceiling"}
 DAY_CODES = {"account_day_cap", "key_day_limit", "token_day_cap", "free_ceiling", "daily_ceiling"}
+# the gateway refused this one model for this account (another model may work): no $1 plan for Default/Smarter, a Priority model,
+# a model switched off for this key, a model it does not offer
+MODEL_CODES = {"no_plan", "priority_model", "model_off", "model_not_allowed"}
+# /v1/models rows of Default and Smarter: "plan usage" (the $1 plan's month pays) or "AI credits" (the account's credits pay, at list price)
+PLAN_UNIT, CREDITS_UNIT = "plan usage", "AI credits"
 
 RULES = """Work like this:
 1. Before you start, list what is missing: keys, credits, files, decisions. Ask for all of it in one message. If the idea has a problem, say so plainly.
@@ -54,6 +59,14 @@ RULES = """Work like this:
 3. Use the tools you have. Do not swap in a weaker way without saying so.
 4. Before anything that spends credits (GPU, images, video, paid deploys), say what it costs and wait for a yes.
 5. When you say it is done, show the proof: the file, the link or the test output. If something failed, say it failed."""
+
+
+class ModelRefused(LpError):
+    """The gateway refused this model for this account, not the account's AI as a whole: another model may still answer."""
+
+    def __init__(self, message, code=None, status=None, model=None):
+        LpError.__init__(self, message)
+        self.code, self.status, self.model = code, status, model
 
 
 class Allowance(Exception):
@@ -249,6 +262,9 @@ class Gateway:
                     continue
                 if e.code == 401:
                     raise LpError("the gateway did not accept the key (401): %s" % (err.get("message") or ""))
+                if err.get("code") in MODEL_CODES:
+                    raise ModelRefused("gateway: %s (%d)" % (err.get("message") or e.reason, e.code), err.get("code"), e.code,
+                                       body.get("model") if isinstance(body, dict) else None)
                 raise LpError("gateway: %s (%d)" % (err.get("message") or e.reason, e.code))
             except urllib.error.URLError as e:
                 if tries < 2:
@@ -287,13 +303,97 @@ class Gateway:
     def models(self):
         return list(dict.fromkeys(m["id"] for m in self.load_models()))
 
-    def default_model(self):
-        """Smarter, else Default, else the first chat model this account has; DEFAULT_MODEL when the list can't be read."""
+    def load_check(self):
+        """/check once (a free GET); {} when it can't be read."""
+        if getattr(self, "_check", None) is None:
+            try:
+                d = self.check()
+            except (LpError, Allowance, ValueError, OSError):
+                d = {}
+            self._check = d if isinstance(d, dict) else {}
+        return self._check
+
+    def usable_models(self):
+        """The chat models of /v1/models this account can really use now. /v1/models can list Default and Smarter to an account
+        without the $1 plan (pay as you go lists them with a price), and the first call then gets 403 no_plan. /check says what the
+        account has: the credit models it may use (what `lp ai check` prints), the plan's month (market) and pay-as-you-go credits left.
+        The person's own and the pack owner's keys and rows the plan's month pays for are usable as listed; rows AI credits pay for
+        when the account has credits (with none the gateway answers them 403 no_plan too). Every listed model when /check has no
+        providers (an older gateway)."""
+        rows = self.load_models()
+        d = self.load_check()
+        provs = d.get("providers")
+        if not isinstance(provs, dict):
+            return rows
+        ok = set()
+        for v in provs.values():
+            if isinstance(v, dict):
+                ok.update(x for x in v.get("models") or [] if isinstance(x, str))
+        mk = d.get("market")
+        if isinstance(mk, dict) and mk.get("state") == "ok":
+            ok.update(x.get("id") for x in mk.get("models") or [] if isinstance(x, dict) and not x.get("paused"))
+        pg = d.get("payg")
+        payg_left = isinstance(pg, dict) and isinstance(pg.get("left_usd"), (int, float)) and pg["left_usd"] > 0
+        coding = (d.get("buckets") or {}).get("coding") if isinstance(d.get("buckets"), dict) else None
+        credits = bool(d.get("sponsored_by") or d.get("pack_key")) or any(isinstance(v, (int, float)) and v > 0 for v in (
+            d.get("balance_usd"), (coding or {}).get("left_tokens") if isinstance(coding, dict) else None))
+        return [m for m in rows if str(m.get("provider") or "").startswith(("own:", "pack:")) or m.get("unit") == PLAN_UNIT
+                or (m.get("unit") == CREDITS_UNIT and credits) or m["id"] in ok or (payg_left and m.get("payg_usd"))]
+
+    def usable(self):
+        return list(dict.fromkeys(m["id"] for m in self.usable_models()))
+
+    def model_id(self, name):
+        """A model id for what the person typed: an id as it is, or a label (Default, Smarter) as the id /v1/models gives it."""
+        if not name or name in self.models():
+            return name
+        for m in self.load_models():
+            if str(m.get("label") or "").lower() == str(name).lower():
+                return m["id"]
+        return name
+
+    def forget(self):
+        """Read /models and /check again at the next question (a long Python session: the account's models can change)."""
+        self._models, self._check = None, None
+
+    def default_model(self, prefer=PREFERRED):
+        """The model used when none is named, for lp agent, lp ask / lp chat and the SDK: the first of prefer (ids or labels,
+        lp agent: Smarter, else Default) this account can use (usable_models), else the first chat model it can use; else the first
+        one listed; DEFAULT_MODEL when the list can't be read."""
+        rows = self.usable_models()
+        ids = list(dict.fromkeys(m["id"] for m in rows))
+        for want in prefer:
+            w = str(want).lower()
+            hit = next((m["id"] for m in rows if str(m["id"]).lower() == w or str(m.get("label") or "").lower() == w), None)
+            if hit:
+                return hit
+        if ids:
+            return ids[0]
         ids = self.models()
-        for want in PREFERRED:
-            if want in ids:
-                return want
         return ids[0] if ids else DEFAULT_MODEL
+
+    def next_usable(self, e, model, tried, auto=True):
+        """After the gateway refused `model` for this account (ModelRefused): (the next usable model not in tried, or None when the
+        model was chosen by the person (auto False) or none is left; the plain sentence to show). One rule for lp agent, lp ask /
+        lp chat and the SDK."""
+        tried.add(model)
+        text = self.refused_text(e, model)
+        alt = next((i for i in self.usable() if i not in tried), None) if auto else None
+        return alt, (("%s Using %s." % (text.split(" Models you can use")[0], alt)) if alt else text)
+
+    def refused_text(self, e, model):
+        """The plain sentence for a model this account can't use, and the ones it can."""
+        if e.code == "no_plan":     # the gateway's own words point at the $1 plan, which is invite only
+            head = "%s isn't available to this account: no $1 plan, and no AI credits that pay for it." % model
+        else:
+            head = "%s can't be used on this account: %s" % (model, re.sub(r"^gateway: ", "", str(e)))
+        ids = [i for i in self.usable() if i != model]
+        if ids:
+            return head + " Models you can use: %s (lp agent -m <model>, or /model <model>)." % ", ".join(ids)
+        pg = self.load_check().get("payg")
+        add = pg.get("add_url") if isinstance(pg, dict) and pg.get("on") and isinstance(pg.get("add_url"), str) else None
+        return head + " No model on this account can answer right now. %sApply for an AI grant: %s (lp ai check shows what this account has)." % (
+            ("Add credits: %s · " % add) if add else "", GRANT_URL)
 
     def check(self):
         """Balance and any token allowance the gateway reports (/check)."""
@@ -870,7 +970,14 @@ class Agent:
             md.feed(t)
         body = {"model": self.model, "messages": self._messages(), "tools": TOOLS}
         try:
-            msg, usage = self.gw.chat(body, on_text if self.stream and not self.quiet else None)
+            while True:
+                try:
+                    msg, usage = self.gw.chat(body, on_text if self.stream and not self.quiet else None)
+                    break
+                except ModelRefused as e:
+                    if printed:
+                        raise
+                    body["model"] = self.fallback(e)
         except KeyboardInterrupt:
             if md:
                 md.finish()
@@ -897,6 +1004,17 @@ class Agent:
             msg.pop("reasoning_content", None)     # only kept inside a tool round
         self.s["messages"].append(msg)
         return msg, self._add_usage(usage)
+
+    def fallback(self, e):
+        """The model was refused for this account (403 no_plan and the like). A model the person chose (-m, LP_AGENT_MODEL) stays:
+        a plain error names the usable ones. A default one moves to the next usable model, said once, and the session keeps it."""
+        self._refused = getattr(self, "_refused", set())
+        alt, note = self.gw.next_usable(e, e.model or self.model, self._refused, bool(self.s.get("model_auto")))
+        if not alt:
+            raise LpError(note)
+        self.out(dim(note)) if not self.quiet else say(note, err=True)
+        self.s["model"] = alt
+        return alt
 
     def run_tools(self, calls):
         for i, tc in enumerate(calls):
@@ -1088,17 +1206,21 @@ def slash(agent, line):
         if not arg:
             say("model: %s" % agent.model)
         elif arg == "list":
-            rows = agent.gw.load_models()
+            rows = agent.gw.usable_models()       # only what this account can use now
             for m in rows:
                 say("  %s %s%s" % ("*" if m["id"] == agent.model else " ", m["id"], ("  (%s)" % m["label"]) if m.get("label") else ""))
             if not rows:
                 say("could not list models")
         else:
-            ms = agent.gw.models()
+            arg = agent.gw.model_id(arg)
+            ms = agent.gw.usable()
             if ms and arg not in ms:
-                say("not offered here; models: %s" % ", ".join(ms))
+                say("%s isn't one this account can use; models: %s" % (arg, ", ".join(ms)))
+            elif not ms and agent.gw.models() and arg not in agent.gw.models():
+                say("not offered here; models: %s" % ", ".join(agent.gw.models()))
             else:
                 s["model"] = arg
+                s["model_auto"] = False
                 save_session(s)
                 say(dim("model: %s" % arg))
     elif cmd in ("resume", "sessions"):
@@ -1218,9 +1340,10 @@ def cmd_agent(a):
     else:
         s = {"id": new_id(), "cwd": cwd, "created": time.time(), "messages": [], "usage": {"in": 0, "out": 0, "calls": 0}}
     if a.model:
-        s["model"] = a.model
+        s["model"], s["model_auto"] = a.model, False
     if not s.get("model") and _chosen_model():      # LP_AGENT_MODEL, or `lp models use` / `lp settings`; else Smarter/Default below
-        s["model"] = _chosen_model()
+        # a saved setting can name a model this account can't use (any more): that one moves on to a usable model, said once
+        s["model"], s["model_auto"] = _chosen_model(), not os.environ.get("LP_AGENT_MODEL")
     prompt = a.prompt
     if prompt is None and a.task:
         prompt = " ".join(a.task)
@@ -1228,10 +1351,16 @@ def cmd_agent(a):
         prompt = sys.stdin.read().strip()
     gw = Gateway()
     if not s.get("model"):
+        s["model_auto"] = True              # picked here: a refusal for this account moves it to the next usable model
         try:
             s["model"] = gw.default_model()
         except Allowance:
             s["model"] = DEFAULT_MODEL      # the first request says what is missing, in the usual words
+    elif a.model:
+        try:
+            s["model"] = gw.model_id(s["model"])    # -m smarter / -m default: the labels name the gateway's ids
+        except (Allowance, LpError):
+            pass
     if prompt:                                         # one task, no questions
         ui = UI(auto=a.auto, interactive=False)
         ag = Agent(gw, s, ui, stream=not a.json, quiet=a.json)
@@ -1266,7 +1395,7 @@ def add_parsers(sub):
     x.add_argument("-r", "--resume", metavar="ID", help="continue a saved session")
     x.add_argument("--list", action="store_true", help="saved sessions of this folder")
     x.add_argument("--all", action="store_true", help="with --list: every folder")
-    x.add_argument("-m", "--model", help="model id (default: lp models use / lp settings, else Smarter, else Default; lp models lists them)")
+    x.add_argument("-m", "--model", help="model id or label (default: lp models use / lp settings, else Smarter, else Default, else the first model this account can use; lp ai check lists them)")
     x.add_argument("--auto", "--yes", dest="auto", action="store_true", help="approve every step without asking")
     x.add_argument("--cwd", help="work in this folder")
     x.add_argument("--json", action="store_true", help="with -p: one JSON line {ok, answer, session, tokens}")

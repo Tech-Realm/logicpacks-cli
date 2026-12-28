@@ -62,7 +62,9 @@ def use_model(chat=None, image=None, video=None):
     """Set the default models for this Python session (labels like "smarter" or ids). Checked against your models now.
     Returns the defaults."""
     a = _api()
-    if chat:
+    if chat and str(chat).strip().lower() == "auto":
+        STATE["chat_model"] = None
+    elif chat:
         lp_call(a.resolve, chat, "chat")
         STATE["chat_model"] = chat
     if image:
@@ -71,7 +73,7 @@ def use_model(chat=None, image=None, video=None):
     if video:
         lp_call(a.resolve, video, "video")
         STATE["video_model"] = video
-    return Info(chat=STATE["chat_model"], image=STATE["image_model"] or "(cheapest)", video=STATE["video_model"] or "(cheapest)")
+    return Info(chat=STATE["chat_model"] or "auto", image=STATE["image_model"] or "(cheapest)", video=STATE["video_model"] or "(cheapest)")
 
 
 # ------------------------------------------------------------------ chat
@@ -206,7 +208,9 @@ def chat(messages, model=None, stream=True, images=None, files=None, tools=None,
          dry_run=False, on_text=None, show=True, max_tool_rounds=8, **opts):
     """Ask a model. messages: a prompt string, a message dict or a list of them (OpenAI format).
 
-    model: "smarter" (the default), "default", or any id from lpc.models("chat").
+    model: "smarter", "default", or any id from lpc.models("chat"). None: lpc.use_model's, else "auto": Smarter, else Default,
+      else the first chat model your account can use; a model the gateway refuses for your account (no $1 plan, a Priority model)
+      then moves on to the next usable one and says so. A model you name stays: its refusal is an Error naming the usable ones.
     images / files: pictures (paths, URLs, bytes, PIL images) and documents (PDF, text) added to the last user message.
     tools: Python functions (or OpenAI tool dicts). The model may call them; they run here, their results go back, until it answers.
     stream: show the answer as it comes (notebook: one live Markdown output; terminal: printed). show=False keeps it quiet.
@@ -233,6 +237,10 @@ def chat(messages, model=None, stream=True, images=None, files=None, tools=None,
         r = lp_call(a.chat, msgs, model=model, on_text=sink, tools=schemas, **opts)
         if sink:
             sink.end()
+        if r.get("note") and show:
+            say("(%s)" % r["note"])
+        if not model:
+            model, opts["fallback"] = r["model"], True     # the tool rounds go on with the model that answered
         spent += r["charged_usd"] or 0
         for k, v in (r["usage"] or {}).items():
             if isinstance(v, (int, float)):
@@ -298,7 +306,7 @@ class Chat:
 
     def __repr__(self):
         n = sum(1 for m in self.history if m.get("role") == "user")
-        return "<Chat: %d question%s, model %s>" % (n, "" if n == 1 else "s", self.model or STATE["chat_model"])
+        return "<Chat: %d question%s, model %s>" % (n, "" if n == 1 else "s", self.model or STATE["chat_model"] or "auto")
 
 
 # ------------------------------------------------------------------ pictures

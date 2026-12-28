@@ -18,7 +18,8 @@ import urllib.request
 
 from .util import LpError
 
-DEFAULT_CHAT = "smarter"
+DEFAULT_CHAT = None      # none named: default_chat(), a model this account can use
+CHAT_PREFER = ("smarter", "default")     # the SDK's order; lp ask / lp chat pass ("default", "smarter")
 VIDEO_FINAL = ("completed", "failed", "cancelled", "canceled", "expired")
 MAX_INLINE = 20 * 1024 * 1024          # a picture sent inside a chat message
 _gw = None
@@ -110,8 +111,8 @@ def resolve(name, kind="chat"):
         closed = (w.get("closed") or {}).get("media" if kind in ("image", "video") else "coding") or {}
         raise LpError(closed.get("message") or ("No %s models are open for this key%s." % (
             kind, ": " + w["upgrade_url"] if w.get("upgrade_url") else "")))
-    if name is None:
-        return _cheapest(rows, kind)["id"] if kind in ("image", "video") else rows[0]["id"]
+    if name is None or kind == "chat" and str(name).strip().lower() == "auto":
+        return _cheapest(rows, kind)["id"] if kind in ("image", "video") else default_chat()
     n = str(name).strip().lower()
     for m in rows:
         if str(m["id"]).lower() == n:
@@ -124,6 +125,17 @@ def resolve(name, kind="chat"):
             raise LpError("%s is not available right now%s" % (name, ": " + m["note"] if m.get("note") else "."))
     raise LpError("No %s model called %r for this key. Choose one of: %s" % (kind, name, ", ".join(
         sorted({m["label"] or m["id"] for m in rows}))))
+
+
+def default_chat(prefer=CHAT_PREFER):
+    """The chat model used when none is named: the first of prefer (labels or ids) this account can use, else the first chat model
+    it can use (agent.Gateway.default_model reads /models and /check: /models alone lists Default and Smarter to accounts that get
+    403 no_plan on them, and Priority models to accounts without them)."""
+    g = gateway()
+    if time.time() - getattr(g, "_lp_read_at", 0) > MODELS_TTL:
+        g.forget()
+        g._lp_read_at = time.time()
+    return g.default_model(prefer)
 
 
 def model_row(model_id):
@@ -365,26 +377,43 @@ def user(*items):
 
 
 # ------------------------------------------------------------------ chat
-def chat(messages, model=DEFAULT_CHAT, on_text=None, tools=None, **opts):
-    """One completion. on_text(chunk) streams the answer. Returns {message, usage, model, charged_usd}.
+def chat(messages, model=DEFAULT_CHAT, on_text=None, tools=None, fallback=None, prefer=CHAT_PREFER, **opts):
+    """One completion. on_text(chunk) streams the answer. Returns {message, usage, model, charged_usd, note}.
+    model None (or "auto"): default_chat(prefer). When the gateway refuses the model for this account (no $1 plan, a Priority model,
+    a model off for this key: agent.ModelRefused), a default one (fallback, by default when no model was named; also a saved setting)
+    moves on to the next usable model and note says so; a named one raises ModelRefused with a sentence naming the usable ones.
     opts: any OpenAI chat field the gateway passes on (temperature, max_tokens, tool_choice, response_format, ...)."""
-    body = dict(opts, model=resolve(model, "chat"), messages=to_messages(messages))
+    from .agent import ModelRefused
+    auto = (model is None or str(model).strip().lower() == "auto") if fallback is None else bool(fallback)
+    mid = default_chat(prefer) if model is None or str(model).strip().lower() == "auto" else resolve(model, "chat")
+    body = dict(opts, messages=to_messages(messages))
     if tools:
         body["tools"] = tools
     body = {k: v for k, v in body.items() if v is not None}
     g = gateway()
-    if on_text:
-        body["stream"] = True
-        body.setdefault("stream_options", {"include_usage": True})
-        r, h = _call("POST", "/chat/completions", body, stream=True)
-        with r:
-            msg, usage = g._read_stream(r, on_text)
-    else:
-        body["stream"] = False
-        d, h = _call("POST", "/chat/completions", body)
-        msg = (d.get("choices") or [{}])[0].get("message") or {}
-        usage = d.get("usage") or {}
-    return {"message": msg, "usage": usage, "model": body["model"], "charged_usd": _charged(h)}
+    tried, notes = set(), []
+    while True:
+        body["model"] = mid
+        try:
+            if on_text:
+                body["stream"] = True
+                body.setdefault("stream_options", {"include_usage": True})
+                r, h = _call("POST", "/chat/completions", body, stream=True)
+                with r:
+                    msg, usage = g._read_stream(r, on_text)
+            else:
+                body["stream"] = False
+                d, h = _call("POST", "/chat/completions", body)
+                msg = (d.get("choices") or [{}])[0].get("message") or {}
+                usage = d.get("usage") or {}
+            break
+        except ModelRefused as e:       # an HTTP refusal: nothing was streamed yet
+            alt, text = g.next_usable(e, mid, tried, auto)
+            if not alt:
+                raise ModelRefused(text, e.code, e.status, mid)
+            notes.append(text)
+            mid = alt
+    return {"message": msg, "usage": usage, "model": mid, "charged_usd": _charged(h), "note": " ".join(notes) or None}
 
 
 # ------------------------------------------------------------------ uploads (reference files for pictures and video)

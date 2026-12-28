@@ -126,10 +126,11 @@ def whoami():
 
 
 def default_model(name=None):
-    """The chat model used when a call names none (starts as "smarter")."""
+    """The chat model used when a call names none. Starts as "auto": Smarter, else Default, else the first chat model your account
+    can use (a refused one moves on to the next usable model). default_model("auto") goes back to that."""
     if name:
-        STATE["chat_model"] = name
-    return STATE["chat_model"]
+        STATE["chat_model"] = None if str(name).strip().lower() == "auto" else name
+    return STATE["chat_model"] or "auto"
 
 
 def _now():

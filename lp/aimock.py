@@ -22,6 +22,7 @@ CHAT = [
     {"id": "mistral-5-nano", "label": "Smarter", "kind": "chat", "vision": True, "unit": "tokens", "price_usd": {},
      "payg_usd": {"in": 0.105, "cached": 0.0125, "out": 0.30, "per": "1M tokens"}},
 ]
+CREDIT_CHAT = {"id": "mock-credit-chat", "label": "", "kind": "chat", "vision": False, "unit": "tokens", "price_usd": {"in": 1.2, "out": 4.8}}
 MEDIA = [
     {"id": "mock-image-fast", "kind": "image", "unit": "image", "price_usd": {"1K": 0.02, "2K": 0.04}, "default_resolution": "1K"},
     {"id": "mock-video-lite", "kind": "video", "unit": "second", "price_usd": {"480p": 0.03, "720p": 0.06}, "default_resolution": "480p"},
@@ -59,8 +60,12 @@ class Response(io.BytesIO):
 class Opener:
     """urlopen(request, timeout=...) for the mock gateway. State lives on the instance (own keys, video jobs, uploads)."""
 
-    def __init__(self, balance_usd=4.2, own=None):
+    def __init__(self, balance_usd=4.2, own=None, no_plan=False, refuse=None):
         self.balance = balance_usd
+        # no_plan: an account without the $1 plan, as the live gateway answered one (r2 bug, 29 Dec): /models still lists Default and
+        # Smarter, /check names only the credit model it can use, and a call on Default or Smarter is 403 no_plan
+        self.no_plan = no_plan
+        self.refuse = dict(refuse or {})     # model id -> the gateway's refusal code for this account (e.g. "priority_model")
         self.own = dict(own or {})          # provider -> {"kind": "coding"|"media", "last4": "..."}
         self.jobs, self.uploads, self.n = {}, {}, 0
         self.calls = []
@@ -68,6 +73,8 @@ class Opener:
     # ---------------------------------------------------------- what the person's keys open
     def model_rows(self):
         rows = [dict(m, provider="logicpacks") for m in CHAT + MEDIA]
+        if self.no_plan:
+            rows.insert(len(CHAT), dict(CREDIT_CHAT, provider="logicpacks"))
         for prov, v in self.own.items():
             for mid in OWN.get(prov, {}).get("chat", []):
                 rows.insert(0, {"id": mid, "kind": "chat", "unit": "your own key", "price_usd": {}, "provider": "own:" + prov})
@@ -85,8 +92,10 @@ class Opener:
         if path == "/v1/models":
             return Response({"object": "list", "data": [dict(m, object="model", owned_by=m["provider"]) for m in self.model_rows()]}, headers=h)
         if path == "/v1/check":
-            return Response({"ok": True, "valid": True, "enabled": True, "balance_usd": self.balance, "mock": True,
-                             "models": [m["id"] for m in self.model_rows()]}, headers=h)
+            d = {"ok": True, "valid": True, "enabled": True, "balance_usd": self.balance, "mock": True, "models": [m["id"] for m in self.model_rows()]}
+            if self.no_plan:
+                d.update(providers={"logicpacks": {"configured": True, "models": [CREDIT_CHAT["id"]] + [m["id"] for m in MEDIA]}}, market=None)
+            return Response(d, headers=h)
         if path == "/v1/chat/completions":
             return self.chat(body, h)
         if path == "/v1/images/generations":
@@ -145,6 +154,10 @@ class Opener:
 
     # ---------------------------------------------------------- chat
     def chat(self, body, h):
+        if self.no_plan and body.get("model") in [m["id"] for m in CHAT]:
+            self._err(403, "no_plan", "Default and Smarter come with the $1 plan. Get it at logicpacks.io/access.")
+        if body.get("model") in self.refuse:
+            self._err(403, self.refuse[body["model"]], "Model not allowed: %s isn't on for this account." % body.get("model"))
         msgs = body.get("messages") or []
         last = msgs[-1] if msgs else {}
         tools = body.get("tools") or []

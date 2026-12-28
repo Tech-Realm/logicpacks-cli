@@ -6,7 +6,7 @@
 import logicpacks as lpc
 
 lpc.login()                     # see "Signing in" below
-lpc.chat("Explain LoRA in two lines")                    # streams; the default model is Smarter
+lpc.chat("Explain LoRA in two lines")                    # streams; the default model is Smarter, else one your account can use
 lpc.chat("What is in this picture?", images=["cat.png"])
 img = lpc.image("a lighthouse at dawn", size="smallest") # shows inline in Jupyter; img.save("lighthouse.png")
 vid = lpc.video("waves on a beach", seconds=2)          # a progress bar, then a player

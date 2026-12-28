@@ -5,6 +5,14 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.42 (2026-12-29)
+
+- `lp agent` starts on a model your account can use: Smarter, else Default, else the first model `lp ai check` lists for you (an account without the $1 plan no longer starts on Smarter and gets a 403). `/model list` shows only the models you can use. If the picked model is refused anyway, the agent says why in plain words and moves on to the next usable model; a model you chose with `-m` stays and the error names the ones you can use. `-m smarter` and `-m default` work as names.
+- `lp ask` and `lp chat` do the same: with no model chosen they use Default, else Smarter, else the first model your account can use; a saved model your account can't use (no $1 plan, a Priority model) moves on to the next usable one and says so; a model you name with `-m` or `LP_MODEL` stays and the error names the usable ones.
+- `lp models` stars the model `lp ask` and `lp chat` would really use: your saved one when your account can use it, else the one they move on to.
+- SDK: `lpc.chat`, `lpc.Chat` and `lpc.chat(..., dry_run=True)` start on "auto" (Smarter, else Default, else a model your account can use) and move on from a refused model the same way, printing one line; a model you name (`model=` or `lpc.use_model`) stays and its refusal is an `lpc.Error` naming the usable ones. `lpc.use_model(chat="auto")` goes back to the default.
+- `lp gpu --json status` (and any `lp gpu --json <command>`) gives JSON; the `--json` before the command was ignored.
+
 ## 1.0.41 (2026-12-29)
 
 - New: the Python SDK, `import logicpacks as lpc`. `lpc.login()` (browser link and code that never waits for typed input, or `LOGICPACKS_API_KEY`, or your `lp login`), `lpc.chat()` (Smarter by default, streaming, pictures and files, your own Python functions as tools), `lpc.image()`, `lpc.images()`, `lpc.video()`, `lpc.models()`, `lpc.use_model()`, `lpc.keys` (your own provider keys, read with getpass, shown masked), `lpc.credits()`, `lpc.billing()`, `lpc.gpu` (price, launch, exec, put, get, stop, whole jobs), `lpc.workspace`, `lpc.deploy` and `lpc.spaces`. Everything that uses credits has `dry_run=True`. Async variants, and `import logicpacks` stays under a millisecond. Docs: docs/python.md.

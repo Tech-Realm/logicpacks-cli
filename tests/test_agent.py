@@ -26,6 +26,9 @@ class Fake:
 
     def __init__(self):
         self.script, self.requests, self.balance = [], [], "0.500000"
+        self.models = [{"id": "deepseek-flash", "kind": "chat", "price_usd": {"in": 1.2, "out": 4.8}}]
+        self.check = None           # extra /check fields (providers, market, payg) for the model-choice tests
+        self.refuse = set()         # models the gateway answers 403 no_plan for (Default and Smarter without the $1 plan)
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -46,14 +49,17 @@ class Fake:
                 if self.headers.get("Authorization") != "Bearer lpk_test":
                     return self._send(401, {"error": {"message": "bad key", "code": "invalid_token"}})
                 if self.path.endswith("/models"):
-                    return self._send(200, {"data": [{"id": "deepseek-flash", "kind": "chat", "price_usd": {"in": 1.2, "out": 4.8}}]})
+                    return self._send(200, {"data": fake.models})
                 if self.path.endswith("/check"):
-                    return self._send(200, {"ok": True, "balance_usd": float(fake.balance)})
+                    return self._send(200, dict({"ok": True, "balance_usd": float(fake.balance)}, **(fake.check or {})))
                 self._send(404, {"error": {"message": "no"}})
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                 fake.requests.append(body)
+                if body.get("model") in fake.refuse:
+                    return self._send(403, {"error": {"message": "Default and Smarter come with the $1 plan. Get it at logicpacks.io/access.",
+                                                      "type": "permission_error", "code": "no_plan"}})
                 item = fake.script.pop(0) if fake.script else {"content": "done"}
                 if isinstance(item, tuple):
                     return self._send(item[0], item[1])
@@ -282,6 +288,124 @@ class AgentTest(unittest.TestCase):
         rc, out, _ = self.run_agent(prompt="three", cont=True, json=True)
         d = json.loads(out.strip().splitlines()[-1])
         self.assertEqual((d["ok"], d["answer"]), (True, "fine"))
+
+
+# what the live gateway answered QA 96 (r2 bug, 1.0.39): /v1/models lists Default and Smarter (pay as you go gives them a price) while
+# the account has no $1 plan, so a call on them is 403 no_plan; /check (lp ai check) lists only the DeepSeek models it can use
+MARKET_ROWS = [{"id": "mistral-5-nano", "kind": "chat", "label": "Smarter", "provider": "logicpacks", "price_usd": {}, "payg_usd": {"in": 0.1}},
+               {"id": "gpt-oss-20b", "kind": "chat", "label": "Default", "provider": "logicpacks", "price_usd": {}, "payg_usd": {"in": 0.1}},
+               {"id": "deepseek-flash", "kind": "chat", "provider": "logicpacks", "price_usd": {"in": 1.2, "out": 4.8}},
+               {"id": "deepseek-v4-pro", "kind": "chat", "provider": "logicpacks", "price_usd": {"in": 2.0, "out": 8.0}}]
+NO_PLAN_CHECK = {"providers": {"logicpacks": {"configured": True, "models": ["deepseek-flash", "deepseek-v4-pro", "flux-2"]}},
+                 "market": None, "payg": {"left_usd": 0}}
+
+
+class AgentModelChoiceTest(unittest.TestCase):
+    """r2-cli-agent-default-model-unusable: the default comes from the models this account can use, /model list shows only those, and a
+    refusal of the picked model says so plainly and moves on to a usable one."""
+    tearDown, run_agent = AgentTest.tearDown, AgentTest.run_agent
+
+    def setUp(self):
+        AgentTest.setUp(self)
+        self.fake.models = [dict(m) for m in MARKET_ROWS]
+        self.fake.check = json.loads(json.dumps(NO_PLAN_CHECK))
+        self.fake.refuse = {"mistral-5-nano", "gpt-oss-20b"}
+
+    def test_default_is_a_model_the_account_can_use(self):
+        self.fake.script = [{"content": "Hi there."}]
+        rc, out, err = self.run_agent(prompt="Say hi")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual([r["model"] for r in self.fake.requests], ["deepseek-flash"])
+        self.assertIn("Hi there.", out)
+        self.assertNotIn("$1 plan", out + err)
+
+    def test_smarter_stays_the_default_with_the_plan(self):
+        self.fake.check["market"] = {"state": "ok", "models": [{"id": "gpt-oss-20b"}, {"id": "mistral-5-nano"}]}
+        self.fake.refuse = set()
+        self.run_agent(prompt="Say hi")
+        self.assertEqual(self.fake.requests[0]["model"], "mistral-5-nano")
+
+    def test_pay_as_you_go_credits_make_the_listed_ones_usable(self):
+        self.fake.check["payg"] = {"left_usd": 3.5}
+        self.fake.refuse = set()
+        self.run_agent(prompt="Say hi")
+        self.assertEqual(self.fake.requests[0]["model"], "mistral-5-nano")
+
+    def test_refused_default_moves_on_to_a_usable_model(self):
+        self.fake.check = {}        # an older gateway: /check has no providers, so the listed Smarter is tried first
+        self.fake.script = [{"content": "Hi there."}]
+        rc, out, err = self.run_agent(prompt="Say hi")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual([r["model"] for r in self.fake.requests], ["mistral-5-nano", "gpt-oss-20b", "deepseek-flash"])
+        self.assertIn("mistral-5-nano isn't available to this account: no $1 plan, and no AI credits that pay for it. Using gpt-oss-20b.", out)
+        self.assertIn("Using deepseek-flash.", out)
+        self.assertIn("Hi there.", out)
+        self.assertNotIn("logicpacks.io/access", out + err)
+        self.assertEqual(agent.list_sessions(self.work)[0]["model"], "deepseek-flash")   # the session keeps the one that answered
+
+    def test_a_saved_setting_the_account_cant_use_moves_on(self):
+        old = agent._chosen_model
+        agent._chosen_model = lambda: "mistral-5-nano"
+        try:
+            self.fake.script = [{"content": "ok"}]
+            rc, out, err = self.run_agent(prompt="Say hi")
+        finally:
+            agent._chosen_model = old
+        self.assertEqual(rc, 0, err)
+        self.assertEqual([r["model"] for r in self.fake.requests], ["mistral-5-nano", "deepseek-flash"])
+
+    def test_a_chosen_model_gives_a_plain_error_and_names_the_usable_ones(self):
+        with self.assertRaises(agent.LpError) as c:
+            self.run_agent(prompt="Say hi", model="mistral-5-nano")
+        msg = str(c.exception)
+        self.assertIn("mistral-5-nano isn't available to this account: no $1 plan, and no AI credits that pay for it.", msg)
+        self.assertIn("Models you can use: deepseek-flash, deepseek-v4-pro", msg)
+        self.assertNotIn("logicpacks.io/access", msg)
+        self.assertEqual([r["model"] for r in self.fake.requests], ["mistral-5-nano"])
+
+    def test_labels_name_the_gateway_ids(self):
+        self.fake.refuse = set()
+        self.run_agent(prompt="Say hi", model="smarter")
+        self.run_agent(prompt="Say hi", model="Default")
+        self.assertEqual([r["model"] for r in self.fake.requests], ["mistral-5-nano", "gpt-oss-20b"])
+
+    def test_ai_credits_pay_for_default_and_smarter_when_there_are_some(self):
+        # the live gateway since 29 Dec: no DeepSeek on credits, Default and Smarter "AI credits" rows (QA 96, read 22:50 UTC)
+        self.fake.models = [{"id": "gpt-oss-20b", "kind": "chat", "label": "Default", "unit": "AI credits", "price_usd": {}, "payg_usd": {"in": 0.1}},
+                            {"id": "mistral-5-nano", "kind": "chat", "label": "Smarter", "unit": "AI credits", "price_usd": {}, "payg_usd": {"in": 0.1}}]
+        self.fake.check = {"providers": {"logicpacks": {"configured": True, "models": []}}, "market": None, "balance_usd": 0.99,
+                           "payg": {"on": True, "left_usd": 0.0, "add_url": "https://logicpacks.io/access/?credits=1"}}
+        self.fake.refuse = set()
+        self.run_agent(prompt="Say hi")
+        self.assertEqual(self.fake.requests[0]["model"], "mistral-5-nano")
+
+    def test_no_usable_model_is_said_plainly(self):
+        self.fake.models = [m for m in self.fake.models if m["id"] in self.fake.refuse]
+        for m in self.fake.models:
+            m["unit"] = "AI credits"
+        self.fake.balance = "0"
+        self.fake.check = {"providers": {"logicpacks": {"configured": True, "models": []}}, "market": None,
+                           "payg": {"on": True, "left_usd": 0.0, "add_url": "https://logicpacks.io/access/?credits=1"}}
+        with self.assertRaises(agent.LpError) as c:
+            self.run_agent(prompt="Say hi")
+        msg = str(c.exception)
+        self.assertIn("No model on this account can answer right now. Add credits: https://logicpacks.io/access/?credits=1", msg)
+        self.assertNotIn("Get it at", msg)
+        self.assertEqual(len(self.fake.requests), 1)       # one try: nothing else to move on to
+
+    def test_model_list_shows_only_usable_models(self):
+        s = {"id": "t", "cwd": self.work, "messages": [], "model": "deepseek-flash"}
+        a = agent.Agent(agent.Gateway(), s, agent.UI(auto=True))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            agent.slash(a, "/model list")
+            agent.slash(a, "/model mistral-5-nano")
+        listed = out.getvalue()
+        self.assertIn("deepseek-flash", listed)
+        self.assertIn("deepseek-v4-pro", listed)
+        self.assertNotIn("gpt-oss-20b", listed.split("isn't one")[0])
+        self.assertIn("mistral-5-nano isn't one this account can use; models: deepseek-flash, deepseek-v4-pro", listed)
+        self.assertEqual(s["model"], "deepseek-flash")
 
 
 if __name__ == "__main__":

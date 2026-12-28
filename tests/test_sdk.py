@@ -54,6 +54,43 @@ class MockTest(unittest.TestCase):
         self.assertEqual(r.model, "mistral-5-nano")      # the mock's id behind the label "Smarter"
         self.assertIn("hi", r)
 
+    def no_plan(self, **kw):
+        from lp import aiapi, aimock
+        from logicpacks._base import STATE
+        STATE["mock_ai"] = aimock.Opener(**kw)
+        aiapi.use_opener(STATE["mock_ai"])
+
+    def test_chat_default_is_a_model_the_account_can_use(self):
+        # r2 follow-up: an account without the $1 plan (/models lists Smarter, a call on it is 403 no_plan)
+        self.no_plan(no_plan=True)
+        r = self.q(self.lpc.chat, "hi")
+        self.assertEqual(r.model, "mock-credit-chat")
+        c = self.lpc.Chat()
+        self.assertEqual(self.q(c.send, "hi").model, "mock-credit-chat")
+        self.assertEqual(__import__("logicpacks._auth", fromlist=["x"]).default_model(), "auto")
+        self.assertEqual(self.lpc.chat("hi", dry_run=True)["model"], "mock-credit-chat")
+
+    def test_chat_refused_default_moves_on_and_says_so(self):
+        self.no_plan(refuse={"mistral-5-nano": "priority_model"})
+        out = io.StringIO()
+        with redirect_stdout(out):
+            r = self.lpc.chat("hi")
+        self.assertEqual(r.model, "gpt-oss-20b")
+        self.assertIn("Using gpt-oss-20b.", out.getvalue())
+
+    def test_chat_named_model_refusal_is_an_error(self):
+        self.no_plan(no_plan=True)
+        with self.assertRaises(self.lpc.Error) as e:
+            self.q(self.lpc.chat, "hi", model="smarter")
+        self.assertIn("Models you can use: mock-credit-chat", str(e.exception))
+        self.lpc.use_model(chat="default")
+        try:
+            with self.assertRaises(self.lpc.Error):
+                self.q(self.lpc.chat, "hi")
+        finally:
+            self.lpc.use_model(chat="auto")
+        self.assertEqual(__import__("logicpacks._auth", fromlist=["x"]).default_model(), "auto")
+
     def test_dry_runs_spend_nothing(self):
         op = self.lpc._base.STATE["mock_ai"] if hasattr(self.lpc, "_base") else None
         from logicpacks._base import STATE

@@ -713,6 +713,73 @@ class KeyChoice(unittest.TestCase):
         self.assertIn("--key FILE", gpu.__doc__)
 
 
+class StatusWithAKeyOnTheWire(unittest.TestCase):
+    """r2-gpu-status-apikey-no-gpus: with only LOGICPACKS_API_KEY, `gpu status`, `gpu status --json` and `gpu --json status` ask the deploy
+    server's GET /v1/gpu/launch with that key (the server lists an account's launches for any sign-in, keys too) and show the GPU that is
+    starting. Real parser, real HTTP to a local server; `gpu --json status` used to print text (the subcommand's --json default won)."""
+    KEY = "lpk_r2_wire_test"
+
+    def setUp(self):
+        import json
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        self.asked = asked = []
+        key = self.KEY
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                asked.append((self.path, self.headers.get("Authorization")))
+                ok = self.headers.get("Authorization") == "Bearer " + key and self.path == "/v1/gpu/launch"
+                b = json.dumps({"needs_yes_ws": False, "launches": [{"id": "gl_b6d039e6092b", "state": "creating", "gpu": "RTX 3060",
+                                                                      "dph": 0.09, "billed": 0, "minutes": 5}]} if ok else {"error": "unauthorized"}).encode()
+                self.send_response(200 if ok else 401)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.home = tempfile.mkdtemp(prefix="lp-gpustatus-")
+
+    def tearDown(self):
+        import shutil
+        self.srv.shutdown()
+        self.srv.server_close()
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def run_lp(self, *argv):
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        env = {"LPD_TOKEN": "", "LOGICPACKS_DEPLOY_TOKEN": "", "LP_MACHINE": "", "LOGICPACKS_API_KEY": self.KEY, "LP_HOME": self.home}
+        with mock.patch.dict(os.environ, env), mock.patch.object(gpu.D, "_vault", side_effect=RuntimeError("no vault")), \
+                mock.patch.object(gpu.D, "API", "http://127.0.0.1:%d" % self.srv.server_port), mock.patch.dict(gpu.D.OUT, {"json": False}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = gpu.run(parse(*argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_every_form_lists_the_starting_gpu_with_the_key(self):
+        import json
+        code, out, err = self.run_lp("gpu", "status")
+        self.assertEqual(code, 0, err)
+        self.assertIn("gl_b6d039e6092b creating", out)
+        self.assertNotIn("no GPUs", out)
+        for argv in (("gpu", "status", "--json"), ("gpu", "--json", "status")):
+            code, out, err = self.run_lp(*argv)
+            self.assertEqual(code, 0, err)
+            d = json.loads(out)
+            self.assertEqual([(r["id"], r["state"]) for r in d["grant_launches"]], [("gl_b6d039e6092b", "creating")], argv)
+        self.assertEqual(self.asked, [("/v1/gpu/launch", "Bearer " + self.KEY)] * 3)
+
+    def test_json_before_the_subcommand_counts(self):
+        self.assertTrue(parse("gpu", "--json", "status").json)
+        self.assertTrue(parse("gpu", "status", "--json").json)
+        self.assertFalse(parse("gpu", "status").json)
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -368,5 +368,74 @@ class PlanTest(Env):
         self.assertIn("founder", out)
 
 
+class AskChatUsableModelTest(Env):
+    """r2 follow-up: lp ask / lp chat pick a model the account can use and move on from a refused one (no $1 plan, Priority);
+    a model named with -m or LP_MODEL stays and its refusal names the usable ones."""
+
+    def no_plan(self):
+        self.mock = aimock.Opener(no_plan=True)
+        aiapi.use_opener(self.mock)
+
+    def test_ask_default_is_usable_without_the_plan(self):
+        self.no_plan()
+        d = chatcmd.ask("hello?")
+        self.assertEqual(d["model"], "mock-credit-chat")
+        self.assertIsNone(d["note"])
+
+    def test_ask_saved_setting_the_account_cant_use_moves_on(self):
+        self.no_plan()
+        settings.put({"model": "mistral-5-nano"}, here=True)
+        d = chatcmd.ask("hello?")
+        self.assertEqual(d["model"], "mock-credit-chat")
+        self.assertIn("mistral-5-nano isn't available to this account", d["note"])
+        self.assertIn("Using mock-credit-chat.", d["note"])
+        self.assertNotIn("Get it at", d["note"])
+
+    def test_ask_named_model_gives_a_plain_error(self):
+        self.no_plan()
+        with self.assertRaises(LpError) as e:
+            chatcmd.ask("hello?", "smarter")
+        self.assertIn("Models you can use: mock-credit-chat", str(e.exception))
+        with mock.patch.dict(os.environ, {"LP_MODEL": "smarter"}):
+            with self.assertRaises(LpError):
+                chatcmd.ask("hello?")
+
+    def test_ask_priority_refusal_moves_on(self):
+        self.mock = aimock.Opener(refuse={"gpt-oss-20b": "priority_model"})
+        aiapi.use_opener(self.mock)
+        d = chatcmd.ask("hello?")          # Default first for lp ask; refused here, so Smarter answers
+        self.assertEqual(d["model"], "mistral-5-nano")
+        self.assertIn("gpt-oss-20b can't be used on this account", d["note"])
+
+    def test_cli_ask_says_the_switch(self):
+        self.no_plan()
+        settings.put({"model": "gpt-oss-20b"}, here=True)
+        rc, out, err = self.run_cli(["ask", "hi", "there"])
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("mock answer from mock-credit-chat", out)
+        self.assertIn("Using mock-credit-chat.", err)
+
+    def test_models_star_the_model_that_would_be_used(self):
+        self.no_plan()
+        settings.put({"model": "smarter"}, here=True)
+        stars = [r["id"] for r in models.listing("chat") if r["default"]]
+        self.assertEqual(stars, ["mock-credit-chat"])      # Smarter is saved, but this account can't use it: ask moves on to this one
+        self.mock = aimock.Opener()
+        aiapi.use_opener(self.mock)
+        self.assertEqual([r["id"] for r in models.listing("chat") if r["default"]], ["mistral-5-nano"])
+
+    def test_chat_conversation_keeps_the_model_that_answered(self):
+        self.no_plan()
+        settings.put({"model": "mistral-5-nano"}, here=True)
+        c = chatcmd.Conversation()
+        r = c.send("one")
+        self.assertIn("Using mock-credit-chat.", r["note"])
+        self.assertEqual(c.model, "mock-credit-chat")
+        r = c.send("two")
+        self.assertIsNone(r["note"])
+        self.assertEqual([m["role"] for m in c.messages], ["system", "user", "assistant", "user", "assistant"])
+        self.assertEqual(chatcmd.Conversation().model, "mistral-5-nano")     # the saved one is tried first, every new conversation
+
+
 if __name__ == "__main__":
     unittest.main()

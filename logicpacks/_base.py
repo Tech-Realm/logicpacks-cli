@@ -9,7 +9,7 @@ import os
 import sys
 import threading
 
-STATE = {"chat_model": "smarter", "image_model": None, "video_model": None, "mock": None, "mock_ai": None}
+STATE = {"chat_model": None, "image_model": None, "video_model": None, "mock": None, "mock_ai": None}
 _lock = threading.Lock()
 
 

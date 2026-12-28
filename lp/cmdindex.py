@@ -176,7 +176,8 @@ TOP = [('mcp', [], 'MCP server (Pack Mode) for Claude Code, Codex, OpenCode, Cur
   True),
  ('ask',
   [],
-  'one question to your LogicPacks AI (Default unless you pick another): ask "..." [-m MODEL] [--file F]',
+  'one question to your LogicPacks AI (Default unless you pick another or your account can\'t use it): ask "..." [-m '
+  'MODEL] [--file F]',
   True),
  ('chat', [], 'a conversation with your LogicPacks AI in the terminal (no tools; lp agent has them)', True),
  ('models',

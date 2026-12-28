@@ -70,9 +70,21 @@ def badges(m):
     return b
 
 
+def current():
+    """The chat model lp ask / lp chat would use now (what * marks): the saved one when this account can use it, else the one they
+    move on to (aiapi.default_chat from the usable models). The saved setting alone can name a model the account can't use."""
+    from . import chatcmd, settings
+    try:
+        want = chatcmd.model_for(None)
+        if str(want).startswith("own:") or want in _ai().gateway().usable():
+            return want
+        return _ai().default_chat(chatcmd.PREFER)
+    except LpError:
+        return settings.default_model()
+
+
 def listing(kind=None):
-    from . import settings
-    cur = settings.default_model()
+    cur = current()
     rows = []
     for m in _ai().models(kind, refresh=True):
         if m["kind"] not in ("chat", "image", "video"):
