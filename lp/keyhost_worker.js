@@ -347,7 +347,21 @@ async function relay(env, cfg, data, ctx) {
     if (ticket) await ledger.fetch("https://l/settle", { method: "POST", body: JSON.stringify({ key: name, counters: ticket.counters, pks: ticket.pks, n: -1, usd: -ticket.fixed }) });
     return json(502, { error: "upstream unreachable" });
   }
-  let rb = new Uint8Array(await resp.arrayBuffer());
+  // The Workers runtime hands a body with ONE gzip or br coding over decoded (arrayBuffer; checked in wrangler dev); any
+  // other content coding, or stacked codings ("gzip, gzip": only one layer comes off), would reach the scrub below still
+  // encoded and could carry the value past it, so it is refused (same rule as keyd).
+  const codings = (resp.headers.get("content-encoding") || "").toLowerCase().split(",").map((t) => t.trim()).filter((t) => t && t !== "identity");
+  const badCoding = codings.length > 1 ? codings.join(", ") : codings.find((t) => !["gzip", "x-gzip", "br"].includes(t));
+  let rb = badCoding ? new Uint8Array(0) : new Uint8Array(await resp.arrayBuffer());
+  if (!badCoding && codings.length && rb.length > 2 && rb[0] === 0x1f && rb[1] === 0x8b) {
+    try { rb = new Uint8Array(await new Response(new Blob([rb]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()); }
+    catch (e) { rb = null; }
+  }
+  if (badCoding || rb === null) {
+    return json(200, { status: 502, reason: "Bad Gateway", headers: [["Content-Type", "application/json"], ["X-LogicPacks-Rule", "encoded-response"]],
+      body: bytesToB64(enc.encode(JSON.stringify({ error: { type: "logicpacks_keyd", code: "encoded_response",
+        message: `LogicPacks key host: ${url.hostname} answered with an encoded body (${badCoding || "gzip"}) that cannot be checked for your key, so it was not passed on.` } }))) });
+  }
   if (ticket) {
     let extra = responseCost(cfg.pricing, url.hostname, dec.decode(rb), null);
     if (!(resp.status >= 200 && resp.status < 300)) extra -= ticket.fixed;
@@ -355,7 +369,7 @@ async function relay(env, cfg, data, ctx) {
   }
   rb = scrubBytes(rb, value, m.placeholder);
   const rh = [];
-  resp.headers.forEach((v, k) => rh.push([k, scrubStr(v, value, m.placeholder)]));
+  resp.headers.forEach((v, k) => { if (!["content-encoding", "content-length"].includes(k.toLowerCase())) rh.push([k, scrubStr(v, value, m.placeholder)]); });
   ctx.waitUntil(ledger.fetch("https://l/log", { method: "POST", body: JSON.stringify({ ts: now, key: name, grant: claims.grant, who, via: "cloudflare",
     method, host: url.hostname.toLowerCase(), path_tpl: null, params: [], status: resp.status, req_bytes: body.length, resp_bytes: rb.length,
     ms: Date.now() - t0, decision: "allow", rule: null }) }));

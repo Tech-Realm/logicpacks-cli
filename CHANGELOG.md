@@ -5,6 +5,11 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.39 (2026-12-29)
+
+- Security: keyd now scrubs sealed key values out of compressed responses too. A host allowed for a key that compressed its answer even when asked not to, and echoed the request back, could return the real value to the program inside the compressed body. keyd asks for an uncompressed answer, decodes gzip, deflate and zstd (Python 3.14+) itself, scrubs, and passes the body on uncompressed. A body it cannot decode (br without a brotli module, an unknown or corrupt encoding) is refused with a 502 `encoded_response` error and never passed on. The same applies to shared keys on the owner's keyd and to Cloudflare key hosts.
+- If you host keys on Cloudflare, run `lp keys host cloudflare` again to update your Worker.
+
 ## 1.0.38 (2026-12-28)
 
 - `lp agent`: answers are drawn as terminal markdown while they stream: bold, italic, `code` in a colour, fenced code with light highlighting, headings, lists with a hanging indent, tables with box lines, links as their text plus the address. Everything wraps to the terminal width, read again for every line, so a resized window applies to what comes next. A pipe or a file still gets the plain text; `NO_COLOR` keeps the layout without colours.

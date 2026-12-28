@@ -114,6 +114,216 @@ class StreamScrubber:
         return out
 
 
+# ---------------------------------------------------------------- encoded responses
+# scrub() works on plain bytes. An allowed host that compresses no matter what Accept-Encoding says (httpbin /gzip) and
+# echoes the request would hand the value back inside the compressed body. So a response is decoded first (gzip, x-gzip,
+# deflate, zstd and br when this Python has a decoder, stacked codings), scrubbed, and passed on plain without its
+# Content-Encoding. Anything keyd cannot decode (an unknown coding, a transfer coding other than chunked, a corrupt,
+# truncated or oversized stream) is refused: never passed on unchecked.
+class Undecodable(Exception):
+    pass
+
+
+DECODE_LIMIT = 256 * 1024 * 1024   # decoded bytes per response: a compression bomb is refused, not expanded
+_STEP = 1 << 20
+
+
+def brotli_module():
+    for name in ("brotli", "brotlicffi"):
+        try:
+            return __import__(name)
+        except ImportError:
+            pass
+    return None
+
+
+def _zstd_module():
+    try:
+        from compression import zstd   # Python 3.14+
+        return zstd
+    except ImportError:
+        return None
+
+
+class _Coding:
+    """One content coding, decoded incrementally."""
+
+    def __init__(self, name, budget):
+        self.name, self.budget, self.d, self.pending, self.done = name, budget, None, b"", False
+        if name in ("gzip", "x-gzip"):
+            self.kind = "gzip"
+        elif name == "deflate":
+            self.kind = "deflate"
+        elif name == "zstd" and _zstd_module():
+            self.kind = "zstd"
+        elif name == "br" and brotli_module():
+            self.kind = "br"
+        else:
+            raise Undecodable("content coding %s" % name)
+
+    def _new(self, first):
+        import zlib
+        if self.kind == "gzip":
+            if not first.startswith(b"\x1f\x8b"):
+                raise Undecodable("not gzip data")
+            return zlib.decompressobj(31)
+        if self.kind == "deflate":   # zlib-wrapped (RFC 9110) or, from some servers, raw deflate
+            zl = len(first) >= 2 and first[0] & 0x0F == 8 and (first[0] * 256 + first[1]) % 31 == 0
+            return zlib.decompressobj(15 if zl else -15)
+        if self.kind == "zstd":
+            return _zstd_module().ZstdDecompressor()
+        b = brotli_module()
+        return b.Decompressor()
+
+    def _take(self, out):
+        self.budget[0] -= len(out)
+        if self.budget[0] < 0:
+            raise Undecodable("decoded body too large")
+        return out
+
+    def _step(self, data):
+        d, out = self.d, []
+        if self.kind in ("gzip", "deflate"):
+            o = d.decompress(data, _STEP)
+            out.append(self._take(o))
+            while (d.unconsumed_tail or len(o) == _STEP) and not d.eof:
+                o = d.decompress(d.unconsumed_tail, _STEP)
+                out.append(self._take(o))
+                if not o and not d.unconsumed_tail:
+                    break
+            rest = d.unused_data if d.eof else b""
+        elif self.kind == "zstd":
+            o = d.decompress(data, _STEP)
+            out.append(self._take(o))
+            while not d.eof and not d.needs_input:
+                o = d.decompress(b"", _STEP)
+                out.append(self._take(o))
+            rest = d.unused_data if d.eof else b""
+        else:
+            o = d.process(data) if hasattr(d, "process") else d.decompress(data)
+            out.append(self._take(o))
+            rest = b""
+        return b"".join(out), rest
+
+    def _eof(self):
+        d = self.d
+        if self.kind == "br":
+            return d.is_finished()
+        return d.eof
+
+    def feed(self, data):
+        try:
+            buf, out = self.pending + data, []
+            self.pending = b""
+            while buf:
+                if self.d is None:
+                    if self.done and self.kind != "gzip" and self.kind != "zstd":
+                        return b"".join(out)   # bytes after the end of the stream are dropped, never passed on
+                    if len(buf) < 2:
+                        self.pending = buf
+                        break
+                    if self.done and self.kind == "gzip" and not buf.startswith(b"\x1f\x8b"):
+                        return b"".join(out)   # trailing padding after the last gzip member: dropped
+                    self.d = self._new(buf)
+                o, buf = self._step(buf)
+                out.append(o)
+                if self._eof():
+                    self.d, self.done = None, True   # another gzip member / zstd frame may follow
+            return b"".join(out)
+        except Undecodable:
+            raise
+        except Exception as e:   # zlib.error, ZstdError, brotli.error, ...
+            raise Undecodable("%s data: %s" % (self.name, type(e).__name__))
+
+    def flush(self):
+        if self.d is not None or (self.pending and not self.done):
+            raise Undecodable("%s data is truncated" % self.name)
+        return b""
+
+
+class BodyDecoder:
+    """Content-Encoding (codings in the order they were applied, e.g. "deflate, gzip") undone chunk by chunk."""
+
+    def __init__(self, content_encoding, limit=DECODE_LIMIT):
+        names = [t.strip().lower() for t in (content_encoding or "").split(",") if t.strip()]
+        budget = [limit]
+        self.layers = [_Coding(n, budget) for n in reversed(names) if n != "identity"]
+        self.fed = False
+
+    def feed(self, data):
+        if data:
+            self.fed = True
+        for c in self.layers:
+            data = c.feed(data)
+        return data
+
+    def flush(self):
+        if not self.fed:
+            return b""   # no body (HEAD, 204, 304)
+        out = b""
+        for c in self.layers:
+            out = c.feed(out) if out else b""
+            out += c.flush()
+        return out
+
+
+def content_coding(headers):
+    """The response's content codings ('' for none or identity only)."""
+    v = ", ".join(v for k, v in headers if k.lower() == "content-encoding")
+    return "" if all(t.strip().lower() in ("", "identity") for t in v.split(",")) else v
+
+
+def bad_transfer_coding(headers):
+    """A transfer coding other than chunked (http.client reads those raw): keyd cannot look inside, so it refuses."""
+    v = ", ".join(v for k, v in headers if k.lower() == "transfer-encoding")
+    return v if any(t.strip().lower() not in ("", "chunked", "identity") for t in v.split(",")) else None
+
+
+def check_codings(headers):
+    """Raise Undecodable when the response uses a coding keyd cannot undo (before any of the body is read)."""
+    te = bad_transfer_coding(headers)
+    if te:
+        raise Undecodable("transfer coding %s" % te)
+    BodyDecoder(content_coding(headers))
+
+
+def plain_headers(headers):
+    """Headers for the decoded body: no Content-Encoding, no stale Content-Length."""
+    return [(k, v) for k, v in headers if k.lower() not in ("content-encoding", "content-length")]
+
+
+def decode_body(headers, body, limit=DECODE_LIMIT):
+    """(headers, plain body) for a buffered response; raises Undecodable."""
+    check_codings(headers)
+    ce = content_coding(headers)
+    if not ce:
+        return headers, body
+    d = BodyDecoder(ce, limit)
+    return plain_headers(headers), d.feed(body or b"") + d.flush()
+
+
+def decode_scrub_chunks(chunks, content_encoding, values, limit=DECODE_LIMIT):
+    """A streamed body decoded, then scrubbed (a value split across chunks is still caught). Raises Undecodable."""
+    dec = BodyDecoder(content_encoding, limit) if content_encoding else None
+    sc = StreamScrubber(values)
+    for c in chunks:
+        out = sc.feed(dec.feed(c) if dec else c)
+        if out:
+            yield out
+    out = (sc.feed(dec.flush()) if dec else b"") + sc.flush()
+    if out:
+        yield out
+
+
+def encoded_refusal(host, why):
+    util.log("encoded-response refused host=%s: %s" % (host, why))
+    body = json.dumps({"error": {"type": "logicpacks_keyd", "code": "encoded_response",
+                                 "message": "LogicPacks keyd: %s answered with an encoded body keyd cannot check for your key "
+                                            "(%s), so it was not passed on. Ask for an uncompressed response "
+                                            "(Accept-Encoding: identity)." % (host, why)}}).encode()
+    return 502, "Bad Gateway", [("Content-Type", "application/json"), ("X-LogicPacks-Rule", "encoded-response")], body
+
+
 def _now():
     """Clock for grant/ticket/rule expiry. LP_CLOCK_SKEW (seconds) exists for expiry tests and is honoured only in a
     non-default LP_HOME (a throwaway test home), never for the real ~/.logicpacks."""
@@ -569,13 +779,15 @@ def handle_request(st, session, method, scheme, host, port, path, headers, body)
                 return s_, r_, h_, b_
             if c is not None:
                 capt.append(c)
+    vals = scrub_set(st.own_values(), [(v, p) for p, v in local_swaps])
     if local_swaps:
         path2, headers2, body2 = apply_swaps(path, headers, body, local_swaps)
-        headers2 = httpio.hdel(headers2, "Accept-Encoding") + [("Accept-Encoding", "identity")]
         util.log("swap keys=%s host=%s pack=%s" % (",".join(sorted(st.by_placeholder(p)[1] for p, _ in local_swaps)), host,
                                                      session.get("pack") if session else "-"))
     else:
         path2, headers2, body2 = path, headers, body
+    if vals:   # the answer is scrubbed: ask for it plain (it is decoded below if the host compresses anyway)
+        headers2 = httpio.hdel(headers2, "Accept-Encoding") + [("Accept-Encoding", "identity")]
     try:
         s, r, h, b = httpio.upstream(method, scheme, host, port, path2, headers2, body2)
     except Exception as e:
@@ -585,14 +797,21 @@ def handle_request(st, session, method, scheme, host, port, path, headers, body)
         for t in capt:
             t.release()
         return 502, "Bad Gateway", [("Content-Type", "text/plain")], ("lp keyd: upstream error: %s\n" % e).encode()
+    raw_len, refused = len(b or b""), None
+    if vals:
+        try:
+            h, b = decode_body(h, b)
+        except Undecodable as e:
+            refused = encoded_refusal(host, e)
     for kname, d in gates:
         overlay_release(st, kname, "self", d, s)
-        log_call(st, kname, "self", method, host, d, s, len(body or b""), len(b or b""), t0,
+        log_call(st, kname, "self", method, host, d, s, len(body or b""), raw_len, t0,
                  info=None if d else classify_call(st, kname, method, host, path, headers, body))
     for t in capt:
-        t.meter.feed(b or b"")
+        t.meter.feed(b or b"")   # decoded when it could be (usage in a compressed answer is now counted too)
         t.settle(s)
-    vals = scrub_set(st.own_values(), [(v, p) for p, v in local_swaps])
+    if refused:
+        return refused
     return s, r, scrub_headers(h, vals), scrub(b, vals)
 
 
@@ -769,7 +988,11 @@ class RelayResp:
         self.status, self.reason, self.headers, self.chunks = status, reason, headers, chunks
 
     def v1(self):
-        body = b"".join(self.chunks)
+        try:
+            body = b"".join(self.chunks)
+        except Undecodable as e:
+            s, r, h, body = encoded_refusal("upstream", e)
+            return {"status": s, "reason": r, "headers": h, "body": base64.b64encode(body).decode()}
         return {"status": self.status, "reason": self.reason, "headers": self.headers,
                 "body": base64.b64encode(body).decode()}
 
@@ -889,22 +1112,36 @@ def _handle_relay(st, data, stream=False):
     vals = scrub_set(st.own_values(), [(st.values[name], m["placeholder"])])
     s, r, h = up.status, up.reason, scrub_headers(list(up.getheaders()), vals)
     overlay_release(st, name, who, d, s)
+    ce = content_coding(h)
+    try:
+        check_codings(h)
+    except Undecodable as e:   # nothing of this body goes to the grantee
+        conn.close()
+        if cap is not None:
+            cap.settle(s)
+        log_call(st, name, who, method, u.hostname, d, s, len(body), 0, t0, grant=claims.get("grant"), info=info)
+        rs, rr, rh, rb = encoded_refusal(u.hostname, e)
+        resp = RelayResp(rs, rr, rh, iter([rb]))
+        return 200, (resp if stream else resp.v1())
+    if ce:
+        h = plain_headers(h)
     util.log("relay-in key=%s grantee=%s host=%s status=%d ticket=%s" % (name, claims["grantee"], u.hostname, s, claims["id"]))
     counter = {"n": 0}
 
+    def raw():
+        for c in httpio.iter_body(conn, up):
+            counter["n"] += len(c)
+            if cap is not None:
+                cap.meter.feed(c)
+            yield c
+
     def chunks():
-        sc = StreamScrubber(vals)
         try:
-            for c in httpio.iter_body(conn, up):
-                counter["n"] += len(c)
-                if cap is not None:
-                    cap.meter.feed(c)
-                out = sc.feed(c)
-                if out:
-                    yield out
-            tail = sc.flush()
-            if tail:
-                yield tail
+            for out in decode_scrub_chunks(raw(), ce, vals):
+                yield out
+        except Undecodable as e:   # corrupt mid-stream: the rest is not sent; v1 answers 502, a stream is cut off
+            util.log("encoded-response cut host=%s: %s" % (u.hostname, e))
+            raise
         finally:
             conn.close()
             if cap is not None:
@@ -1195,9 +1432,12 @@ class RelayHandler(socketserver.StreamRequestHandler):
                         close = getattr(out.chunks, "close", None)
                         if close:
                             close()
-                httpio.write_response(self.wfile, 200, "OK", [("Content-Type", RELAY_STREAM_TYPE),
-                                                              ("Cache-Control", "no-store, no-transform"),
-                                                              ("X-Accel-Buffering", "no")], body_iter())
+                try:
+                    httpio.write_response(self.wfile, 200, "OK", [("Content-Type", RELAY_STREAM_TYPE),
+                                                                  ("Cache-Control", "no-store, no-transform"),
+                                                                  ("X-Accel-Buffering", "no")], body_iter())
+                except Undecodable:
+                    self.connection.close()   # no closing chunk: the grantee sees a cut stream, not a complete one
                 return
             httpio.write_response(self.wfile, code, "OK" if code == 200 else "Error", [("Content-Type", "application/json")],
                                   json.dumps(out).encode())
