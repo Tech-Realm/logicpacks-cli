@@ -27,10 +27,19 @@ logicpacks gpu grant apply --idea "what you will build" --github https://github.
 logicpacks gpu grant status [<id>]                     # also https://logicpacks.io/gpu/status?id=<id>
 logicpacks gpu credits                                 # GPU credits are GPU time: a bigger card uses them faster
 logicpacks gpu price --gpu 3090 --minutes 60           # what it would cost at most; starts nothing
-logicpacks gpu launch --grant <id> --gpu 3090 --hours 1 [--image pytorch|cuda|comfyui|ollama] [--ssh-key ~/.ssh/id_ed25519.pub]
+logicpacks gpu doctor                                  # checks DNS, the API, your sign-in, ssh and your key; starts nothing
+logicpacks gpu launch --grant <id> --gpu 3090 --hours 1 [--image pytorch|cuda|comfyui|ollama] [--key ~/.ssh/id_ed25519]
 logicpacks gpu status <gl_id>                          # how to get in, once running
+logicpacks gpu exec <gl_id> -- nvidia-smi              # one command there; also gpu put / gpu get for files
+logicpacks gpu doctor <gl_id>                          # the connection and the login to a running GPU
 logicpacks gpu stop <gl_id>
 ```
+
+**SSH key.** A GPU accepts one key: the one it was started with. `gpu launch` prints it (`key: <file> (SHA256:...)`) and takes
+`--key FILE` (the private key or its `.pub`), else `LP_GPU_KEY`, else `~/.ssh/id_ed25519` (then `id_ecdsa`, `id_rsa`), else lp's own key
+in `~/.logicpacks/gpu`, made once. `gpu exec`, `put`, `get` and the `ssh -i <file> -p <port> root@<host>` line it shows use that same
+key. The address is the GPU host's own, on a high port: the network you connect from must allow outbound TCP to it. If it does not
+(some sandboxes allow only HTTPS), start and use the GPU from a LogicPacks workspace instead.
 
 **Files that are only on the machine are deleted when it ends**: when you stop it, at its time, credit or traffic limit, or when the
 provider's machine fails. Copy your results first. `gpu status` shows the command with the port and address; put your own path in:

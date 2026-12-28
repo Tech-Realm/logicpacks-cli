@@ -5,6 +5,12 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.37 (2026-12-28)
+
+- `lp gpu`: one SSH key rule for `gpu launch`, `exec`, `put`, `get` and the ssh line they show: `--key FILE` (the private key or its `.pub`; `--ssh-key` still works), else `LP_GPU_KEY`, else `~/.ssh/id_ed25519` (then `id_ecdsa`, `id_rsa`), else lp's own key in `~/.logicpacks/gpu`. `gpu launch` prints the key and its fingerprint, remembers it for that GPU, and shows `ssh -i <file> -p <port> root@<host>`. Before, a launch could take one key while `exec` or a plain `ssh` tried another, and a computer without `~/.ssh` keys could not launch.
+- `lp gpu doctor [gl_id]`: checks DNS, the connection to the API, your sign-in, the ssh client and the key a GPU would get, without starting or charging anything; with a running GPU's id also the network path to it and the login.
+- `lp gpu --help` no longer says that we never email grant applicants.
+
 ## 1.0.36 (2026-12-28)
 
 - Keys: `lp key policy NAME --header X-Api-Key --query key` names where a key may go besides `Authorization`. Strict sessions (used by the Workspace for people you invite) put a key's value only there and refuse a request that carries the placeholder anywhere else.

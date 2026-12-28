@@ -494,9 +494,14 @@ class WayIn(unittest.TestCase):
             self.assertIn(self.NOTE, got)
             self.assertNotIn("198.51.100.7", got)
             self.assertIn("lpm-gpu get YOUR_FILES", got)
-            got = self.said(which)                       # from their own computer, or an older server: as before
+            from lp import gpu_session
+            with mock.patch.object(gpu_session, "remembered", return_value=None):
+                got = self.said(which)                   # from their own computer, or an older server: as before
             self.assertIn("ssh -p 41000 root@198.51.100.7", got)
             self.assertIn("scp -r -P 41000 root@198.51.100.7:/root/YOUR_FILES .", got)
+            with mock.patch.object(gpu_session, "remembered", return_value="/k/my key"):
+                got = self.said(which)                   # started here: the line names the key it was started with
+            self.assertIn("ssh -i '/k/my key' -p 41000 root@198.51.100.7", got)
 
 
     def test_a_workspace_that_is_gone(self):
@@ -613,6 +618,98 @@ class Mcp(unittest.TestCase):
         self.h["gpu_stop"]({"id": "gl_1"})
         got = [p.parse_args(x) for x in self.ran]
         self.assertEqual((int(got[0].max_credits), got[0].yes, got[0].json, got[1].cmd[-1], got[1].json, got[3].overwrite), (9, True, True, "nvidia-smi --json", True, True))
+
+
+
+class KeyChoice(unittest.TestCase):
+    """28 Dec: a launch gave the GPU one key, another path logged in with another, and the login failed. One rule now, and it is printed."""
+
+    def setUp(self):
+        import shutil
+        import subprocess
+        if not shutil.which("ssh-keygen"):
+            self.skipTest("no ssh-keygen")
+        self.home = tempfile.mkdtemp(prefix="lp-keys-")
+        os.makedirs(os.path.join(self.home, ".ssh"))
+        self.env = mock.patch.dict(os.environ, {"HOME": self.home, "LP_HOME": os.path.join(self.home, ".logicpacks")})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        os.environ.pop("LP_GPU_KEY", None)
+        self.mk = lambda p: (subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", p], check=True), p)[1]
+
+    def test_no_key_in_home_uses_lps_own(self):
+        priv, pub = gpu.pick_key()
+        self.assertEqual(priv, os.path.join(self.home, ".logicpacks", "gpu", "id_ed25519"))
+        self.assertEqual(pub, open(priv + ".pub").read().strip())
+        self.assertEqual(gpu.pick_key(), (priv, pub), "made once")
+
+    def test_order_and_explicit_key(self):
+        mine = self.mk(os.path.join(self.home, ".ssh", "id_ed25519"))
+        self.assertEqual(gpu.pick_key()[0], mine)
+        other = self.mk(os.path.join(self.home, "work"))
+        for given in (other, other + ".pub"):
+            self.assertEqual(gpu.pick_key(given), (other, open(other + ".pub").read().strip()))
+        with mock.patch.dict(os.environ, {"LP_GPU_KEY": other}):
+            self.assertEqual(gpu.pick_key()[0], other)
+        want = open(other + ".pub").read().split()[:2]
+        os.remove(other + ".pub")                         # only the private key: its public half is read from it
+        self.assertEqual(gpu.pick_key(other)[1].split()[:2], want)
+        with self.assertRaises(LpError):
+            gpu.pick_key(os.path.join(self.home, "nothing"))
+        self.assertTrue(gpu.fingerprint(open(mine + ".pub").read()).startswith("SHA256:"))
+
+    def test_launch_prints_and_remembers_the_key_and_exec_uses_it(self):
+        import contextlib
+        import io
+        from lp import gpu_session
+        other = self.mk(os.path.join(self.home, "work"))
+        self.mk(os.path.join(self.home, ".ssh", "id_ed25519"))
+        sent = {}
+        d = {"id": "gl_k1", "state": "creating", "gpu": "RTX 3060", "dph": 0.08, "minutes": 30, "billed": 0}
+        err = io.StringIO()
+        with mock.patch.object(gpu, "_launch_sponsored", lambda a, b: sent.update(b) or d), mock.patch.object(gpu, "_notice_once"), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            gpu.run(parse("gpu", "launch", "--credits", "--gpu", "3060", "--minutes", "30", "--key", other, "--yes"))
+        self.assertEqual(sent["ssh_key"], open(other + ".pub").read().strip())
+        self.assertIn("key: %s (SHA256:" % other, err.getvalue())
+        self.assertEqual(gpu_session.remembered("gl_k1"), other)
+        self.assertEqual(gpu_session._own_keys("gl_k1")[0], other, "exec, put and get try it first")
+        self.assertEqual(gpu_session._own_keys("gl_k1", key=os.path.join(self.home, ".ssh", "id_ed25519.pub"))[0],
+                         os.path.join(self.home, ".ssh", "id_ed25519"), "--key comes before it")
+        self.assertEqual(parse("gpu", "exec", "--key", other, "gl_k1", "--", "true").key, other)
+        seen = {}
+        with mock.patch.object(gpu, "_session", lambda a, fn: seen.update(key=a.key) or 0):
+            gpu.run(parse("gpu", "exec", "gl_k1", "--key", other, "--", "true"))
+        self.assertEqual(seen["key"], other, "also after the id")
+        self.assertEqual(parse("gpu", "launch", "--ssh-key", other).ssh_key, other, "the older name still works")
+
+    def test_doctor_starts_nothing(self):
+        import contextlib
+        import io
+        self.mk(os.path.join(self.home, ".ssh", "id_ed25519"))
+        calls = []
+
+        def api(m, p, *a, **k):
+            calls.append((m, p))
+            if p == "/credits":
+                return {"handle": "x", "balance": 58}
+            raise LpError("no such launch")
+        out = io.StringIO()
+        with mock.patch.object(gpu, "api", api), mock.patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", ("203.0.113.5", 443))]), \
+                mock.patch("socket.create_connection", return_value=mock.MagicMock()), contextlib.redirect_stdout(out):
+            code = gpu.run(parse("gpu", "doctor"))
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertEqual(calls, [("GET", "/credits")], "only reads")
+        self.assertIn("Nothing was started or charged.", out.getvalue())
+        self.assertIn("58 GPU credits", out.getvalue())
+        with mock.patch.object(gpu, "api", api), mock.patch("socket.getaddrinfo", side_effect=OSError("no DNS")), \
+                mock.patch("socket.create_connection", side_effect=OSError("blocked")), contextlib.redirect_stdout(io.StringIO()) as o:
+            self.assertEqual(gpu.run(parse("gpu", "doctor")), 1)
+        self.assertIn("does not resolve here", o.getvalue())
+
+    def test_help_does_not_say_we_never_email(self):
+        self.assertNotIn("never email", gpu.__doc__)
+        self.assertIn("--key FILE", gpu.__doc__)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,11 @@ Three ways to get a GPU:
   3. No GPU needed: LogicPacks Deploy (CPU backends).
 
 Accounts: grants use your LogicPacks Deploy account (`logicpacks gpu login --email you@example.com`, worldwide).
-We never email or message applicants: status is on https://logicpacks.io/gpu/status?id=<id> and `logicpacks gpu grant status`.
+Status of a grant: https://logicpacks.io/gpu/status?id=<id> and `logicpacks gpu grant status`; we also answer by email.
+
+SSH key: `logicpacks gpu launch` gives the GPU one public key and prints which (key: ... SHA256:...). It takes --key FILE, else
+LP_GPU_KEY, else ~/.ssh/id_ed25519 (then id_ecdsa, id_rsa), else lp's own key in ~/.logicpacks/gpu (made once, nothing to set up).
+exec, put, get and the ssh line it prints use that same key. `logicpacks gpu doctor [gl_id]` checks the way in without renting.
 """
 import argparse
 import json
@@ -109,7 +113,7 @@ def cmd_login(a):
     handle = a.handle
     if not handle:
         handle = D.re.sub(r"[^a-z0-9-]", "", (os.environ.get("USER") or "me").lower())[:20] or "me"
-    email = a.email or (input("Email (stored only; we never email applicants): ").strip() if sys.stdin.isatty() else "")
+    email = a.email or (input("Email (for this grant only): ").strip() if sys.stdin.isatty() else "")
     if not email:
         raise LpError("--email is needed")
     if not a.accept_terms:
@@ -188,27 +192,69 @@ def _grant_line(d):
 
 
 # ------------------------------------------------------------------ launch
+def pick_key(path=None):
+    """(private key file or None, public key) a GPU is started with: --key FILE (the private key or its .pub), else LP_GPU_KEY, else the
+    first of ~/.ssh/id_ed25519, id_ecdsa, id_rsa that has its .pub, else lp's own key for GPUs (made once). One rule for launch, exec, put,
+    get, the printed ssh line and gpu doctor (28 Dec: they could pick different files, and the login failed)."""
+    path = path or os.environ.get("LP_GPU_KEY")
+    if path:
+        p = os.path.expanduser(path)
+        pub, priv = (p, p[:-4]) if p.endswith(".pub") else (p + ".pub", p)
+        if not os.path.isfile(pub):
+            if os.path.isfile(priv):
+                k = _derive_pub(priv)
+                if k:
+                    return priv, k
+            raise LpError("There is no public key %s (make one: ssh-keygen -t ed25519 -f %s). Nothing was started." % (pub, priv), code=2)
+        return (priv if os.path.isfile(priv) else None), _read_pub(pub)
+    for n in ("id_ed25519", "id_ecdsa", "id_rsa"):
+        priv = os.path.expanduser("~/.ssh/" + n)
+        if os.path.isfile(priv + ".pub"):
+            try:
+                return (priv if os.path.isfile(priv) else None), _read_pub(priv + ".pub")
+            except LpError:
+                continue
+    from . import gpu_session
+    try:
+        return gpu_session._key()
+    except gpu_session.GpuError as e:
+        raise LpError(str(e), code=2)
+
+
+def _read_pub(p):
+    with open(p, encoding="utf-8", errors="replace") as f:
+        k = f.read().strip()
+    if not k.startswith(("ssh-", "ecdsa-", "sk-")) or "PRIVATE" in k:
+        raise LpError("%s is not an SSH public key. Nothing was started." % p, code=2)
+    return k
+
+
+def _derive_pub(priv):
+    import subprocess
+    try:
+        r = subprocess.run(["ssh-keygen", "-y", "-f", priv], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+        return r.stdout.strip() if r.returncode == 0 and r.stdout.startswith(("ssh-", "ecdsa-", "sk-")) else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def fingerprint(pub):
+    """SHA256:... as ssh-keygen -l shows it, and as the server names a GPU's key (key_fingerprint)."""
+    import base64
+    import hashlib
+    try:
+        return "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(pub.split()[1], validate=True)).digest()).decode().rstrip("=")
+    except (IndexError, ValueError):
+        return None
+
+
 def _ssh_key(path):
-    cands = [path] if path else [os.path.expanduser("~/.ssh/id_ed25519.pub"), os.path.expanduser("~/.ssh/id_ecdsa.pub"),
-                                  os.path.expanduser("~/.ssh/id_rsa.pub")]
-    for p in cands:
-        if p and os.path.isfile(p):
-            with open(p) as f:
-                k = f.read().strip()
-            if k.startswith(("ssh-", "ecdsa-", "sk-")) and "PRIVATE" not in k:
-                return k
-    raise LpError("no SSH public key found (ssh-keygen -t ed25519, or --ssh-key ~/.ssh/<key>.pub)")
+    return pick_key(path)[1]
 
 
 def _price_key(path):
-    """The server wants a public key even for a price. Without one in ~/.ssh (a new workspace) lp's own for GPU jobs does: nothing is started."""
-    try:
-        return _ssh_key(path)
-    except LpError:
-        if path:
-            raise
-        from . import gpurun
-        return gpurun.ssh_key()[1]
+    """The server wants a public key even for a price: the one a launch would take (pick_key). Nothing is started."""
+    return _ssh_key(path)
 
 
 def cmd_launch(a):
@@ -437,7 +483,15 @@ def _way_in(d):
     computer (connect_note), and its bare address is not shown as if it were a way in."""
     if not d.get("ssh"):
         return ""
-    return "\n  " + (d.get("connect_note") or d["ssh"])
+    return "\n  " + (d.get("connect_note") or _with_key(d))
+
+
+def _with_key(d):
+    """The ssh line with the key this GPU was started with on this computer (ssh's own default may be another key)."""
+    from . import gpu_session
+    k = d.get("key_file") or (gpu_session.remembered(d["id"]) if str(d.get("id", "")).startswith("gl_") else None)
+    m = re.match(r"^ssh (-p \d+ .+)$", d["ssh"])
+    return "ssh -i %s %s" % (shlex.quote(k), m.group(1)) if k and m else d["ssh"]
 
 
 def _keep(d):
@@ -505,10 +559,17 @@ def _wait_result(d, polls, err):
 def launch_credits(a):
     _notice_once()
     minutes = int(round(float(a.hours) * 60)) if a.hours else 60
-    body = {"gpu": a.gpu or "3090", "minutes": minutes, "ssh_key": _ssh_key(a.ssh_key), "grant": a.grant}
+    priv, pub = pick_key(a.ssh_key)
+    body = {"gpu": a.gpu or "3090", "minutes": minutes, "ssh_key": pub, "grant": a.grant}
     if a.image:                 # without a choice the server takes its standard setup, so a better one reaches people without a new version
         body["image"] = a.image
+    if not D.OUT["json"]:
+        sys.stderr.write("key: %s (%s)\n" % (priv or "the public key you gave", fingerprint(pub)))
     d = _launch_sponsored(a, body)
+    if d.get("id"):
+        from . import gpu_session
+        gpu_session.remember(d["id"], priv)
+        d = dict(d, key_file=priv)
     code, why = 0, None
     ended = d.get("state") in ("destroyed", "failed")    # the launch answer itself: stopped before it started, in the server's words
     if a.wait and a.wait > 0:
@@ -598,7 +659,7 @@ def _session(a, fn):
     """fn(the running GPU a.id) with gpu_session's errors as ours."""
     from . import gpu_session as S
     try:
-        return fn(S.attach(a.id))
+        return fn(S.attach(a.id, key=getattr(a, "key", None)))
     except S.GpuError as e:
         if D.OUT["json"]:
             _out({"error": str(e), "code": e.code})
@@ -620,7 +681,10 @@ class _Keep:
 
 
 def cmd_exec(a):
-    cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
+    cmd = a.cmd
+    if cmd[:1] == ["--key"] and len(cmd) > 1:      # `gpu exec gl_x --key FILE -- cmd`: after the id everything else is the command
+        a.key, cmd = cmd[1], cmd[2:]
+    cmd = cmd[1:] if cmd[:1] == ["--"] else cmd
     if not cmd:
         raise LpError("what should run there? logicpacks gpu exec %s -- nvidia-smi" % a.id, code=2)
     keep = _Keep() if D.OUT["json"] else None
@@ -638,6 +702,80 @@ def cmd_put(a):
 def cmd_get(a):
     got = _session(a, lambda g: g.get(a.path, to=a.to or ".", overwrite=a.overwrite))
     return _out({"files": got}) if D.OUT["json"] else 0
+
+
+def cmd_doctor(a):
+    """The way to a GPU, step by step, without renting one: nothing is started or charged. With a running GPU's id: also its address and the
+    login with the key that would be used. Exit code 0 when every step works."""
+    import shutil
+    import socket
+    import subprocess
+    from urllib.parse import urlparse
+    from . import gpu_session as S
+    rows = []
+
+    def step(name, ok, said):
+        rows.append({"check": name, "ok": bool(ok), "detail": said})
+        return ok
+    u = urlparse(D.API)
+    host, port = u.hostname or D.API, u.port or (80 if u.scheme == "http" else 443)
+    try:
+        step("dns", True, "%s is %s" % (host, socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)[0][4][0]))
+    except OSError as e:
+        step("dns", False, "%s does not resolve here (%s). This computer needs DNS for it, or a workspace (logicpacks.io) where it works" % (host, e))
+    try:
+        socket.create_connection((host, port), timeout=10).close()
+        step("api", True, "a connection to %s port %d works" % (host, port))
+    except OSError as e:
+        step("api", False, "no connection to %s port %d (%s)" % (host, port, e))
+    try:
+        c = api("GET", "/credits")
+        step("sign-in", True, "signed in; %s GPU credits" % c.get("balance", c.get("gpu", "?")))
+    except LpError as e:
+        step("sign-in", False, "%s (logicpacks gpu login)" % str(e).splitlines()[0])
+    for t in ("ssh", "ssh-keygen"):
+        step(t, shutil.which(t), "%s is %s" % (t, shutil.which(t) or "missing: install the OpenSSH client"))
+    key = getattr(a, "key", None)
+    try:
+        priv, pub = pick_key(key)
+        fp = fingerprint(pub)
+        mine = _derive_pub(priv) if priv and shutil.which("ssh-keygen") else None
+        step("key", priv and (mine is None or mine.split()[:2] == pub.split()[:2]),
+             "a new GPU takes %s (%s)%s" % (priv or "a public key without its private key here", fp,
+                                            "" if priv and (mine is None or mine.split()[:2] == pub.split()[:2]) else ": its private key is missing or does not belong to it"))
+    except LpError as e:
+        priv, fp = None, None
+        step("key", False, str(e))
+    if a.id:
+        try:
+            d = api("GET", "/launch/" + a.id)
+        except LpError as e:
+            step("gpu", False, str(e))
+            d = {}
+        m = re.match(r"^ssh -p (\d+) \S+@(\S+)$", d.get("ssh") or "")
+        if d and not m:
+            step("gpu", False, "%s is %s, not running: nothing to connect to" % (a.id, d.get("state")))
+        if m:
+            port, h = int(m.group(1)), m.group(2)
+            want = d.get("key_fingerprint")
+            ks = S._own_keys(a.id, key)
+            fps = {k: fingerprint(_derive_pub(k) or "") for k in ks}
+            hit = [k for k, f in fps.items() if want and f == want]
+            step("gpu key", hit or not want, ("%s opens it (%s)" % (hit[0], want)) if hit else
+                 ("it takes %s, and no key here matches it (%s)" % (want, ", ".join("%s %s" % kv for kv in fps.items()) or "none")) if want else
+                 "this server does not name the key yet; trying %s" % ", ".join(ks))
+            try:
+                socket.create_connection((h, port), timeout=10).close()
+                step("network", True, "TCP to %s port %d works" % (h, port))
+                g = S.attach(a.id, key=hit[0] if hit else key)
+                r = subprocess.run(g._argv() + ["true"], capture_output=True, text=True, timeout=40, stdin=subprocess.DEVNULL)
+                step("login", r.returncode == 0, "ssh login works" if r.returncode == 0 else "ssh login failed: %s" % (r.stderr.strip().splitlines() or ["exit %d" % r.returncode])[-1])
+            except (OSError, subprocess.SubprocessError, S.GpuError) as e:
+                step("network", False, "no TCP connection to %s port %d (%s): this network blocks it; use a LogicPacks workspace, where it works" % (h, port, e))
+    ok = all(r["ok"] for r in rows)
+    _out({"ok": ok, "checks": rows}, "\n".join("%s %-8s %s" % ("ok " if r["ok"] else "NO ", r["check"], r["detail"]) for r in rows) +
+         ("\nNothing was started or charged." + ("" if a.id else " With a running GPU: logicpacks gpu doctor gl_...")))
+    return 0 if ok else 1
 
 
 def cmd_stop(a):
@@ -686,7 +824,7 @@ def cmd_admin(a):
 def run(a):
     D.OUT["json"] = bool(getattr(a, "json", False))
     return {"prices": cmd_prices, "login": cmd_login, "credits": cmd_credits, "grant": cmd_grant, "launch": cmd_launch, "price": cmd_price, "exec": cmd_exec, "put": cmd_put, "get": cmd_get,
-            "status": cmd_status, "stop": cmd_stop, "run": cmd_run, "job": cmd_job, "admin": cmd_admin}.get(a.gcmd0 or "prices")(a)
+            "status": cmd_status, "stop": cmd_stop, "run": cmd_run, "job": cmd_job, "admin": cmd_admin, "doctor": cmd_doctor}.get(a.gcmd0 or "prices")(a)
 
 
 def cmd_run(a):
@@ -765,7 +903,8 @@ def add_parsers(sub):
     y.add_argument("--image", help="pytorch, cuda, comfyui or ollama (ollama: with a grant or credits only); without it: the standard setup with PyTorch")
     y.add_argument("--grant", help="run on our account, paid from your grant's GPU credits")
     y.add_argument("--credits", action="store_true", help="run on our account from your GPU credit balance")
-    y.add_argument("--ssh-key", help="public key for the GPU machine (default ~/.ssh/id_ed25519.pub)")
+    y.add_argument("--key", "--ssh-key", dest="ssh_key", metavar="FILE", help="the SSH key for this GPU: the private key file or its .pub "
+                   "(default: LP_GPU_KEY, else ~/.ssh/id_ed25519, id_ecdsa or id_rsa, else lp's own key). It is printed at the start")
     y.add_argument("--yes", action="store_true", help="with a grant or credits: start without the question, only after the person agreed to the price and the download and upload limit (lp gpu price shows both)")
     y.add_argument("--max-credits-h", help="own account: highest credits per hour to rent")
     y.add_argument("--max-credits", help="the most this launch may cost. On our credits: above it nothing starts (needed with --json). Own account: spend cap (price x hours)")
@@ -779,22 +918,27 @@ def add_parsers(sub):
     t.add_argument("--minutes", type=int, default=60, help="default 60")
     t.add_argument("--hours", type=float, help="the same in hours")
     y.add_argument("--image", help="as for gpu launch")
-    y.add_argument("--ssh-key", help=argparse.SUPPRESS)
+    y.add_argument("--key", "--ssh-key", dest="ssh_key", metavar="FILE", help="as for gpu launch")
     y = s.add_parser("status", parents=[c], help="your GPUs (through LogicPacks and on your own account) or one launch")
     y.add_argument("id", nargs="?")
     y.add_argument("--safe", action="store_true", help="only what everybody may see: no address, no id")
-    y = s.add_parser("exec", parents=[c], help="one command on a GPU that is already running (a whole job on a new GPU: gpu run)")
+    k = argparse.ArgumentParser(add_help=False)
+    k.add_argument("--key", metavar="FILE", help="the private SSH key to log in with (default: the one this GPU was started with here)")
+    y = s.add_parser("exec", parents=[c, k], help="one command on a GPU that is already running (a whole job on a new GPU: gpu run)")
     y.add_argument("id")
     y.add_argument("cmd", nargs="...", help="-- the command; it runs in ~/work there, output is live, and its exit code is returned")
-    y = s.add_parser("put", parents=[c], help="copy a file or folder to a running GPU (~/work there, up to 200 MB)")
+    y = s.add_parser("put", parents=[c, k], help="copy a file or folder to a running GPU (~/work there, up to 200 MB)")
     y.add_argument("id")
     y.add_argument("path")
     y.add_argument("to", nargs="?", help="folder there, below ~/work")
-    y = s.add_parser("get", parents=[c], help="copy a file or folder from a running GPU (up to 200 MB)")
+    y = s.add_parser("get", parents=[c, k], help="copy a file or folder from a running GPU (up to 200 MB)")
     y.add_argument("id")
     y.add_argument("path", help="below ~/work there")
     y.add_argument("to", nargs="?", help="folder here (default: this one)")
     y.add_argument("--overwrite", action="store_true", help="replace files that exist here")
+    y = s.add_parser("doctor", parents=[c, k], help="check the way to a GPU without renting one: DNS, the API, your sign-in, ssh and the key; "
+                     "with a running GPU's id also the network path and the login")
+    y.add_argument("id", nargs="?", help="a running GPU (gl_...): also checks the connection and the login to it")
     y = s.add_parser("stop", parents=[c], help="stop a GPU now (gl_..., or an lp machine id). Files that are only on a rented GPU are deleted: copy them first")
     y.add_argument("id")
     add_job_parsers(s, c)

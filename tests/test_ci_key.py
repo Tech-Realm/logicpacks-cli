@@ -82,12 +82,13 @@ class CiKey(unittest.TestCase):
 
 class PriceKey(unittest.TestCase):
     def test_a_new_workspace_gets_a_price(self):
-        with tempfile.TemporaryDirectory() as h, mock.patch.dict(os.environ, {"HOME": h, "USERPROFILE": h}), mock.patch.object(gpurun, "ssh_key", lambda: ("k", "ssh-ed25519 LPS")):
+        from lp import gpu_session
+        with tempfile.TemporaryDirectory() as h, mock.patch.dict(os.environ, {"HOME": h, "USERPROFILE": h}), mock.patch.object(gpu_session, "_key", lambda: ("k", "ssh-ed25519 LPS")):
+            os.environ.pop("LP_GPU_KEY", None)
             self.assertEqual(gpu._price_key(None), "ssh-ed25519 LPS")
             with self.assertRaises(LpError):
                 gpu._price_key(os.path.join(h, "gone.pub"))       # one the person named must exist
-            with self.assertRaises(LpError):
-                gpu._ssh_key(None)                                 # a launch still needs their own
+            self.assertEqual(gpu._ssh_key(None), "ssh-ed25519 LPS")   # 1.0.37: a launch takes the same key as its price (lp's own when there is none)
             os.makedirs(os.path.join(h, ".ssh"))
             with open(os.path.join(h, ".ssh", "id_ed25519.pub"), "w") as f:
                 f.write("ssh-ed25519 MINE")

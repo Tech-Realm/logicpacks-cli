@@ -234,11 +234,14 @@ def current():
     return _active
 
 
-def attach(id):
-    """The GPU with this id, for `logicpacks gpu exec`, put and get."""
+def attach(id, key=None):
+    """The GPU with this id, for `logicpacks gpu exec`, put and get. key: the private key file to use (--key)."""
     if not re.match(r"^gl_[a-z0-9]{6,20}$", id or ""):
         raise GpuError("bad_request", "That is not the id of a GPU on LogicPacks credits (gl_...); see logicpacks gpu status.")
+    if key and not os.path.exists(os.path.expanduser(key[:-4] if key.endswith(".pub") else key)):
+        raise GpuError("bad_request", "There is no key file %s (give the private key, or its .pub next to it)." % key)
     g = Gpu(_api("GET", "/launch/" + id), bye=False)
+    g._keyfile = key
     g._alive()
     return g
 
@@ -277,6 +280,7 @@ def start(gpu="RTX 3060", minutes=30, max_credits=None, confirm=False, image=Non
         d = _after_no_answer()
     if not d.get("id"):
         raise GpuError("unavailable", "The server's answer makes no sense, so nothing more was done. Check gpu.current().")
+    remember(d["id"], _key()[0])
     _active = Gpu(d)
     return _active._ready()
 
@@ -320,10 +324,37 @@ def _key():
         return k, f.read().strip()
 
 
-def _own_keys():
-    """Also the person's own keys: `lp gpu launch` gives the machine one of those."""
-    ks = [_key()[0]] + [os.path.expanduser("~/.ssh/" + n) for n in ("id_ed25519", "id_ecdsa", "id_rsa")]
-    return [k for k in ks if os.path.exists(k)]
+def remember(lid, private):
+    """Which key file this GPU was started with: exec, put, get and the printed ssh command use that one first (28 Dec: a launch took
+    ~/.ssh/id_ed25519.pub, another path tried lp's own key, and the login failed)."""
+    if not (lid and private):
+        return
+    f = _dir("keys.json")
+    try:
+        with open(f, encoding="utf-8") as h:
+            d = json.load(h)
+    except (OSError, ValueError):
+        d = {}
+    d = dict(list((d if isinstance(d, dict) else {}).items())[-49:], **{lid: os.path.abspath(private)})
+    util.save_json(f, d)
+
+
+def remembered(lid):
+    try:
+        with open(_dir("keys.json"), encoding="utf-8") as h:
+            k = json.load(h).get(lid)
+        return k if k and os.path.exists(k) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _own_keys(lid=None, key=None):
+    """The keys to try, in this order: the one asked for (--key, LP_GPU_KEY), the one this GPU was started with, lp's own, the person's own
+    in ~/.ssh (`lp gpu launch` gives the machine one of those when there is one)."""
+    ks = [key or os.environ.get("LP_GPU_KEY"), remembered(lid), _key()[0], os.path.join(util.home(), "gpu-runs", "id_ed25519")]
+    ks += [os.path.expanduser("~/.ssh/" + n) for n in ("id_ed25519", "id_ecdsa", "id_rsa")]
+    ks = [os.path.expanduser(k[:-4] if k.endswith(".pub") else k) for k in ks if k]
+    return list(dict.fromkeys(k for k in ks if os.path.exists(k)))
 
 
 def _opt(path):
@@ -486,7 +517,7 @@ class Gpu:
             if not m:
                 raise GpuError("not_running", "The GPU is not ready yet.")
         a = ["ssh", "-F", "none", "-T"]
-        for k in _own_keys():
+        for k in _own_keys(self.id, getattr(self, "_keyfile", None)):
             a += ["-i", k]
         # The machine's key is kept in a file of this rental: taken on the first connection, and any other one is refused from then on.
         for o in ("BatchMode=yes", "IdentitiesOnly=yes", "StrictHostKeyChecking=accept-new", "UserKnownHostsFile=" + _opt(_dir("hosts", self.id)),
