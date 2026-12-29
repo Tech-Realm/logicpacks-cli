@@ -5,6 +5,11 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.43 (2026-12-29)
+
+- Spaces: when you were given only some packs of a space, `lp invite accept`, `lp join` and `lp space sync` write that space's INDEX.md, README.md, AGENTS.md and space.yaml from the packs you can read only. Someone who can read the whole space keeps the owner's files, without packs the registry no longer lists.
+- `lp push` no longer uploads the space's generated pack list (INDEX.md and the generated part of README.md / AGENTS.md); the registry builds it for each reader.
+
 ## 1.0.42 (2026-12-29)
 
 - `lp agent` starts on a model your account can use: Smarter, else Default, else the first model `lp ai check` lists for you (an account without the $1 plan no longer starts on Smarter and gets a 403). `/model list` shows only the models you can use. If the picked model is refused anyway, the agent says why in plain words and moves on to the next usable model; a model you chose with `-m` stays and the error names the ones you can use. `-m smarter` and `-m default` work as names.

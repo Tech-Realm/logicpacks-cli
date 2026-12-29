@@ -216,11 +216,9 @@ def fetch_space(sid, only_pack=None):
     st = _state(dest)
     try:
         sp = reg.get("/v1/spaces/%s/packs/_space/bundle" % sid, auth=auth)
-        for f in sp["files"]:
-            if f["path"] in ("space.yaml", "README.md", "AGENTS.md", "INDEX.md"):
-                p = os.path.join(dest, f["path"])
-                with open(p, "w", encoding="utf-8", newline="") as fh:
-                    fh.write(f.get("text", ""))
+        for path, text in space_top_files(info, sp.get("files") or []).items():
+            with open(os.path.join(dest, path), "w", encoding="utf-8", newline="") as fh:
+                fh.write(text)
     except LpError:
         if not os.path.exists(os.path.join(dest, "space.yaml")):
             scaffold.init_space(dest, sid, info.get("title") or sid, info.get("category") or "general", info.get("owner") or "-",
@@ -248,6 +246,89 @@ def fetch_space(sid, only_pack=None):
     st["_meta"] = {"owner": info.get("owner"), "role": info.get("role"), "fetched": util.now()}
     _save_state(dest, st)
     return dest, got, conflicts
+
+
+SPACE_TOP = ("space.yaml", "README.md", "AGENTS.md", "INDEX.md")
+_INDEX_PACK = re.compile(r"^### (\S+)(?: |$)")
+_README_ROW = re.compile(r"^\| \[([^\]]+)\]\(")
+
+
+def _keep_index(text, names):
+    """INDEX.md with only the `### <pack> <version>` sections of packs in names (an older registry served the owner's whole
+    index to anyone given one pack, removed packs included: r2-packs-space-index-leaks-all-packs)."""
+    from . import maintain
+    out, keep = [], True
+    for line in text.splitlines(True):
+        m = _INDEX_PACK.match(line)
+        if m:
+            keep = m.group(1) in names
+        elif line.startswith("## ") or line.startswith("# ") or line.startswith(maintain.END):
+            keep = True
+        if keep:
+            out.append(line)
+    return "".join(out)
+
+
+def _keep_readme_rows(text, names):
+    return "".join(l for l in text.splitlines(True) if not (_README_ROW.match(l) and _README_ROW.match(l).group(1) not in names))
+
+
+def _space_rows(info):
+    """maintain._pack_rows from what the registry says this reader can see (GET /v1/spaces/<sid>)."""
+    rows = []
+    for p in info.get("packs") or []:
+        if not isinstance(p, dict) or not p.get("name"):
+            continue
+        wf = p.get("workflow")
+        wf = [str(s.get("use") if isinstance(s, dict) else s) for s in wf] if isinstance(wf, list) else ([] if wf else None)
+        rows.append({"name": p["name"], "version": str(p.get("version")), "category": p.get("category") or "-",
+                     "summary": str(p.get("summary") or "").replace("\n", " "), "env": list(p.get("env") or []),
+                     "tools": list(p.get("tools") or []), "tested_with": list(p.get("tested_with") or []), "rel": p["name"],
+                     "status": p.get("check_status") or "unchecked", "goal": "", "workflow": wf})
+    return sorted(rows, key=lambda r: (r["category"], r["name"]))
+
+
+def space_top_files(info, served):
+    """The space's top files written on fetch, keeping only packs this reader can read (info["packs"]). Someone given some packs
+    gets files built here from those packs alone, never the served text; a whole-space reader keeps the served files (the
+    owner's prose), with entries for packs the registry no longer lists dropped."""
+    from . import maintain
+    names = {p.get("name") for p in info.get("packs") or [] if isinstance(p, dict)}
+    served = {f.get("path"): f.get("text") for f in served if isinstance(f, dict) and isinstance(f.get("text"), str)}
+    if info.get("role") not in (None, "", "pack"):
+        out = {k: v for k, v in served.items() if k in SPACE_TOP}
+        if "INDEX.md" in out:
+            out["INDEX.md"] = _keep_index(out["INDEX.md"], names)
+        if "README.md" in out:
+            out["README.md"] = _keep_readme_rows(out["README.md"], names)
+        return out
+    rows = _space_rows(info)
+    env = sorted({e.get("name") if isinstance(e, dict) else e for e in info.get("env") or []} & {e for r in rows for e in r["env"]})
+    sd = {"id": info.get("id"), "title": info.get("title") or info.get("id"), "category": info.get("category") or "general",
+          "visibility": info.get("visibility") if info.get("visibility") in lint.VISIBILITY else "private", "owner": info.get("owner") or "-",
+          "env": env}
+    readme = "# %s\n\nCategory: %s. Visibility: %s.\n" % (sd["title"], sd["category"], sd["visibility"])
+    return {"space.yaml": yamlish.dumps(sd).replace("env: null", "env: []") + "\n",
+            "README.md": maintain.replace_block(readme, maintain.readme_block(sd, rows)),
+            "AGENTS.md": maintain.replace_block(scaffold.AGENTS_TMPL.format(id=sd["id"]), maintain.agents_block(sd, rows)),
+            "INDEX.md": "%s\n%s\n%s\n" % (maintain.START, maintain.index_doc(sd, rows).rstrip(), maintain.END)}
+
+
+def space_upload_files(sdir):
+    """What lp push sends as the `_space` bundle: the owner's prose only. INDEX.md and the generated pack lists stay local; the
+    registry builds them for each reader from the packs that reader may see."""
+    from . import maintain
+    out = []
+    for f in ("space.yaml", "README.md", "AGENTS.md"):
+        p = os.path.join(sdir, f)
+        if not os.path.exists(p):
+            continue
+        with open(p, encoding="utf-8") as fh:
+            text = fh.read()
+        if f != "space.yaml":
+            text = maintain.replace_block(text, "") if maintain.START in text else text
+        out.append({"path": f, "text": text})
+    return out
 
 
 # ------------------------------------------------------------------ push
@@ -526,9 +607,7 @@ def _push(path, h, space, message, public, quiet, authored_by):
     packs.publish_root(sdir, quiet=True)
     reg = client.Registry()
     reg.put("/v1/spaces/%s/packs/%s/bundle" % (sid, name), {"version": version, "files": bundle_files(dst)})
-    reg.put("/v1/spaces/%s/packs/_space/bundle" % sid, {"version": str(util.now()), "files": [
-        {"path": f, "text": open(os.path.join(sdir, f), encoding="utf-8").read()} for f in ("space.yaml", "README.md", "AGENTS.md", "INDEX.md")
-        if os.path.exists(os.path.join(sdir, f))]})
+    reg.put("/v1/spaces/%s/packs/_space/bundle" % sid, {"version": str(util.now()), "files": space_upload_files(sdir)})
     st = _state(sdir)
     st[name] = {"version": version, "hash": files_hash(dst), "author": h}
     _save_state(sdir, st)
