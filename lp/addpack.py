@@ -258,6 +258,9 @@ def add(arg, dest=None, clone=False, mock_port=4010):
                     accepted.append(i["target"])
                 except LpError as e:
                     waiting.append("%s (%s)" % (i["target"], e))
+        if accepted:
+            from . import simple
+            simple._cache_count(None)   # the pending-invites line is asked again
     try:
         keycmds.refresh_remote()
     except Exception:

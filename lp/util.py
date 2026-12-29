@@ -161,6 +161,50 @@ def uncache(prefix):
         pass
 
 
+_CMD_NAME = []
+
+
+def cmd_name():
+    """The command to tell people to type. Run as `logicpacks` (all that pip/pipx install): "lp" only when `lp` on PATH is
+    LogicPacks too (the curl installer's wrapper, lp's own shim), else "logicpacks": on macOS /usr/bin/lp is the printer
+    command (CUPS), and "run `lp login --finish`" sent people to it (E2E r1, 28 Dec). Run any other way: "lp".
+    LP_CMD_NAME=lp|logicpacks overrides."""
+    if _CMD_NAME:
+        return _CMD_NAME[0]
+    name = os.environ.get("LP_CMD_NAME") or ""
+    typed = os.path.basename(sys.argv[0] if sys.argv else "").lower()
+    if name not in ("lp", "logicpacks") and not typed.startswith("logicpacks"):
+        name = "lp"         # run as `lp`, `python -m lp` or lp.pyz: `lp` is this lp
+    elif name not in ("lp", "logicpacks"):
+        import shutil
+        shim = os.path.realpath(path("shim-bin"))
+        f, name = shutil.which("lp"), "logicpacks"
+        if f:
+            real = os.path.realpath(f)
+            if os.path.dirname(real) == shim:
+                name = "lp"
+            else:
+                try:
+                    with open(real, "rb") as fh:
+                        head = fh.read(4096)
+                    if b"lp.cli" in head or b"lp.pyz" in head or b"logicpacks" in head.lower():
+                        name = "lp"
+                except OSError:
+                    pass
+    _CMD_NAME.append(name)
+    return name
+
+
+_CMD_RE = re.compile(r"(`|\b(?:usage:|run|Run|try|Try|then|Next:) )lp(?=[ `\n])")
+
+
+def say_cmd(text):
+    """`text` with each command to type written with cmd_name(): "`lp x`" -> "`logicpacks x`" where `lp` is not LogicPacks."""
+    if cmd_name() == "lp" or "lp" not in text:
+        return text
+    return _CMD_RE.sub(r"\1logicpacks", text)
+
+
 def lp_command():
     """argv prefix that runs this lp (pyz or package)."""
     main = sys.modules.get("__main__")

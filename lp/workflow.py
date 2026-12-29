@@ -38,7 +38,7 @@ def _read_outputs(path):
 def run_workflow(ref, inputs=None, out=sys.stdout, use_keys=True):
     wf_dir = packs.resolve_pack(ref)
     from . import consent, runner
-    consent.ensure(ref if "/" in ref else None, wf_dir, yamlish.load_file(os.path.join(wf_dir, "pack.yaml")) or {},
+    consent.ensure(packs.pack_id(wf_dir), wf_dir, yamlish.load_file(os.path.join(wf_dir, "pack.yaml")) or {},
                    also=runner._steps(wf_dir))
     rep, _ = lint.lint(wf_dir)
     if not rep.ok:
@@ -106,7 +106,7 @@ def run_workflow(ref, inputs=None, out=sys.stdout, use_keys=True):
             if use_keys and needs:
                 try:
                     from . import runner
-                    kenv, note = runner.prepare_env(needs, pack=name)
+                    kenv, note = runner.prepare_env(needs, pack=packs.pack_id(pdir))
                     env.update(kenv)
                     if note:
                         out.write("note: %s\n" % note)

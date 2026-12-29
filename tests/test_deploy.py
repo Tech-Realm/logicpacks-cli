@@ -127,7 +127,7 @@ class DeployTest(unittest.TestCase):
         echo = None
         with mock.patch.object(deploy, "lpd", fake), mock.patch.object(deploy, "say"), self.assertRaises(deploy.LpError):
             deploy.cmd_deploy(a)
-        self.assertEqual(calls[-1][:2], ("DELETE", "/v1/apps/shop?branch=p-sam-1a2b3c"))
+        self.assertEqual(calls[-1][:2], ("DELETE", "/v1/apps/shop?branch=p-sam-1a2b3c&confirm=shop"))
         for bad in (dict(branch="main"), dict(branch="production"), dict(app=None), dict(app="../x")):
             b = deploy.argparse.Namespace(**dict(vars(a), **bad))
             with mock.patch.object(deploy, "lpd", fake), self.assertRaises(deploy.LpError):

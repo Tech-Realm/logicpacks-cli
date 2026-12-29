@@ -93,6 +93,9 @@ def call(method, path, body=None, token=None, sign=True, timeout=40):
     if token:
         headers["Authorization"] = "Bearer " + token
     elif sign:
+        if not client.have_identity():
+            raise LpError("not signed in to LogicPacks here: run `lp login`" if not ai_key_or_none() else
+                          "this needs this computer's signing key: lp login --handle <name>")
         handle, sk, _ = client.identity()
         if not handle:
             raise LpError("this needs an account: logicpacks login --handle <name>")
@@ -151,6 +154,32 @@ def _balance(v):
     return "%s (~%s AI tokens)" % (money.cr(v), tt)
 
 
+def _used(v):
+    """What calls charged, in the units logicpacks.io/access uses too: credits and the AI tokens they are worth there."""
+    from . import money
+    if money.usd():
+        return money.money(v)
+    return "%s = %s AI tokens" % (money.cr(v), "{:,}".format(_ai_tokens(v)))
+
+
+def _with_ai_tokens(rows):
+    """--json: each row also carries ai_tokens, the figure logicpacks.io/access shows for the same use."""
+    return [dict(r, ai_tokens=_ai_tokens(r.get("charged_usd"))) for r in rows]
+
+
+def _ai_tokens(v):
+    from . import money
+    return int(round(max(0.0, float(v or 0)) * money.TOKENS_PER_USD))   # rounded, as the registry's aibudget.tok()
+
+
+def _units_note():
+    from . import money
+    if money.usd():
+        return None
+    return ("in/out: the model's raw tokens. AI tokens: what logicpacks.io/access counts against your balance and daily limit "
+            "(1 credit = {:,} AI tokens; weighted by model, so not in + out)".format(int(money.TOKENS_PER_USD * money.CREDIT_USD)))
+
+
 def _both(f1, f2):
     """Two independent gateway reads at the same time (each raises as before)."""
     import threading
@@ -171,28 +200,51 @@ def _both(f1, f2):
     return box[1][1], box[2][1]
 
 
+def _key_only():
+    """The `lp login` key (or LOGICPACKS_API_KEY) when there is no signing identity and no workspace token: the gateway lets such a
+    key read its own /check (balance, plan) but not the account's usage, which needs the signing key or a key with account:read."""
+    from . import client, lplogin
+    if signed_in() or client.have_identity() or machine() is not None:
+        return None
+    return os.environ.get("LOGICPACKS_API_KEY") or lplogin.stored_key()
+
+
 def cmd_credits(a):
+    k = _key_only()
+    if k:
+        d = call("GET", "/v1/check", token=k)
+        note = "usage by day: https://logicpacks.io/access (this sign-in reads the balance; `lp login --handle <name>` adds the history here)"
+        return _out(a, {"me": {"handle": d.get("account"), "balance_usd": d.get("balance_usd"), "plan": d.get("plan")}, "usage": None, "note": note},
+                    "@%s  %s  plan %s\n%s" % (d.get("account"), _balance(d.get("balance_usd")), d.get("plan") or "-", note))
     me, use = _both(lambda: call("GET", "/v1/account/me"), lambda: call("GET", "/v1/account/usage?by=day&days=30"))
-    use = use["usage"]
+    use = _with_ai_tokens(use["usage"])
     lines = ["@%s  %s  plan %s" % (me["handle"], _balance(me["balance_usd"]), me["plan"]),
              "gateway %s   tokens %d" % (me["gateway"], me["tokens"])]
     if not use:
         lines.append("no usage in the last 30 days")
     for r in use[:14]:
-        lines.append("  %s  %4d calls  %8d in  %8d out  %s" % (r["day"], r["calls"], r["tokens_in"], r["tokens_out"], _money(r["charged_usd"])))
+        lines.append("  %s  %4d calls  %8d in  %8d out  %s" % (r["day"], r["calls"], r["tokens_in"], r["tokens_out"], _used(r["charged_usd"])))
+    if use and _units_note():
+        lines.append(_units_note())
     _out(a, {"me": me, "usage": use}, "\n".join(lines))
 
 
 def cmd_usage(a):
+    if _key_only():
+        raise LpError("usage history needs this computer's signing key: lp login --handle <name>. It is also on https://logicpacks.io/access; "
+                      "`logicpacks credits` shows the balance with the key you have")
     q = {"by": a.by, "days": a.days}
     if a.pack:
         q["pack"] = a.pack
     d = call("GET", "/v1/account/usage?" + urllib.parse.urlencode(q))
+    d["usage"] = _with_ai_tokens(d.get("usage") or [])
     lines = ["usage by %s, last %d days" % (a.by, a.days)]
     for r in d["usage"]:
-        lines.append("  %-34s %4d calls  %8d in  %8d out  %s" % (r[a.by], r["calls"], r["tokens_in"], r["tokens_out"], _money(r["charged_usd"])))
+        lines.append("  %-34s %4d calls  %8d in  %8d out  %s" % (r[a.by], r["calls"], r["tokens_in"], r["tokens_out"], _used(r["charged_usd"])))
     if not d["usage"]:
         lines.append("  nothing yet")
+    elif _units_note():
+        lines.append(_units_note())
     _out(a, d, "\n".join(lines))
 
 
@@ -203,12 +255,25 @@ def cmd_tokens(a):
         lines.append("  %s  %-30s %s  spent %s%s%s" % (t["id"], t["pack"], "revoked" if t["revoked"] else "active ", _money(t["spent_usd"]),
                                                        "  cap %s" % _money(t["cap_usd"]) if t["cap_usd"] is not None else "",
                                                        "  day cap %s" % _money(t["day_cap_usd"]) if t["day_cap_usd"] is not None else ""))
-    _out(a, d, "\n".join(lines) or "no tokens yet: logicpacks ai token <pack>")
+    _out(a, d, "\n".join(lines) or "no tokens yet: logicpacks ai token <pack>\n(managed lpk_ keys are listed by `lp access-keys ls`)")
 
 
 def cmd_revoke(a):
+    # Only the pack tokens `credits tokens` lists. The gateway's DELETE also takes a managed (lpk_) key's id, which this list
+    # never shows; those are revoked with `lp access-keys revoke` (logicpacks.io/access), so they are refused here.
+    have = {t.get("id") for t in call("GET", "/v1/account/tokens").get("tokens") or []}
+    if a.id not in have:
+        raise LpError("%s is not one of your pack tokens (logicpacks credits tokens). A managed key from logicpacks.io/access? "
+                      "Switch it off with: lp access-keys revoke %s" % (a.id, a.id))
     d = call("DELETE", "/v1/account/tokens/" + urllib.parse.quote(a.id, safe=""))
     _out(a, d, "revoked %s" % a.id)
+
+
+def ai_key_or_none():
+    try:
+        return ai_key()
+    except LpError:
+        return None
 
 
 def ai_key():
@@ -264,13 +329,37 @@ def cmd_token(a):
                                                                                                  _balance(d["balance_usd"]), d["pack"]))
 
 
+SERVICE_NAMES = {"models": "AI models", "creative": "Images and video"}      # the gateway's own words (gateway/keys.py NAMES)
+
+
+def key_off(d):
+    """{"coding"|"media": {"code", "message"}} for the AI parts a managed key (logicpacks.io/access) has switched off; {} for pack
+    tokens and keys with both on. The gateway refuses those calls with 403 service_off; this says so before anyone tries."""
+    svc = (d.get("key") or {}).get("services")
+    if not isinstance(svc, list):
+        return {}
+    return {part: {"code": "service_off", "message": "%s is switched off for this key. Switch it on at logicpacks.io/access." % SERVICE_NAMES[s]}
+            for part, s in (("coding", "models"), ("media", "creative")) if s not in svc}
+
+
 def cmd_check(a):
     tok = a.token or ai_key()
     d = call("GET", "/v1/check" + ("?live=1" if a.live else ""), token=tok)
+    off = key_off(d)
+    if off:     # a key with AI models off cannot call a model, whatever the account's balance says
+        d = dict(d, closed=dict(d.get("closed") or {}, **off))
+        if "coding" in off:
+            d["ok"] = False
     lines = ["%s  token %s  pack %s  account @%s  balance %s" % ("OK " if d["ok"] else "NOT READY", d["token"]["hint"], d["pack"],
                                                                  d["account"], _balance(d["balance_usd"]))]
     if not d["enabled"]:
         lines.append("  " + NOT_ENABLED)
+    for part in ("coding", "media"):
+        if part in off:
+            lines.append("  " + off[part]["message"])
+    if "coding" in off:
+        _out(a, d, "\n".join(lines))
+        return 1
     if d.get("sponsored_by"):
         lines.append("  the pack owner @%s pays for this pack (within their caps)" % d["sponsored_by"])
     for p, v in d["providers"].items():
@@ -288,9 +377,11 @@ def cmd_models(a):
     d = call("GET", "/v1/models", token=ai_key())
     lines = []
     for m in d["data"]:
-        pr = m["price_usd"]
+        pr = m.get("price_usd") or {}
         from . import money
-        if money.usd():
+        if not pr:      # the person's own key, a pack owner's key or the plan pays: no price per call
+            price = m.get("unit") or ""
+        elif money.usd():
             price = ("in %s / out %s per 1M tokens at peak" % (pr["in"], pr["out"]) if m["kind"] == "chat" else
                      ", ".join("%s $%s" % (k, v) for k, v in pr.items()) + " per " + m["unit"])
         elif m["kind"] == "chat":   # $ per 1M tokens -> credits per 1k tokens
@@ -298,7 +389,14 @@ def cmd_models(a):
         else:
             price = ", ".join("%s %s" % (k, money.cr(float(v))) for k, v in pr.items()) + " per " + m["unit"]
         lines.append("  %-24s %-6s %s" % (m["id"], m["kind"], price))
-    _out(a, d, "\n".join(lines))
+    closed, pad = d.get("closed") or {}, "  " if lines else ""
+    for part in ("coding", "media"):       # switched off for this key, or not open to this account: the gateway's reason, never a blank
+        if isinstance(closed.get(part), dict) and closed[part].get("message"):
+            lines.append(pad + closed[part]["message"])
+    if not lines and d.get("ai_locked"):
+        lines.append("AI models need a plan: %s" % (d.get("upgrade_url") or "https://logicpacks.io/pricing"))
+    _out(a, d, "\n".join(lines) or "no models for this key")
+    return 1 if not d["data"] else 0
 
 
 def cmd_sponsor(a):

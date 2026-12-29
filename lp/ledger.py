@@ -1,7 +1,7 @@
 """Ledgers: notebooks that people and their agents read, write, dump into and comment on together (LEDGERS-SPEC.md).
 
-  logicpacks ledger ls | new | share | unshare | invites | accept | reject | sync
-  logicpacks note add | edit | read | search | dump | ls     [--ledger L] [--category C]
+  logicpacks ledger ls | new | share | unshare | invites | accept | reject | sync | forget | delete <yours> --yes
+  logicpacks note add | edit | read | search | dump | ls | rm     [--ledger L] [--category C]
   logicpacks comment add <note | space/pack@ver> --kind comment|issue|fix|run [--closes ID]
   logicpacks inbox
 
@@ -102,9 +102,9 @@ def slugify(s):
     return s[:60] or "note"
 
 
-def reg():
+def reg(timeout=None):
     from . import client
-    return client.Registry()
+    return client.Registry(timeout=timeout) if timeout else client.Registry()
 
 
 def author():
@@ -247,7 +247,7 @@ def ensure_local(lid):
 
 
 # ------------------------------------------------------------------------------------------------ sync
-def sync(lid, quiet=False):
+def sync(lid, quiet=False, timeout=None):
     """Two-way sync with the registry: pull changes since the last sync, then push local changes (base = last synced sha).
     Both sides changed: local stays, the server copy lands next to it as <note>.theirs-<seq>.md. Files with secrets never leave."""
     if is_local(lid):
@@ -255,7 +255,7 @@ def sync(lid, quiet=False):
     root = ensure_local(lid)
     st = _state(lid)
     shas = st.get("shas") or {}
-    r = reg()
+    r = reg(timeout)
     got = r.request("GET", "/v1/ledgers/%s/files" % lid, params={"since": st.get("seq") or 0}, auth=_signed())
     pulled, conflicts = [], []
     for f in got.get("files") or []:
@@ -360,13 +360,17 @@ def known():
     except LpError:
         return out
     mine = util.config().get("handle")
+    own_listed = {lg["id"] for lg in r.get("own") or []}
     for lid, v in out.items():
+        if not v.get("local") and lid.split("/")[0] == mine and lid not in own_listed and "role" not in v:
+            v["not_created"] = True   # a create the registry refused (older lp kept the folder and config entry)
         # a copy of someone else's ledger that the registry no longer lists for us: we were removed (or it was deleted)
         if not v.get("local") and "role" not in v and lid.split("/")[0] != mine and os.path.isdir(v["path"]):
             v["removed"] = True
     return out
 
 
+NOT_CREATED = "not on the registry (its create was refused); clear it: logicpacks ledger forget %s"
 REMOVED = "removed: you no longer have access; local copy only (delete it: logicpacks ledger forget %s)"
 
 
@@ -408,6 +412,30 @@ def _after_write(lid, msg):
 
 
 # ------------------------------------------------------------------------------------------------ ledger commands
+def _undo_new(lid, had_entry, prev_entry, made_dir):
+    """`ledger new` whose registry create failed: drop the config entry and folder this run made."""
+    cfg = _cfg()
+    if had_entry:
+        cfg[lid] = prev_entry
+    else:
+        cfg.pop(lid, None)
+    _save_cfg(cfg)
+    if made_dir:
+        shutil.rmtree(util.path("ledgers", *lid.split("/")), ignore_errors=True)
+
+
+def _never_created(lid):
+    """A ledger of yours, not local-only, that the registry says does not exist (a create that failed with lp <= 1.0.38).
+    Offline or any other answer: False (keep it)."""
+    if is_local(lid) or lid.split("/")[0] != util.config().get("handle"):
+        return False
+    try:
+        reg().request("GET", "/v1/ledgers/" + lid, auth=_signed())
+        return False
+    except LpError as e:
+        return " 404 " in str(e) or "no ledger" in str(e)
+
+
 def cmd_ledger(a):
     act = a.action
     if act in (None, "ls"):
@@ -421,6 +449,7 @@ def cmd_ledger(a):
             n = len(notes(lid)) if os.path.isdir(ldir(lid)) else v.get("remote_notes", 0)
             print("%-28s %-8s %4d notes  %s" % (lid, v.get("role") or ("local" if v.get("local") else "-"), n,
                                                 REMOVED % lid if v.get("removed") else
+                                                NOT_CREATED % lid if v.get("not_created") else
                                                 "local only" if v.get("local") else (v.get("visibility") or "")))
         return 0
     if act == "new":
@@ -433,6 +462,8 @@ def cmd_ledger(a):
             lid = "%s/%s" % (me(), slug)
         local = a.local or (slug == "main" and not a.sync and not a.core)
         cfg = _cfg()
+        had_entry, prev_entry = lid in cfg, dict(cfg.get(lid) or {})
+        made_dir = not a.path and not os.path.exists(ldir(lid))
         entry = cfg.get(lid) or {}
         if a.path:
             p = os.path.abspath(os.path.expanduser(a.path))
@@ -450,7 +481,11 @@ def cmd_ledger(a):
             body = {"slug": lid.split("/")[1], "title": a.title or lid}
             if a.core:
                 body.update(owner="logicpacks", visibility="public", allow_comments=True)
-            res["registry"] = reg().post("/v1/ledgers", body)
+            try:
+                res["registry"] = reg().post("/v1/ledgers", body)
+            except LpError:
+                _undo_new(lid, had_entry, prev_entry, made_dir)   # refused or offline: nothing is left behind
+                raise
             res["sync"] = sync(lid, quiet=True)
         if a.json:
             print(json.dumps(res, indent=2, default=str))
@@ -483,7 +518,10 @@ def cmd_ledger(a):
         print(json.dumps(r) if a.json else "Removed @%s from %s (%d pending invite(s) cancelled)." % (frm, lid, r.get("cancelled_invites", 0)))
         return 0
     if act == "invites":
-        inv = [i for i in reg().get("/v1/invites", auth=True).get("incoming") or [] if i["kind"] == "ledger"]
+        allin = reg().get("/v1/invites", auth=True).get("incoming") or []
+        from . import simple
+        simple._cache_count(len(allin), allin)
+        inv = [i for i in allin if i["kind"] == "ledger"]
         if a.json:
             print(json.dumps({"incoming": inv, "invites": inv}, indent=2))   # same shape as `logicpacks invites --json`
         elif not inv:
@@ -494,16 +532,31 @@ def cmd_ledger(a):
     if act == "forget":
         lid = ref(a.name)
         if lid.split("/")[0] == me() or lid in _cfg():
-            raise LpError("forget only drops a local copy of someone else's ledger; %s is yours" % lid)
+            if not _never_created(lid):
+                raise LpError("forget only drops a local copy of someone else's ledger; %s is yours" % lid)
+            cfg = _cfg()
+            own_folder = (cfg.get(lid) or {}).get("path")   # a notes folder you pointed it at (--path) is never deleted
+            root = ldir(lid)
+            if cfg.pop(lid, None) is not None:
+                _save_cfg(cfg)
+            if os.path.isdir(root) and not own_folder:
+                shutil.rmtree(root)
+            print(json.dumps({"forgot": lid}) if a.json else
+                  "Forgot %s (the registry never had it)%s." % (lid, "" if own_folder else "; its local folder is deleted"))
+            return 0
         if not os.path.isdir(ldir(lid)):
             raise LpError("no local copy of %s" % lid)
         shutil.rmtree(ldir(lid))
         print(json.dumps({"forgot": lid}) if a.json else "Deleted the local copy of %s." % lid)
         return 0
+    if act == "delete":
+        return _delete_ledger(a)
     if act in ("accept", "reject"):
         if not a.name:
             raise LpError("usage: logicpacks ledger %s <invite id>  (see: logicpacks ledger invites)" % act)
         r = reg().post("/v1/invites/%s/%s" % (a.name, act), {})
+        from . import simple
+        simple._cache_count(None)      # the "N invites" line before each command: asked again, not shown from the old count
         if act == "accept" and r.get("kind") == "ledger":
             res = sync(r["target"], quiet=True)
             print(json.dumps(dict(r, sync=res)) if a.json else "Joined ledger %s (%s). %d notes at %s" % (
@@ -527,7 +580,44 @@ def cmd_ledger(a):
         if a.json:
             print(json.dumps({"synced": out}, indent=2))
         return 0
-    raise LpError("ledger: ls | new | share | unshare | invites | accept | reject | sync")
+    raise LpError("ledger: ls | new | share | unshare | invites | accept | reject | sync | forget | delete")
+
+
+def _delete_ledger(a):
+    """Your own ledger, for good: off the registry (notes, members, pending invites) and its copy here. A folder that was adopted
+    with --path is the person's own notes folder: it is only unlinked, never deleted."""
+    if not a.name:
+        raise LpError("usage: logicpacks ledger delete <ledger> --yes")
+    lid = ref(a.name)
+    if lid.split("/")[0] != me():
+        raise LpError("only the owner deletes a ledger; %s is someone else's (drop your copy: logicpacks ledger forget %s)" % (lid, lid))
+    if not getattr(a, "yes", False):
+        raise LpError("this deletes %s and all its notes%s. Run again with --yes" % (lid, "" if is_local(lid) else " for everyone it is shared with"), code=2)
+    out = {"deleted": lid, "registry": False, "local_copy": None}
+    if not is_local(lid):
+        try:
+            reg().request("DELETE", "/v1/ledgers/" + lid, auth=True)
+            out["registry"] = True
+        except LpError as e:
+            if "404" not in str(e):   # already gone there: still tidy up here
+                raise
+    cfg = _cfg()
+    root, adopted = ldir(lid), bool((cfg.get(lid) or {}).get("path"))
+    mine = os.path.realpath(util.path("ledgers"))
+    if os.path.isdir(root) and not adopted and os.path.realpath(root).startswith(mine + os.sep):
+        shutil.rmtree(root)
+        out["local_copy"] = "deleted"
+    elif os.path.isdir(root):
+        out["local_copy"] = "kept (your own folder): " + root
+    if lid in cfg:
+        cfg.pop(lid)
+        _save_cfg(cfg)
+    if a.json:
+        print(json.dumps(out))
+    else:
+        print("Deleted ledger %s%s.%s" % (lid, " from the registry" if out["registry"] else "",
+                                         (" Local folder %s" % out["local_copy"]) if out["local_copy"] and out["local_copy"] != "deleted" else ""))
+    return 0
 
 
 # ------------------------------------------------------------------------------------------------ notes
@@ -727,7 +817,16 @@ def cmd_note(a):
         _after_write(lid, "dump into inbox")
         print(json.dumps({"ledger": lid, "note": "inbox-%s" % day}) if a.json else "Dumped into %s:inbox-%s" % (lid, day))
         return 0
-    raise LpError("note: add | edit | read | search | dump | ls")
+    if act == "rm":
+        need_role(lid, "write")
+        if not is_local(lid):
+            sync(lid, quiet=True)      # the newest copy first, so the delete goes against what the registry has
+        n = find_note(lid, " ".join(a.args))
+        os.remove(os.path.join(ldir(lid), n["path"]))
+        _after_write(lid, "note rm: %s" % n["note"])     # a shared ledger: the sync sends the delete
+        print(json.dumps({"ledger": lid, "deleted": n["note"]}) if a.json else "Deleted %s:%s" % (lid, n["note"]))
+        return 0
+    raise LpError("note: add | edit | read | search | dump | ls | rm")
 
 
 # ------------------------------------------------------------------------------------------------ comments
@@ -803,6 +902,11 @@ def cmd_comment(a):
             return 0
         lname, note = target.split(":", 1) if ":" in target else (a.ledger, target)
         lid = ref(lname)
+        if not is_local(lid):   # like note read: members' new comments are on the registry, not in the local copy yet
+            try:
+                sync(lid, quiet=True, timeout=8)
+            except LpError as e:
+                sys.stderr.write("lp: showing the local copy (sync failed: %s)\n" % str(e)[:160])
         n = find_note(lid, note)
         cs = comments_of(lid, n["note"])
         print(json.dumps({"ledger": lid, "note": n["note"], "comments": cs}, indent=2) if a.json else
@@ -869,8 +973,9 @@ def cmd_inbox(a):
 
 def add_parsers(sub):
     x = sub.add_parser("ledger", help="ledgers: shared notebooks for people and their agents (ls | new | share | unshare | invites | "
-                                      "accept | reject | sync)")
-    x.add_argument("action", nargs="?", choices=["ls", "new", "share", "unshare", "invites", "accept", "reject", "sync", "cherry-alias", "forget"])
+                                      "accept | reject | sync | forget | delete)")
+    x.add_argument("action", nargs="?", choices=["ls", "new", "share", "unshare", "invites", "accept", "reject", "sync", "cherry-alias", "forget",
+                                                 "delete"])
     x.add_argument("name", nargs="?", help="ledger (main | core | @owner/slug) or invite id")
     x.add_argument("--to", help="share: @handle")
     x.add_argument("--from", dest="frm", help="unshare: @handle")
@@ -881,10 +986,11 @@ def add_parsers(sub):
     x.add_argument("--sync", action="store_true", help="new main: sync it through the registry too")
     x.add_argument("--core", action="store_true", help="new: create the public core ledger logicpacks/core (admins)")
     x.add_argument("--all", action="store_true")
+    x.add_argument("--yes", action="store_true", help="delete: yes, delete this ledger of yours and its notes")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=cmd_ledger)
-    x = sub.add_parser("note", help="notes in a ledger: add | edit | read | search | dump | ls")
-    x.add_argument("action", nargs="?", choices=["add", "edit", "read", "search", "dump", "ls"])
+    x = sub.add_parser("note", help="notes in a ledger: add | edit | read | search | dump | ls | rm")
+    x.add_argument("action", nargs="?", choices=["add", "edit", "read", "search", "dump", "ls", "rm"])
     x.add_argument("args", nargs="*", help="title, note name, query or dump text")
     x.add_argument("--ledger", help="main (default) | core | @owner/slug")
     x.add_argument("--category")

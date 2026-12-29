@@ -157,7 +157,7 @@ def build_parser(want=None, _record=None):
     """The lp parser. want: a set of top-level command names; only those get real parsers and only the modules that
     register them are imported (lp/cmdindex.py, made by scripts/gen_cmdindex.py, says which module registers what).
     _record: a dict the index generator fills with {registrar: [names it added]}."""
-    p = argparse.ArgumentParser(prog="lp", description="LogicPacks Spaces: packs, spaces and sealed keys for AI agents.")
+    p = argparse.ArgumentParser(prog=_prog(), description="LogicPacks Spaces: packs, spaces and sealed keys for AI agents.")
     p.add_argument("--version", action="version", version="lp " + __version__)
     real = p.add_subparsers(dest="cmd")
     sub = _Sub(real, set(want) if want is not None else None)
@@ -376,7 +376,9 @@ def build_parser(want=None, _record=None):
     x.add_argument("name")
     x.add_argument("--provider")
     x.add_argument("--hosts", help="comma-separated hosts the key may be sent to (e.g. api.openai.com,*.openai.com)")
-    x.add_argument("--packs", help="comma-separated packs allowed to use it (default: any)")
+    x.add_argument("--packs", help="comma-separated packs allowed to use it (default: any). Each is stored as space/pack: "
+                   "a bare name, @handle/pack or folder path is resolved to the one local pack it names, so the key "
+                   "works however lp run names that pack and never for a same-named pack from another space")
     x.add_argument("--rate", type=int, default=0, help="max requests per minute (0 = no limit)")
     x.add_argument("--force", action="store_true", help="replace an existing key")
     x.add_argument("--no-sync", action="store_true", help="do not send masked metadata to the registry")
@@ -390,7 +392,7 @@ def build_parser(want=None, _record=None):
     x = ks.add_parser("policy", help="change a key's hosts/packs/rate (signed locally)")
     x.add_argument("name")
     x.add_argument("--hosts")
-    x.add_argument("--packs")
+    x.add_argument("--packs", help="comma-separated packs, stored as space/pack (see lp key add --help)")
     x.add_argument("--rate", type=int)
     x.add_argument("--header", help="header(s) the key goes in besides Authorization, for sandboxed people (e.g. x-api-key)")
     x.add_argument("--query", help="query parameter(s) the key goes in, for sandboxed people (e.g. key)")
@@ -403,10 +405,11 @@ def build_parser(want=None, _record=None):
     x = sub.add_parser("keys", help="agent overlay: which keys each space/pack can use (masked); `keys rules`: the rule names "
                                     "that apply to you on keys shared with you; also `keys status`, `keys host install user@host`, "
                                      "`keys managed on KEY`, `keys cap KEY @who --usd 5`")
-    x.add_argument("action", nargs="?", choices=["rules"])
+    # status/host/managed/cap/caps run before argparse (main(), lp/keyhostcmds.py); listed here so usage and errors name them
+    x.add_argument("action", nargs="?", choices=["rules"] + list(KEYS_SUB))
     x.add_argument("--json", action="store_true")
     x.add_argument("--pack")
-    x.set_defaults(fn=lambda a: _ovc.cmd_keys_rules(a) if a.action == "rules" else _lazy("keycmds", "keys_overlay")(a))
+    x.set_defaults(fn=_keys_cmd)
     if _ovc is not None:
         reg("overlaycmds", lambda: _ovc.add_parsers(sub), touches=("key", "keys"))
 
@@ -521,7 +524,7 @@ def build_parser(want=None, _record=None):
     x.add_argument("name")
     x.add_argument("--from", dest="frm")
     x.set_defaults(fn=_lazy("keycmds", "revoke"))
-    x = sub.add_parser("grants", help="list grants (given and received)")
+    x = sub.add_parser("grants", help="key grants: vault keys you lent (lp key give, lp share) or were lent; credit grants are on logicpacks.io/access")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=_lazy("keycmds", "grants"))
     x = sub.add_parser("login", help="sign in to LogicPacks in the browser; this computer gets its own key (deploy, agent, MCP, CI). "
@@ -639,6 +642,16 @@ def _early(av):
     return None
 
 
+def _keys_cmd(a):
+    if a.action == "rules":
+        from . import overlaycmds
+        return overlaycmds.cmd_keys_rules(a)
+    if a.action in KEYS_SUB:   # reached only with options before the action (lp keys --json status)
+        from . import keyhostcmds
+        return keyhostcmds.dispatch([a.action] + (["--json"] if a.json else []))
+    return _lazy("keycmds", "keys_overlay")(a)
+
+
 def _machine_env(path="/etc/lpm/env"):
     """Inside a LogicPacks machine: LPD_TOKEN, LP_MACHINE and LP_HANDLE from the machine's own env file when this shell
     did not load it (a terminal that is not a login shell, e.g. the Workspace's integrated terminal)."""
@@ -655,7 +668,7 @@ def _machine_env(path="/etc/lpm/env"):
 
 def _top_parser(idx):
     """The top-level parser with one empty stub per command (help lines from lp/cmdindex.py): prints the same `lp --help`."""
-    p = argparse.ArgumentParser(prog="lp", description="LogicPacks Spaces: packs, spaces and sealed keys for AI agents.")
+    p = argparse.ArgumentParser(prog=_prog(), description="LogicPacks Spaces: packs, spaces and sealed keys for AI agents.")
     p.add_argument("--version", action="version", version="lp " + __version__)
     sub = p.add_subparsers(dest="cmd")
     for name, aliases, h, listed in idx.TOP:
@@ -680,10 +693,45 @@ def _parser_for(av, idx):
     return p
 
 
+def _prog():
+    from . import util
+    return util.cmd_name()      # "usage: logicpacks ..." when that is the command that works here
+
+
+class _CmdNames:
+    """stdout/stderr that write each command to type as cmd_name() (`logicpacks ...` where `lp` is the printer)."""
+    def __init__(self, s, err):
+        self._s, self._err = s, err
+
+    def write(self, text):
+        from . import util
+        text = util.say_cmd(text)
+        if self._err and text.startswith("lp: "):     # "lp: <error>": the name that was typed
+            text = "logicpacks: " + text[4:]
+        return self._s.write(text)
+
+    def __getattr__(self, k):
+        return getattr(self._s, k)
+
+
+def _name_streams(av):
+    from . import util
+    if av[:1] in (["run"], ["keyd"], ["ssh"], ["keyhost"]) or util.cmd_name() == "lp":   # run: the command's own output, as is
+        return
+    if not isinstance(sys.stdout, _CmdNames):
+        sys.stdout = _CmdNames(sys.stdout, False)
+    if not isinstance(sys.stderr, _CmdNames):
+        sys.stderr = _CmdNames(sys.stderr, True)
+
+
 def main(argv=None):
     _utf8_streams()
     _machine_env()
     av = list(sys.argv[1:] if argv is None else argv)
+    try:
+        _name_streams(av)     # before lp_first_on_path() puts lp's own shim first on PATH
+    except Exception:
+        pass
     if av and av[0] == "ssh":   # lp ssh (lp/sshcmd.py): its own small parser; ssh starts `lp ssh --proxy` once per connection
         from . import sshcmd
         try:

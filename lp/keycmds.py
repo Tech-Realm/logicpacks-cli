@@ -41,6 +41,27 @@ def _csv(s):
     return [x.strip() for x in (s or "").split(",") if x.strip()]
 
 
+def scope_packs(s):
+    """--packs as stored: each pack as its space/pack id (a bare name, @handle/pack or folder path of a pack on this
+    computer is resolved now), so the scope means that one pack, not any pack with the same name."""
+    from . import packs
+    out = []
+    for x in _csv(s):
+        r = packs.norm_ref(x)
+        try:
+            pid = packs.pack_id(packs.resolve_pack(r, fetch=False))
+        except LpError as e:
+            if "several spaces" in str(e):
+                raise LpError("--packs %s: %s" % (x, e))
+            if "/" not in r:
+                raise LpError("--packs %s: no pack of that name on this computer; name it as space/pack "
+                              "(e.g. @handle/pack or <space>/%s)" % (x, r))
+            pid = r   # a space/pack not fetched here yet: kept as named
+        if pid not in out:
+            out.append(pid)
+    return out
+
+
 def read_value(name):
     if sys.stdin is not None and not sys.stdin.isatty():
         v = sys.stdin.read()
@@ -82,11 +103,12 @@ def key_add(a):
     meta = v.meta()
     if name in meta and not a.force:
         raise LpError("%s exists (use --force to replace, or lp key kill %s)" % (name, name))
+    scope = scope_packs(a.packs)   # before the value is read: a bad --packs stops here
     value = read_value(name)
     provider = (a.provider or "").lower() or None
     hosts = _csv(a.hosts) or PROVIDER_HOSTS.get(provider or "", [])
     m = {"placeholder": (meta.get(name) or {}).get("placeholder") or "lp_sealed_" + secrets.token_hex(10),
-         "hint": scan.mask(value), "provider": provider, "hosts": hosts, "packs": _csv(a.packs), "rate": a.rate,
+         "hint": scan.mask(value), "provider": provider, "hosts": hosts, "packs": scope, "rate": a.rate,
          "created": util.now()}
     v.put(name, value, m)
     del value
@@ -132,7 +154,7 @@ def key_policy(a):
     if a.hosts is not None:
         m["hosts"] = _csv(a.hosts)
     if a.packs is not None:
-        m["packs"] = _csv(a.packs)
+        m["packs"] = scope_packs(a.packs)
     if a.rate is not None:
         m["rate"] = a.rate
     if getattr(a, "header", None) is not None:
@@ -424,4 +446,10 @@ def grants(a):
     for g in out.get("received", []):
         st = "revoked" if g["revoked"] else ("expired" if g["exp"] <= util.now() else "active")
         print("received %-24s <- %-16s %-8s %-22s %s" % (g["key"], g["owner"], st, _exp(g["exp"]), g["id"]))
+    if out.get("registry_error"):
+        sys.stderr.write("lp: grants on the registry not read: %s\n" % out["registry_error"])
+    if not local and not out.get("given") and not out.get("received"):
+        print("no key grants (keys you lent with `lp key give`, or keys lent to you)."
+              + ("" if client.have_identity() else " Grants given on the registry show after `lp login --handle <name>`.")
+              + "\nCredit grants (AI, GPU) are on logicpacks.io/access; `logicpacks credits` shows your balance.")
     return 0

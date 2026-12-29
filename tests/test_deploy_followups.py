@@ -132,6 +132,40 @@ class Rollback(unittest.TestCase):
         self.assertIn("DB_URL changed since release 4", out)
 
 
+class RollbackParts(unittest.TestCase):
+    """r2-deploy-rollback-site-to-moves-both: --site-to N moved the backend too, --to N the frontend too."""
+    def go(self, site_none=False, **opts):
+        calls = []
+
+        def lpd(method, path, body=None, **k):
+            calls.append((path.split("?")[0], body))
+            if "/site/" in path:
+                if site_none:
+                    raise LpError("no earlier site release")
+                return {"ok": True, "release": (body or {}).get("release", 1), "url": "u"}
+            return {"ok": True, "release": (body or {}).get("release", 1), "url": "u"}
+        a = argparse.Namespace(**dict(dict(branch=None, to=None, site_to=None, frontend_only=False, backend_only=False, app="shop", path="."), **opts))
+        with mock.patch.object(D, "lpd", side_effect=lpd), mock.patch.object(D, "_app_for", return_value="shop"), mock.patch.object(D, "_pages_ok", return_value=False):
+            r = capture(D.cmd_rollback, a, js=False)
+        return r[0], calls
+
+    def test_site_to_moves_only_the_frontend(self):
+        r, calls = self.go(site_to=1)
+        self.assertEqual((r, calls), (0, [("/v1/apps/shop/site/rollback", {"release": 1})]))
+
+    def test_to_moves_only_the_backend(self):
+        r, calls = self.go(to=2)
+        self.assertEqual((r, calls), (0, [("/v1/apps/shop/rollback", {"release": 2})]))
+
+    def test_both_or_neither_move_both(self):
+        self.assertEqual(len(self.go(to=2, site_to=1)[1]), 2)
+        self.assertEqual(len(self.go()[1]), 2)
+
+    def test_the_asked_part_failing_is_not_exit_0(self):
+        r, calls = self.go(site_to=1, site_none=True)
+        self.assertEqual(r, 1)
+
+
 def tree(files):
     d = tempfile.mkdtemp(prefix="lp-mono-")
     for p, body in files.items():

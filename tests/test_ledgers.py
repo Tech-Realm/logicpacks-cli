@@ -130,6 +130,51 @@ class Ledgers(unittest.TestCase):
         open(os.path.join(led, "creds.md"), "w").write("# creds\n\nOPENAI_API_KEY={{key:OPENAI_API_KEY}}\n")
         w.lp("ledger", "share", "ops", "--to", "@ahmed_test")
 
+    def test_2b_refused_create_leaves_nothing(self):
+        """e2e r1-packs-ledger-refused-create-orphan: a create the registry refuses leaves no folder and no config entry;
+        an orphan an older lp left behind is marked in ledger ls and `ledger forget` clears it."""
+        w = self.w
+        r = w.lp("ledger", "new", "refused-x", "--title", "token " + FAKE, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn(FAKE, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(w.home, "ledgers", "ada_test", "refused-x")))
+        cfg = json.load(open(os.path.join(w.home, "config.json")))
+        self.assertNotIn("ada_test/refused-x", cfg.get("ledgers") or {})
+        self.assertNotIn("ada_test/refused-x", [x["id"] for x in js(w.lp("ledger", "ls", "--json"))["ledgers"]])
+        # what lp <= 1.0.38 left behind: a folder and a config entry for a ledger the registry never made
+        d = os.path.join(w.home, "ledgers", "ada_test", "orphan-x")
+        os.makedirs(os.path.join(d, ".git"))
+        cfg.setdefault("ledgers", {})["ada_test/orphan-x"] = {"local": False}
+        json.dump(cfg, open(os.path.join(w.home, "config.json"), "w"))
+        ls = w.lp("ledger", "ls").stdout
+        self.assertIn("not on the registry", [x for x in ls.splitlines() if "orphan-x" in x][0])
+        w.lp("ledger", "forget", "orphan-x")
+        self.assertFalse(os.path.exists(d))
+        self.assertNotIn("ada_test/orphan-x", json.load(open(os.path.join(w.home, "config.json"))).get("ledgers") or {})
+        self.assertNotIn("ada_test/orphan-x", w.lp("ledger", "ls").stdout)
+        # a ledger of yours that the registry has is still never forgotten
+        w.lp("ledger", "new", "kept-x")
+        r = w.lp("ledger", "forget", "kept-x", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("is yours", r.stderr)
+        self.assertTrue(os.path.isdir(os.path.join(w.home, "ledgers", "ada_test", "kept-x")))
+
+    def test_2c_comment_ls_syncs_first(self):
+        """e2e r1-packs-comment-ls-stale-cache: the owner's comment ls shows a member's new comment without a note read."""
+        w, h = self.w, self.h
+        w.lp("ledger", "new", "cmt-x")
+        w.lp("note", "add", "First note", "--ledger", "cmt-x", "--body", "hello")
+        w.lp("ledger", "share", "cmt-x", "--to", "@ahmed_test", "--role", "comment")
+        inv = [i for i in js(h.lp("ledger", "invites", "--json"))["incoming"] if i["target"] == "ada_test/cmt-x"]
+        h.lp("ledger", "accept", inv[0]["id"])
+        self.assertIn("no comments", w.lp("comment", "ls", "ada_test/cmt-x:first-note").stdout)
+        h.lp("comment", "add", "ada_test/cmt-x:first-note", "member comment marker-88")
+        self.assertIn("marker-88", w.lp("comment", "ls", "ada_test/cmt-x:first-note").stdout)
+        h.lp("comment", "add", "ada_test/cmt-x:first-note", "second comment marker-99")
+        out = w.lp("comment", "ls", "ada_test/cmt-x:first-note").stdout
+        self.assertIn("marker-88", out)
+        self.assertIn("marker-99", out)
+
     def test_3_core_ledger(self):
         a, h = self.adm, self.h
         a.lp("ledger", "new", "--core")

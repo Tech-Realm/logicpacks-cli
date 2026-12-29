@@ -42,6 +42,7 @@ Codex asks for approval before tools that aren't read-only. For non-interactive 
 | `note_read(note, ledger?)` | yes | one note with its comment thread |
 | `note_add(title, body?, ledger?, category?, tags?)` | no | add a note (default: main ledger, category Inbox); secrets refused |
 | `note_dump(text, ledger?)` | no | append raw text/logs to today's inbox note |
+| `note_delete(note, ledger?)` | no | delete one note, asking the user first (this computer's MCP server, not the hosted one) |
 | `comment_add(target, text, kind?, ledger?, closes?)` | no | comment / issue / fix / run on a note or a pack (`space/pack@ver`) |
 | `inbox(all?)` | yes | new comments, issues, fixes, notes and invites |
 | `ledger_share(ledger, user, role?)` | no | invite @someone to a ledger (they accept first) |

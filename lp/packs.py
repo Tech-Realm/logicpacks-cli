@@ -51,34 +51,115 @@ def local_packs():
                    "env": needs.get("env") or [], "tools": needs.get("tools") or [], "path": p, "source": "local"}
 
 
-def resolve_pack(ref):
-    """Find a pack dir from a path, 'space/pack' or a bare pack name."""
+def handle_space(h):
+    """The space `lp push` uses for @handle: <handle>-packs (simple.default_space_id)."""
+    return "%s-packs" % h.replace("_", "-")
+
+
+def norm_ref(ref):
+    """'@handle/pack' (what lp push prints) and '@handle/packs/pack' -> '<handle>-packs/pack'; anything else as given."""
+    r = (ref or "").strip()
+    if r.startswith("@") and "/" in r:
+        h, _, rest = r[1:].partition("/")
+        if rest.count("/") == 1:   # @handle/packs/pack: the handle's space spelled out
+            s, _, rest = rest.partition("/")
+            return "%s-%s/%s" % (h.replace("_", "-"), s, rest)
+        return "%s/%s" % (handle_space(h), rest)
+    return r
+
+
+def _find_in(space, name, fetch=True):
+    hits = [p for p in local_packs() if p["name"] == name and p["space"] == space]
+    if hits or not fetch or os.environ.get("LP_NO_FETCH"):
+        return hits[0]["path"] if hits else None
+    try:
+        from . import simple
+        d, got, _ = simple.fetch_space(space, only_pack=name)
+        if os.path.isfile(os.path.join(d, name, "pack.yaml")):
+            return os.path.join(d, name)
+        got = _clone_repo(space)   # spaces published as git repos (no uploaded bundles)
+        if got and os.path.isfile(os.path.join(got, name, "pack.yaml")):
+            return os.path.join(got, name)
+    except Exception:
+        pass
+    return None
+
+
+def resolve_pack(ref, fetch=True):
+    """Find a pack dir from a path, 'space/pack', '@handle/pack' (as lp push prints it), 'handle/pack' or a bare name.
+    fetch=False looks only at this computer (no registry, no clone)."""
     if os.path.isfile(os.path.join(ref, "pack.yaml")):
         return os.path.abspath(ref)
-    space = None
-    name = ref
+    ref = norm_ref(ref)
     if "/" in ref:
         space, name = ref.split("/", 1)
-    hits = [p for p in local_packs() if p["name"] == name and (space is None or p["space"] == space)]
-    if not hits and space and not os.environ.get("LP_NO_FETCH"):
-        try:
-            from . import simple
-            d, got, _ = simple.fetch_space(space, only_pack=name)
-            if os.path.isfile(os.path.join(d, name, "pack.yaml")):
-                return os.path.join(d, name)
-            got = _clone_repo(space)   # spaces published as git repos (no uploaded bundles)
-            if got and os.path.isfile(os.path.join(got, name, "pack.yaml")):
-                return os.path.join(got, name)
-        except Exception:
-            pass
+        got = _find_in(space, name, fetch)
+        if not got and not space.endswith("-packs") and re.match(r"^[a-z0-9_-]+$", space):
+            alt = handle_space(space)   # handle/pack: the @handle's own space
+            got = _find_in(alt, name, fetch)
+            if got or space.replace("-", "_") == (util.config().get("handle") or "").replace("-", "_"):
+                space = alt
+        if got:
+            if fetch:   # running it: say when its space was unshared and this is the local copy
+                __import__("lp.simple", fromlist=["x"]).removed_note(got)
+            return got
+        own = util.config().get("handle")
+        if own and space == handle_space(own):
+            raise LpError("no pack %s/%s: your space %s has no pack named %s (`lp packs` lists yours; push it with "
+                          "`lp push <folder>`)." % (space, name, space, name))
+        # asked the registry too: it isn't listed (removed, never public, or not shared with this account)
+        raise LpError("no pack %s/%s: it isn't listed, or isn't shared with you. Search with `lp pack find <words>`, "
+                      "or pass the path of a pack folder." % (space, name))
+    hits = [p for p in local_packs() if p["name"] == ref]
     if not hits:
-        if space:   # asked the registry too: it isn't listed (removed, never public, or not shared with this account)
-            raise LpError("no pack %s: it isn't listed, or isn't shared with you. Search with `lp pack find <words>`, "
-                          "or pass the path of a pack folder." % ref)
         raise LpError("no pack named %r on this computer. Name it as space/pack, or pass the path of a pack folder." % ref)
     if len(hits) > 1:
         raise LpError("pack %r is in several spaces: %s (use space/pack)" % (ref, ", ".join(h["space"] for h in hits)))
+    if fetch:   # running it (not a key-scope lookup): say when its space was unshared and this is the local copy
+        __import__("lp.simple", fromlist=["x"]).removed_note(hits[0]["path"])
     return hits[0]["path"]
+
+
+def pack_id(pdir):
+    """The one name of a pack folder: 'space/pack' (its space.yaml id and pack.yaml name); the bare name outside a space."""
+    try:
+        name = (yamlish.load_file(os.path.join(pdir, "pack.yaml")) or {}).get("name")
+    except Exception:
+        name = None
+    name = str(name or os.path.basename(os.path.abspath(pdir)))
+    d = os.path.dirname(os.path.abspath(pdir))
+    while d and d != os.path.dirname(d):
+        if os.path.isfile(os.path.join(d, "space.yaml")):
+            try:
+                sid = (yamlish.load_file(os.path.join(d, "space.yaml")) or {}).get("id")
+            except Exception:
+                sid = None
+            return "%s/%s" % (sid or os.path.basename(d), name)
+        d = os.path.dirname(d)
+    return name
+
+
+def scope_id(ref):
+    """A key's --packs entry or a run's pack, as one comparable id. space/pack (and @handle/pack) as named; a folder path
+    or a bare name -> the local pack it names. A bare name that is on no space here, or on several, stays as typed, so it
+    matches only a run that names the same lone pack the same way, never a same-named pack from another space."""
+    r = norm_ref(str(ref or ""))
+    if not r:
+        return None
+    if r.count("/") == 1 and not os.path.isdir(r):
+        return r
+    try:
+        return pack_id(resolve_pack(r, fetch=False))
+    except (LpError, OSError):
+        return r
+
+
+def scope_ok(scope, pack):
+    """Is a run of `pack` allowed by a key's --packs scope (empty scope: any pack, or none)?"""
+    if not scope:
+        return True
+    want = scope_id(pack)
+    return bool(want) and any(scope_id(e) == want for e in scope)
 
 
 META_FILES = {"space.yaml", "README.md", "AGENTS.md", "INDEX.md", ".gitignore", ".lp-bundle.json"}
@@ -256,7 +337,7 @@ def run_checks(pack_dir, only=None, use_keys=True, out=sys.stdout, extra_env=Non
     if use_keys and env_names:
         try:
             from . import runner
-            extra, note = runner.prepare_env(env_names, pack=pd.get("name"))
+            extra, note = runner.prepare_env(env_names, pack=pack_id(pack_dir))
             env.update(extra)
         except Exception as e:
             note = "keys not prepared (%s); checks run without placeholders" % e
@@ -321,7 +402,7 @@ def check(a):
         print(rep.text())
         raise LpError("pack does not lint; fix it before running checks")
     from . import consent, runner
-    consent.ensure(a.pack if "/" in a.pack else None, path, yamlish.load_file(os.path.join(path, "pack.yaml")) or {},
+    consent.ensure(pack_id(path), path, yamlish.load_file(os.path.join(path, "pack.yaml")) or {},
                    also=runner._steps(path))
     out = open(os.devnull, "w") if a.json else sys.stdout
     from . import routes as routemod, maintain

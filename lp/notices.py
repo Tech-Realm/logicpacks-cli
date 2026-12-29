@@ -11,6 +11,7 @@ import time
 from . import util
 
 NOTICE_TTL = 3600
+PENDING_TTL = 60
 BG_WAIT = 0.5
 _THREADS = []
 
@@ -40,6 +41,8 @@ def invites():
     if not _have_identity(c):
         return
     ttl = float(os.environ.get("LP_NOTICE_CACHE", NOTICE_TTL))
+    if c.get("invites_pending"):    # a line is being shown: ask sooner, so one that was cancelled or taken elsewhere goes away
+        ttl = min(ttl, PENDING_TTL)
     if time.time() - c.get("invites_checked", 0) > ttl:
         def refresh():
             try:

@@ -95,7 +95,9 @@ def cmd_prices(a):
     if D.OUT["json"]:
         return _out(d)
     u = money.usd()
-    print("GPU prices, updated %s, in %s per hour." % (d.get("updated_iso") or "-", "dollars" if u else "credits"))
+    print("GPU prices: what hosts ask for one GPU now, updated %s, in %s per hour. A launch on our credits is billed at the host it gets,\n"
+          "rounded up to whole credits an hour: `logicpacks gpu price --gpu 3060` gives that figure before anything starts."
+          % (d.get("updated_iso") or "-", "dollars" if u else "credits"))
     print("%-11s %5s %10s %10s %6s  %s" % ("GPU", "VRAM", "LOWEST/H", "MEDIAN/H", "AVAIL", "GRANT"))
 
     def h(r, which):
@@ -135,8 +137,21 @@ def cmd_login(a):
     return _out(d, "Signed in as @%s." % d["handle"])
 
 
+def _for_keys(path, hint):
+    """api("GET"/"POST", path) on a route that refuses LogicPacks keys (403 not_for_keys; the server's allowlist): its words and code stay,
+    plus where a key can see the same."""
+    def call(method, body=None):
+        try:
+            return api(method, path, body)
+        except LpError as e:
+            if getattr(e, "kind", None) == "not_for_keys":
+                e.args = ("%s\n%s" % (e, hint),) + e.args[1:]
+            raise
+    return call
+
+
 def cmd_credits(a):
-    d = api("GET", "/credits")
+    d = _for_keys("/credits", "With a key, `logicpacks gpu price --gpu 3060` shows your GPU credits; logicpacks.io/gpu shows them too.")("GET")
     for k in ("usd_equivalent", "unit"):   # servers may still send a value in money: GPU credits are GPU time
         d.pop(k, None)
     if D.OUT["json"]:
@@ -170,7 +185,7 @@ def cmd_grant(a):
         if a.id:
             d = api("GET", "/grants/" + a.id, auth=False)
             return _out(d, _grant_line(d))
-        d = api("GET", "/grants")
+        d = _for_keys("/grants", "Your grants: https://logicpacks.io/gpu (signed in), or `logicpacks gpu grant status <id>` with a grant's id.")("GET")
         if D.OUT["json"]:
             return _out(d)
         if not d["grants"]:
@@ -179,7 +194,7 @@ def cmd_grant(a):
             print(_grant_line(x))
         return 0
     if g == "claim":
-        d = api("POST", "/grants/%s/claim" % a.id)
+        d = _for_keys("/grants/%s/claim" % a.id, "Claim it on https://logicpacks.io/gpu/status?id=%s, signed in." % a.id)("POST")
         return _out(d, "%s\nBalance: %d GPU credits." % (_grant_line(d), d.get("balance", 0)))
     raise LpError("usage: logicpacks gpu grant apply|status|claim")
 
@@ -476,6 +491,15 @@ def _launch_sponsored(a, body):
             sys.stderr.write("%s\n" % e)
 
 
+def _rate(d):
+    """The per-hour rate of a launch on our credits: the server's credits_per_hour, the figure it quotes and bills (the host's price, rounded
+    up to whole credits). The host's price (dph) only from a server that does not send it, and in dollars for LP_MONEY=usd (operators)."""
+    c = d.get("credits_per_hour")
+    if c is None or isinstance(c, bool) or money.usd():
+        return money.money(d.get("dph") or 0, "/h")
+    return money.cr(float(c) * money.CREDIT_USD, "/h")
+
+
 def _traffic(d):
     """The warning of a running launch (from 50% of its traffic limit) and how to copy the files; empty before that."""
     t = d.get("traffic") or {}
@@ -584,7 +608,7 @@ def launch_credits(a):
         if why:
             d = dict(d, error=why)
     _out(d, "%s: %s %s at %s, up to %d min. %s%s" % (
-        d["id"], d["state"], d["gpu"], money.money(d["dph"], "/h"), d["minutes"], "\n  ".join(_progress(d)) or (d.get("message") if (d["state"] == "running" and not d.get("connect_note")) or ended else "") or "",   # an ended launch is not "Starting ..." any more
+        d["id"], d["state"], d["gpu"], _rate(d), d["minutes"], "\n  ".join(_progress(d)) or (d.get("message") if (d["state"] == "running" and not d.get("connect_note")) or ended else "") or "",   # an ended launch is not "Starting ..." any more
         _way_in(d) + (("\n  ended: " + d["end_reason"]) if d.get("end_reason") and not why else "") + _keep(d) + _traffic(d)))
     if why:
         sys.stdout.flush()
@@ -627,15 +651,19 @@ def cmd_status(a):
     if getattr(a, "safe", False):        # for a screen that others can see: no address, no id, nothing new by accident
         if not a.id:
             raise LpError("--safe needs the id of a GPU", code=2)
-        st = _session(a, lambda g: g.status())
+        st = _session(a, lambda g: g.status(), alive=False)   # a stopped GPU says so (ended), not the SDK's "start a new one"
         return _out({k: st.get(k) for k in SAFE}, str(st))
     if a.id and a.id.startswith("gl_"):
         d = api("GET", "/launch/" + a.id)
         return _out(d, "%s %s %s %s, %s min, billed %s credits%s%s" % (
-            d["id"], d["state"], d["gpu"], money.money(d["dph"] or 0, "/h"), d.get("minutes"), d.get("billed"),
+            d["id"], d["state"], d["gpu"], _rate(d), d.get("minutes"), d.get("billed"),
             _way_in(d), (("\n  ended: " + d["end_reason"]) if d.get("end_reason") else "") + "".join("\n  " + t for t in _progress(d)) + _keep(d) + _traffic(d)))
     out = {"grant_launches": [], "own_account": []}
-    signed = bool(_signed_in())
+    try:
+        # the same sign-ins `gpu launch` and `gpu credits` use: a deploy token, the lp login key or LOGICPACKS_API_KEY
+        signed = bool(_tok() or D.lpd_token())
+    except LpError as e:
+        signed, out["signed_in"], why = False, False, str(e)
     if signed:
         try:
             out["grant_launches"] = api("GET", "/launch")["launches"]
@@ -649,12 +677,16 @@ def cmd_status(a):
                                "deadline": r.get("deadline")} for r in store.live_records() if r.get("provider") == "vast"]
     except Exception:
         pass
+    if not signed and not out["own_account"]:   # nothing to list here, and the server was not asked: say why, not "no GPUs"
+        if D.OUT["json"]:
+            _out(dict(out, error=why))
+        raise LpError(why)
     if D.OUT["json"]:
         _out(out)
         return 2 if out.get("grant_error") else 0
     live = [r for r in out["grant_launches"] if r.get("state") in ("creating", "running")]      # every live one, however long the list
     for r in live + [r for r in out["grant_launches"] if r not in live][:max(0, 10 - len(live))]:
-        print("logicpacks %s %-9s %-9s %s billed %s cr %s" % (r["id"], r["state"], r["gpu"], money.money(r["dph"] or 0, "/h"), r.get("billed"),
+        print("logicpacks %s %-9s %-9s %s billed %s cr %s" % (r["id"], r["state"], r["gpu"], _rate(r), r.get("billed"),
                                                                ((_way_in(r) or "") if r.get("ssh") else r.get("end_reason") or "") + "".join("\n  " + t for t in _progress(r)) + _keep(r) + _traffic(r)))
     for r in out["own_account"]:
         print("own acct  %s %-9s %-9s %s" % (r["id"], r["state"], r.get("gpu") or "-", money.money(r.get("dph") or 0, "/h")))
@@ -663,23 +695,31 @@ def cmd_status(a):
         return 2
     if not out["grant_launches"] and not out["own_account"]:
         print("no GPUs (logicpacks gpu launch --gpu 4090 --hours 1)")
-        if not signed:
-            print("  Not signed in here, so GPUs started on logicpacks.io or with a key are not listed: run `lp login` or set LOGICPACKS_API_KEY.")
+    if not signed:      # only GPUs of your own provider account were listed
+        print("  Not signed in here, so GPUs started on logicpacks.io or with a key are not listed: run `lp login` or set LOGICPACKS_API_KEY.")
     return 0
 
 
 SAFE = ("gpu", "state", "step", "steps", "ends_at", "seconds_left", "data_gb", "limit_gb", "credits_used", "max_credits")
 
 
-def _session(a, fn):
+def _cli_words(msg, gid):
+    """gpu_session's errors name the Python calls (gpu.start(), gpu.current().stop()); here they are the commands."""
+    return (str(msg).replace("gpu.current().stop()", "logicpacks gpu stop %s" % gid)
+            .replace("gpu.current()", "logicpacks gpu status")
+            .replace("gpu.start()", "logicpacks gpu launch --credits"))
+
+
+def _session(a, fn, alive=True):
     """fn(the running GPU a.id) with gpu_session's errors as ours."""
     from . import gpu_session as S
     try:
-        return fn(S.attach(a.id, key=getattr(a, "key", None)))
+        return fn(S.attach(a.id, key=getattr(a, "key", None), alive=alive))
     except S.GpuError as e:
+        msg = _cli_words(e, a.id)
         if D.OUT["json"]:
-            _out({"error": str(e), "code": e.code})
-        raise LpError(str(e), code=3 if e.code == "connection_lost" else 2)
+            _out({"error": msg, "code": e.code})
+        raise LpError(msg, code=3 if e.code == "connection_lost" else 2)
 
 
 class _Keep:
@@ -720,6 +760,26 @@ def cmd_get(a):
     return _out({"files": got}) if D.OUT["json"] else 0
 
 
+SIGN_IN = "sign in with `lp login`, or set LOGICPACKS_API_KEY to a key that can use GPUs (logicpacks.io/access?tab=keys)"
+
+
+def _signed_in_check():
+    """(ok, text) of the doctor's sign-in step. /credits refuses LogicPacks keys (403 not_for_keys) although they start GPUs: for a key
+    the list of its own GPUs is asked instead, a route keys may use and that only reads. Not a price: an older server rents on one."""
+    try:
+        c = api("GET", "/credits")
+        return True, "signed in; %s GPU credits" % c.get("balance", c.get("gpu", "?"))
+    except LpError as e:
+        why = str(e).splitlines()[0]
+        if getattr(e, "kind", None) != "not_for_keys":
+            return False, why if "lp login" in why else "%s (%s)" % (why, SIGN_IN)
+    try:
+        api("GET", "/launch")
+        return True, "signed in with a LogicPacks key that can use GPUs (`logicpacks gpu price` shows its credits)"
+    except LpError as e:
+        return False, "%s (%s)" % (str(e).splitlines()[0], SIGN_IN)
+
+
 def cmd_doctor(a):
     """The way to a GPU, step by step, without renting one: nothing is started or charged. With a running GPU's id: also its address and the
     login with the key that would be used. Exit code 0 when every step works."""
@@ -744,11 +804,7 @@ def cmd_doctor(a):
         step("api", True, "a connection to %s port %d works" % (host, port))
     except OSError as e:
         step("api", False, "no connection to %s port %d (%s)" % (host, port, e))
-    try:
-        c = api("GET", "/credits")
-        step("sign-in", True, "signed in; %s GPU credits" % c.get("balance", c.get("gpu", "?")))
-    except LpError as e:
-        step("sign-in", False, "%s (logicpacks gpu login)" % str(e).splitlines()[0])
+    step("sign-in", *_signed_in_check())
     for t in ("ssh", "ssh-keygen"):
         step(t, shutil.which(t), "%s is %s" % (t, shutil.which(t) or "missing: install the OpenSSH client"))
     key = getattr(a, "key", None)
@@ -830,7 +886,7 @@ def cmd_admin(a):
         if D.OUT["json"]:
             return _out(d)
         for r in d["launches"][:30]:
-            print("%s %-9s @%-14s %-9s %s billed %s cr cost %s %s" % (r["id"], r["state"], r["handle"], r["gpu"], money.money(r["dph"] or 0, "/h"),
+            print("%s %-9s @%-14s %-9s %s billed %s cr cost %s %s" % (r["id"], r["state"], r["handle"], r["gpu"], _rate(r),
                                                                     r.get("billed"), money.money(r.get("cost_usd") or 0), r.get("end_reason") or ""))
         print("today:", money.scrub(d["today"]), "caps:", money.scrub(d["caps"]))
         return 0

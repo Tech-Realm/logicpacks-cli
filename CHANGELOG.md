@@ -5,6 +5,32 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.44 (2026-12-29)
+
+- `lp deploy delete` without `--yes` deletes nothing when there is no terminal to ask in (a script, CI job or agent): it exits 2 and prints the `--yes` command to use. Every delete names the app it deletes in the request.
+- `lp deploy rollback --site-to N` moves only the frontend and `--to N` only the backend (both or neither: both, as before). When the part you asked for does not move, it exits 1.
+- `lp pack use` and every pack lookup take the `@handle/pack` ref `lp push` prints (also `handle/pack`); a pack missing from your own space says so instead of "not shared with you".
+- `lp ai check` / `lp ai models`: a key with AI models switched off is NOT READY (exit 1) and says why; `ai models` prints the reason instead of a blank line.
+- `lp gpu doctor`: a LogicPacks key that can use GPUs passes the sign-in step.
+- `lp gpu launch`, `gpu status` and the GPU list show the rate in credits per hour, as it is billed.
+- Where `lp` is another program (some pip/pipx installs), every command to type, usage line and error says `logicpacks`.
+- `lp gpu credits`, `gpu grant status` and `gpu grant claim` with a key that cannot see them say where to see them.
+- `lp key --packs`: a pack matches under every name for it (bare name, space/pack, @handle/pack, folder path); a bare name no longer matches a same-named pack from another space.
+- `lp ledger new`: a refused create leaves nothing behind; `lp ledger ls` marks an own ledger the registry never made, and `lp ledger forget` clears it.
+- `lp comment ls` syncs a ledger note's comments first, like `lp note read`.
+- `lp run` consent: says it is waiting for the dialog, the dialog lists the `--keys` the run gets, one dialog at a time, and a pack named bare or by path is asked about by its space/pack id.
+- `lp gpu status` when not signed in says how to sign in (exit 1) instead of "no GPUs"; `--safe` on an ended GPU shows its state; messages name commands instead of Python calls.
+- `lp gpu exec`, `put` and `get` share one ssh connection per GPU, so calls after the first are faster.
+- `lp credits` after `lp login` shows the balance; `lp credits` / `credits usage` also show each row in AI tokens, as logicpacks.io/access does (`--json`: `ai_tokens`).
+- `lp credits revoke` refuses ids that are not pack tokens (managed keys: `lp access-keys revoke`); `lp grants` says "no key grants" and where credit grants are.
+- `lp keys` usage and errors list `status`, `host`, `managed`, `cap` and `caps`.
+- `lp logout` switches this computer's login key off on the account when it can, else says where to do it.
+- New: `lp ledger delete <yours> --yes` and `lp note rm <note>` (MCP `note_delete`) for owners; adopted folders are only unlinked.
+- The invite banner updates after you accept or reject an invite.
+- `lp mcp config` / `lp mcp install` pass a non-default `LP_HOME` to the server, so the client runs it as the same account.
+- `lp push`'s summary counts the runs of this push only.
+- `lp space sync` after a space was unshared says "removed: you no longer have access; local copy only" instead of a raw registry error, and `lp pack use` says it runs the local copy.
+
 ## 1.0.43 (2026-12-29)
 
 - Spaces: when you were given only some packs of a space, `lp invite accept`, `lp join` and `lp space sync` write that space's INDEX.md, README.md, AGENTS.md and space.yaml from the packs you can read only. Someone who can read the whole space keeps the owner's files, without packs the registry no longer lists.

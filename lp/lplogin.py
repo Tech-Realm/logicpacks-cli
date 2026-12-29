@@ -9,7 +9,7 @@ LogicPacks machine nothing is needed: the machine already carries its owner's ke
   lp login --no-browser        print the link (SSH sessions, servers)
   lp login --start / --finish  for agents: --start prints the link and code as JSON, --finish waits for the approval
   lp login --handle NAME       the older pack-registry sign-in (this computer's signing key for publishing packs)
-  lp logout                    forget the key here (switch it off on logicpacks.io/access?tab=keys)
+  lp logout                    forget the key here; switched off too when this computer has the signing key (else on /access)
 """
 import json
 import os
@@ -18,6 +18,7 @@ import socket
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 
@@ -177,6 +178,21 @@ def login(a):
     return _done(a, wait(d))
 
 
+def _switch_off(who, cfg):
+    """Revoke this computer's own login key on the account, when this computer can sign for that account (its pack-registry
+    signing key, same @handle). The key itself cannot revoke itself, so without the signing key the person does it on /access."""
+    from . import client
+    kid, h = who.get("key_id"), who.get("handle")
+    if not kid or not h or cfg.get("handle") != h or not client.have_identity():
+        return False
+    try:
+        from . import credits
+        credits.call("DELETE", "/v1/account/tokens/" + urllib.parse.quote(str(kid), safe=""), timeout=15)
+        return True
+    except Exception:
+        return False
+
+
 def logout(a):
     util.uncache("me-")
     util.uncache("regme-")
@@ -191,7 +207,11 @@ def logout(a):
     c = util.config()
     who = (c.pop("login", None) or {})
     util.save_config(c)
-    if had:
+    off = had and _switch_off(who, c)
+    if off:
+        print("Signed out here, and this computer's key%s is switched off on your account." % (
+            " \"%s\"" % who.get("key_name") if who.get("key_name") else ""))
+    elif had:
         print("Signed out here: the key is gone from this computer. To switch it off everywhere: https://logicpacks.io/access?tab=keys"
               + (" (key \"%s\")" % who.get("key_name") if who.get("key_name") else ""))
     else:

@@ -185,6 +185,35 @@ class LocalKeys(unittest.TestCase):
         self.assertIn(b" 421 ", t.recv(4096))
         t.close()
 
+    def test_17_pack_scope_matches_the_pack_however_named(self):
+        """A key with --packs works for its pack named bare, as space/pack, @handle/pack or by folder path, and not for a
+        same-named pack in another space (e2e r1-packs-key-packs-scope-raw-ref-match)."""
+        spaces = os.path.join(self.base, "myspaces")   # folders of your own (outside ~/.logicpacks/spaces): no consent step
+        cfg = jload(os.path.join(self.u.home, "config.json")) if os.path.exists(os.path.join(self.u.home, "config.json")) else {}
+        cfg.update(spaces_path=[spaces], handle="solo")
+        with open(os.path.join(self.u.home, "config.json"), "w") as f:
+            json.dump(cfg, f)
+        for sid in ("solo-packs", "other-space"):
+            os.makedirs(os.path.join(spaces, sid, "scoped"), exist_ok=True)
+            with open(os.path.join(spaces, sid, "space.yaml"), "w") as f:
+                f.write("id: %s\ntitle: t\nowner: solo\n" % sid)
+            with open(os.path.join(spaces, sid, "scoped", "pack.yaml"), "w") as f:
+                f.write("name: scoped\nversion: 0.1.0\nsummary: t\n")
+        val = VAL + "-scoped"
+        self.u.lp("key", "add", "SCOPED_KEY", "--hosts", "127.0.0.1", "--packs", "@solo/scoped", input=val + "\n")
+        self.assertEqual(jload(os.path.join(self.u.home, "keys.json"))["SCOPED_KEY"]["packs"], ["solo-packs/scoped"])
+        mine = os.path.join(spaces, "solo-packs", "scoped")
+        for ref in ("solo-packs/scoped", "@solo/scoped", mine):
+            n = len(self.echo.seen)
+            self.u.lp("run", "--pack", ref, "--keys", "SCOPED_KEY", "--", sys.executable, "-c",
+                      py_get(self.echo.url + "/scoped", "SCOPED_KEY"), check=False)
+            self.assertIn(val, json.dumps(self.echo.seen[n:]), ref)
+        n = len(self.echo.seen)
+        p = self.u.lp("run", "--pack", "other-space/scoped", "--keys", "SCOPED_KEY", "--", sys.executable, "-c",
+                      py_get(self.echo.url + "/scoped", "SCOPED_KEY"), check=False)
+        self.assertNotIn(val, json.dumps(self.echo.seen[n:]))
+        self.assertIn("403", p.stdout + p.stderr)   # keyd: key SCOPED_KEY is not allowed for pack other-space/scoped
+
     def test_90_kill_removes_value(self):
         self.u.lp("key", "add", "KILL_ME", "--hosts", "127.0.0.1", input=VAL + "-kill\n")
         self.u.lp("key", "kill", "KILL_ME")

@@ -475,6 +475,70 @@ class T(unittest.TestCase):
             core.up("gpu", vast_image="evil/miner:latest")
 
 
+class Rate(unittest.TestCase):
+    """29 Dec (r1-gpu-rate-mismatch): lp printed the host's price (dph x 100, "6.2 credits/h") while the server quotes and bills its
+    credits_per_hour (7). The server's figure wherever a launch on our credits shows a rate; the host's only from a server without it."""
+
+    def say(self, d, *argv):
+        import contextlib
+        import io
+        o = io.StringIO()
+        with mock.patch.object(gpu, "api", lambda m, p, *a, **k: {"launches": [d]} if p == "/launch" else d), mock.patch.object(gpu, "_tok", return_value="t"), \
+                mock.patch.object(gpu, "_launch_sponsored", lambda a, b: d), mock.patch.object(gpu, "_ssh_key", return_value="ssh-ed25519 AAAA x"), \
+                mock.patch.object(gpu, "pick_key", return_value=(None, "ssh-ed25519 AAAA x")), mock.patch.object(gpu, "_notice_once"), \
+                mock.patch.dict(os.environ, {"LP_MONEY": ""}), mock.patch.dict(gpu.D.OUT), contextlib.redirect_stdout(o), contextlib.redirect_stderr(io.StringIO()):
+            gpu.run(parse("gpu", *argv))
+        return o.getvalue()
+
+    def test_the_billed_rate_is_shown(self):
+        d = {"id": "gl_170ef7065496", "state": "running", "gpu": "RTX 3060", "dph": 0.0617, "credits_per_hour": 7, "minutes": 60, "billed": 1}
+        for argv in (("launch", "--credits", "--gpu", "3060", "--yes"), ("status", "gl_170ef7065496"), ("status",)):
+            with self.subTest(argv=argv):
+                out = self.say(d, *argv)
+                self.assertIn("7 credits/h", out)
+                self.assertNotIn("6.2", out)
+        old = {k: v for k, v in d.items() if k != "credits_per_hour"}       # a server that does not send it yet
+        self.assertIn("6.2 credits/h", self.say(old, "status", "gl_170ef7065496"))
+
+    def test_prices_say_they_are_what_hosts_ask(self):
+        d = {"updated_iso": "2026-12-29T00:00:00Z", "filter": "one GPU", "models": [
+            {"gpu": "RTX 3060", "vram_gb": 12, "available": 30, "grant_ok": True, "lowest_credits_h": 5.9, "median_credits_h": 8.8}]}
+        out = self.say(d, "prices")
+        self.assertIn("5.9", out)
+        self.assertIn("what hosts ask", out)
+        self.assertIn("gpu price", out, "the billed figure is one command away")
+
+
+class KeyRefused(unittest.TestCase):
+    """29 Dec (r1-gpu-credits-grants-refuse-gpu-key): /credits and /grants refuse LogicPacks keys (403 not_for_keys; the server's
+    allowlist, deployd/mkeys.py). Until it takes them, lp keeps the server's words and exit code and adds where a key can see them."""
+
+    def run_(self, *argv):
+        e = LpError("LogicPacks Deploy: A LogicPacks key can't do this. It can use GPUs (launch, status, stop)", code=2)
+        e.http, e.kind = 403, "not_for_keys"
+
+        def api(m, p, *a, **k):
+            raise e
+        with mock.patch.object(gpu, "api", api), self.assertRaises(LpError) as c:
+            gpu.run(parse("gpu", *argv))
+        return c.exception
+
+    def test_credits_and_grants_say_where_a_key_sees_them(self):
+        for argv, want in ((("credits",), "logicpacks gpu price"), (("grant", "status"), "logicpacks.io/gpu"),
+                           (("grant", "claim", "gg_x"), "logicpacks.io/gpu/status?id=gg_x")):
+            with self.subTest(argv=argv):
+                e = self.run_(*argv)
+                self.assertIn("A LogicPacks key can't do this", str(e), "the server's words stay")
+                self.assertIn(want, str(e))
+                self.assertEqual((e.code, e.http, e.kind), (2, 403, "not_for_keys"))
+
+    def test_other_errors_are_unchanged(self):
+        e = LpError("LogicPacks Deploy: not signed in", code=2)
+        with mock.patch.object(gpu, "api", side_effect=e), self.assertRaises(LpError) as c:
+            gpu.run(parse("gpu", "credits"))
+        self.assertIs(c.exception, e)
+
+
 class WayIn(unittest.TestCase):
     """A GPU started in a workspace only lets that workspace in: people get the server's one command, never the bare address."""
     NOTE = "From your own computer: ssh -t -p 2200 warm-yak@m.logicpacks.io lpm-gpu   (or GPU tab > Connect)."
@@ -708,6 +772,55 @@ class KeyChoice(unittest.TestCase):
             self.assertEqual(gpu.run(parse("gpu", "doctor")), 1)
         self.assertIn("does not resolve here", o.getvalue())
 
+    def test_doctor_signs_in_with_a_gpu_key(self):
+        """29 Dec (r1-gpu-doctor-signin-no-for-key): /credits refuses a LogicPacks key (403 not_for_keys), and the doctor said
+        "NO sign-in" for a key that launches GPUs. It asks a route keys may use instead; its hints name one way to sign in."""
+        import contextlib
+        import io
+        self.mk(os.path.join(self.home, ".ssh", "id_ed25519"))
+
+        def refused(kind, http, text):
+            e = LpError(text, code=2)
+            e.http, e.kind = http, kind
+            return e
+        key_no = refused("not_for_keys", 403, "LogicPacks Deploy: A LogicPacks key can't do this. It can use GPUs (launch, status, stop)")
+
+        def doctor(api):
+            calls, out = [], io.StringIO()
+
+            def seen(m, p, *a, **k):
+                calls.append((m, p))
+                return api(m, p)
+            with mock.patch.object(gpu, "api", seen), mock.patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", ("203.0.113.5", 443))]), \
+                    mock.patch("socket.create_connection", return_value=mock.MagicMock()), mock.patch.dict(gpu.D.OUT), contextlib.redirect_stdout(out):
+                code = gpu.run(parse("gpu", "doctor", "--json"))
+            import json
+            row = next(r for r in json.loads(out.getvalue())["checks"] if r["check"] == "sign-in")
+            return code, row, calls
+
+        def key_ok(m, p):
+            if p == "/credits":
+                raise key_no
+            return {"launches": []}
+        code, row, calls = doctor(key_ok)
+        self.assertEqual((code, row["ok"]), (0, True), row)
+        self.assertIn("key", row["detail"])
+        self.assertEqual(calls, [("GET", "/credits"), ("GET", "/launch")], "only reads, and never a price (an older server rents on it)")
+
+        def key_no_gpus(m, p):
+            raise key_no if p == "/credits" else refused("no_service", 403, "LogicPacks Deploy: this key is not for GPUs")
+        code, row, _ = doctor(key_no_gpus)
+        self.assertEqual((code, row["ok"]), (1, False))
+        self.assertIn("not for GPUs", row["detail"])
+
+        def nobody(m, p):
+            raise LpError("not signed in to LogicPacks on this computer: run `lp login` (opens the browser). CI: set the LOGICPACKS_API_KEY secret")
+        code, row, _ = doctor(nobody)
+        self.assertEqual((code, row["ok"]), (1, False))
+        self.assertIn("lp login", row["detail"])
+        for d in (row["detail"], doctor(key_no_gpus)[1]["detail"]):
+            self.assertNotIn("gpu login", d, "the email sign-in for grants is not the way to sign in here")
+
     def test_help_does_not_say_we_never_email(self):
         self.assertNotIn("never email", gpu.__doc__)
         self.assertIn("--key FILE", gpu.__doc__)
@@ -828,6 +941,7 @@ class StatusWithAKey(unittest.TestCase):
             self.assertIn("key_expired", out + err)
 
     def test_not_signed_in_says_so(self):
-        code, out, err, asked = self.status({}, lambda: {"launches": [self.RUN]})
-        self.assertEqual(asked, [])
-        self.assertIn("Not signed in", out)
+        # 1.0.44 (r1-gpu-status-unsigned-no-gpus): an error that says how to sign in, never "no GPUs"
+        with self.assertRaises(LpError) as e:
+            self.status({}, lambda: {"launches": [self.RUN]})
+        self.assertIn("lp login", str(e.exception))

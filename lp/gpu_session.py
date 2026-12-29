@@ -234,15 +234,17 @@ def current():
     return _active
 
 
-def attach(id, key=None):
-    """The GPU with this id, for `logicpacks gpu exec`, put and get. key: the private key file to use (--key)."""
+def attach(id, key=None, alive=True):
+    """The GPU with this id, for `logicpacks gpu exec`, put and get. key: the private key file to use (--key).
+    alive=False: also one that has ended (`gpu status --safe` shows its state)."""
     if not re.match(r"^gl_[a-z0-9]{6,20}$", id or ""):
         raise GpuError("bad_request", "That is not the id of a GPU on LogicPacks credits (gl_...); see logicpacks gpu status.")
     if key and not os.path.exists(os.path.expanduser(key[:-4] if key.endswith(".pub") else key)):
         raise GpuError("bad_request", "There is no key file %s (give the private key, or its .pub next to it)." % key)
     g = Gpu(_api("GET", "/launch/" + id), bye=False)
     g._keyfile = key
-    g._alive()
+    if alive:
+        g._alive()
     return g
 
 
@@ -359,6 +361,26 @@ def _own_keys(lid=None, key=None):
 
 def _opt(path):
     return '"%s"' % path.replace("\\", "/").replace("%", "%%")
+
+
+MUX_S = 120     # one ssh connection kept open this long after the last command: exec/put/get then skip the handshake (seconds each to a far host)
+
+
+def _mux(gid, port, user, host):
+    """ssh options that share one connection between the calls of a command and of the commands that follow it. Not on Windows
+    (its ssh has no ControlMaster). The socket is in a folder only this user can open, one per rental and address, so a new
+    rental never goes through an older one's connection."""
+    if util.IS_WIN or not MUX_S:
+        return []
+    d = os.path.dirname(_dir("cm", "x"))
+    if len(d) > 70:          # a unix socket path has room for about 104 bytes
+        d = "/tmp/lp-cm-%d" % os.getuid()
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        st = os.stat(d)
+        if st.st_uid != os.getuid() or st.st_mode & 0o077:
+            return []        # not ours alone: no shared connection rather than one others could use
+    n = hashlib.sha256(("%s|%s|%s|%s" % (gid, port, user, host)).encode()).hexdigest()[:24]
+    return ["-o", "ControlMaster=auto", "-o", 'ControlPath="%s/%s"' % (d.replace("\\", "/").replace("%", "%%"), n), "-o", "ControlPersist=%d" % MUX_S]
 
 
 def _box_code():
@@ -524,7 +546,7 @@ class Gpu:
                   "GlobalKnownHostsFile=" + os.devnull, "HostKeyAlias=" + self.id, "CheckHostIP=no", "UpdateHostKeys=no", "ForwardAgent=no", "ClearAllForwardings=yes",
                   "PermitLocalCommand=no", "ConnectTimeout=15", "ServerAliveInterval=10", "ServerAliveCountMax=3", "LogLevel=ERROR"):
             a += ["-o", o]
-        return a + ["-p", m.group(1), "%s@%s" % m.group(2, 3)]
+        return a + _mux(self.id, m.group(1), m.group(2), m.group(3)) + ["-p", m.group(1), "%s@%s" % m.group(2, 3)]
 
     def _why(self, code, err):
         """ssh or our program on the machine ended badly. Raises what is certain; _Cut: perhaps only the line."""

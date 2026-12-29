@@ -100,7 +100,12 @@ from .ledger import LEDGER_TOOLS  # noqa: E402
 from .prefs import LEARN_TOOL, ME_TOOL  # noqa: E402
 from .skills import SKILL_TOOLS  # noqa: E402
 from .overlaycmds import OVERLAY_TOOLS  # noqa: E402
-TOOLS += LEDGER_TOOLS + [ME_TOOL, LEARN_TOOL] + SKILL_TOOLS + OVERLAY_TOOLS
+NOTE_DELETE_TOOL = {"name": "note_delete", "annotations": {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False, "title": "Delete note"},
+                    "description": "DELETES one note from a ledger the user may write to (a shared ledger: for everyone in it). Confirm "
+                                   "with the user first. Local ledgers keep it in their git history.",
+                    "inputSchema": _s({"note": {"type": "string", "description": "note name or title (from note_search)"},
+                                       "ledger": {"type": "string", "description": "main (default) | @owner/slug"}}, ["note"])}
+TOOLS += LEDGER_TOOLS + [NOTE_DELETE_TOOL, ME_TOOL, LEARN_TOOL] + SKILL_TOOLS + OVERLAY_TOOLS
 from .identity import MCP_TOOLS as IDENTITY_TOOLS  # noqa: E402
 TOOLS += IDENTITY_TOOLS
 from .mcp_recipient import RECIPIENT_TOOLS  # noqa: E402
@@ -351,6 +356,7 @@ HANDLERS = {
     "note_search": lambda a: _json(["note", "search"] + a["query"].split() + _opt(a, "ledger", "category")),
     "note_read": lambda a: _json(["note", "read", a["note"]] + _opt(a, "ledger")),
     "note_add": lambda a: _json(["note", "add", a["title"], "--body", a.get("body") or ""] + _opt(a, "ledger", "category", "tags")),
+    "note_delete": lambda a: _json(["note", "rm", a["note"]] + _opt(a, "ledger")),
     "note_dump": lambda a: _json(["note", "dump"] + _opt(a, "ledger"), stdin=a["text"]),
     "comment_add": lambda a: _json(["comment", "add", a["target"], "--body", a["text"], "--kind", a.get("kind") or "comment"]
                                    + _opt(a, "ledger", "closes")),
@@ -609,10 +615,15 @@ def make_http_server(host="127.0.0.1", port=7490, token=None):
 def _server_cmd():
     from .keyd import lp_command
     cmd = lp_command()
+    env = {}
     if cmd[-2:] == ["-m", "lp"]:
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        return cmd + ["mcp"], {"PYTHONPATH": root}
-    return cmd + ["mcp"], {}
+        env["PYTHONPATH"] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    h = os.environ.get("LP_HOME")
+    if h:     # a home other than ~/.logicpacks: the client starts the server as this same account, not the default one
+        h = os.path.abspath(os.path.expanduser(h))
+        if h != os.path.abspath(os.path.join(os.path.expanduser("~"), ".logicpacks")):
+            env["LP_HOME"] = h
+    return cmd + ["mcp"], env
 
 
 def client_config(client):

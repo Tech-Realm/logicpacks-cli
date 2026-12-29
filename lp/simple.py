@@ -583,7 +583,9 @@ def _push(path, h, space, message, public, quiet, authored_by):
     pdd = yamlish.load_file(os.path.join(dst, "pack.yaml")) or {}
     chosen, sts = routemod.pick(pdd)
     from . import verify
+    runs = 0
     for _ in range(verify.L2_RUNS):   # L2 = checks pass 3 of 3 runs; stop at the first failure
+        runs += 1
         results, _ = packs.run_checks(dst, use_keys=True, out=open(os.devnull, "w"),
                                       extra_env={"LP_ROUTE": chosen["id"]} if chosen else None,
                                       env_names=chosen["needs"]["env"] if chosen else None)
@@ -614,8 +616,8 @@ def _push(path, h, space, message, public, quiet, authored_by):
     sinfo = reg.get("/v1/spaces/" + sid, auth=True)
     vis_out = {"public-approved": "public", "public-pending": "public review pending"}.get(sinfo.get("visibility"), sinfo.get("visibility"))
     where = ("@%s/%s" % (h, name)) if sid == default_space_id(h) else "%s/%s" % (sid, name)
-    checks = ("%d check%s passed %d of %d runs" % (rec["passed"], "" if rec["passed"] == 1 else "s", lvl.get("streak") or 1,
-                                                     verify.L2_RUNS)) if rec["ok"] else \
+    # the runs of this push: results.json may also hold older runs of this version (a re-push, or a copied pack folder)
+    checks = ("%d check%s passed %d of %d runs" % (rec["passed"], "" if rec["passed"] == 1 else "s", runs, runs)) if rec["ok"] else \
         "%d of %d checks FAILED (%s)" % (rec["total"] - rec["passed"], rec["total"], ", ".join(rec["failed"]))
     line = "Pushed %s v%s (%s). %s. Level %s %s.%s" % (where, version, vis_out, checks, lvl["code"], lvl["name"],
                                                       (" Next: " + lvl["next"]) if lvl.get("next") else "")
@@ -940,9 +942,28 @@ def pending_notice(max_age=None):
 
 
 # ------------------------------------------------------------------ sync for downloaded (bundle) spaces
+REMOVED_SPACE = "removed: you no longer have access; local copy only (delete the folder when you are done: %s)"
+
+
+def removed_note(pack_dir):
+    """A downloaded space that `lp space sync` found unshared: still usable from the local copy, and the person is told so."""
+    root = os.path.dirname(pack_dir)
+    if ((_state(root) if os.path.isfile(os.path.join(root, ".lp-bundle.json")) else {}).get("_meta") or {}).get("removed"):
+        sys.stderr.write("lp: %s: removed: you no longer have access; running the local copy\n" % os.path.basename(root))
+
+
 def sync_bundle_space(root):
     sid = (yamlish.load_file(os.path.join(root, "space.yaml")) or {}).get("id")
-    d, got, conflicts = fetch_space(sid)
+    try:
+        d, got, conflicts = fetch_space(sid)
+    except LpError as e:
+        if not re.search(r"\b(403|404)\b", str(e)):
+            raise
+        # unshared (or deleted): the registry no longer shows it to us. Said in words, as for ledgers; `pack use` says it too.
+        st = _state(root)
+        st["_meta"] = dict(st.get("_meta") or {}, removed=util.now())
+        _save_state(root, st)
+        return {"space": sid, "path": root, "ok": True, "removed": True, "actions": [REMOVED_SPACE % root]}
     rep = {"space": sid, "path": root, "ok": not conflicts, "actions": ["updated " + ", ".join(got)] if got else ["up to date"]}
     if conflicts:
         rep["why"] = "local edits in %s; not overwritten (lp push to propose your version, or delete the folder to re-fetch)" % ", ".join(conflicts)

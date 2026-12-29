@@ -12,6 +12,9 @@ On a Mac with a desktop session (launchctl manager "Aqua") only the dialog is us
 prompt. Windows does the same in an interactive desktop session (window station WinSta0, not session 0; decided by the OS,
 not by env vars): a Yes/No message box, so it works from an agent IDE's chat too. The terminal prompt is used only where no
 dialog is possible (Linux, ssh sessions, services).
+Before the dialog blocks lp says so on stderr (an agent's shell sees why it waits); the dialog lists the keys pack.yaml needs
+and the ones the run gets with --keys; only one dialog is on screen at a time (a second run refuses at once, it never opens
+another). Packs are asked about by their space/pack id, however the run named them (bare name, @handle/pack, folder path).
 Honest limit: a program running as you with full access to your account (vault included) can forge anything lp stores.
 """
 import hashlib
@@ -87,8 +90,10 @@ def record(refs_versions, how):
     util.save_json(_path(), c)
 
 
-def describe(ref, pd):
-    env = (pd.get("needs") or {}).get("env") or []
+def describe(ref, pd, keys=None):
+    """What the person is asked about. `keys`: the keys this run gets (lp run --keys), listed with the ones pack.yaml needs."""
+    env = list((pd.get("needs") or {}).get("env") or [])
+    env += [k for k in keys or [] if k and k != "-none-" and k not in env]
     perm = pd.get("permissions") if isinstance(pd.get("permissions"), dict) else {}
     lines = ["%s %s" % (ref, pd.get("version")), str(pd.get("summary") or "")[:300], "",
              "Keys it uses: %s" % (", ".join(env) or "none")]
@@ -162,6 +167,68 @@ def _dialog(text):
     return "button returned:Run" in r.stdout and "gave up:true" not in r.stdout
 
 
+def _hold_dialog(ref):
+    """One consent dialog on screen at a time (per lp home): returns the held lock, or raises when another run's dialog is
+    still waiting for an answer, so repeated agent runs do not stack dialogs. The lock goes with the process."""
+    p = util.path("consent.lock")
+    if util.IS_WIN:
+        import time
+        try:
+            if time.time() - os.path.getmtime(p) > 330:   # older than the dialog's 5 minutes: left by a killed run
+                os.remove(p)
+        except OSError:
+            pass
+        try:
+            fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            _busy(p)
+        os.write(fd, ref.encode())
+        os.close(fd)
+        return p
+    import fcntl
+    f = open(p, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        _busy(p)
+    f.seek(0)
+    f.truncate()
+    f.write(ref)
+    f.flush()
+    return f
+
+
+def _busy(p):
+    try:
+        other = open(p, encoding="utf-8").read().strip()
+    except OSError:
+        other = ""
+    raise LpError("not run: a dialog asking your user to allow %s is already on screen (up to 5 min). Nothing was run and "
+                  "no second dialog was opened; once they answer it, run this again." % (other or "a pack"))
+
+
+def _release(lock):
+    try:
+        if isinstance(lock, str):
+            os.remove(lock)
+        else:
+            lock.close()
+    except OSError:
+        pass
+
+
+def _ask_dialog(ref, text):
+    """The dialog, one at a time, after a line on stderr: an agent's shell sees why lp is waiting."""
+    lock = _hold_dialog(ref)
+    try:
+        sys.stderr.write("lp: waiting for your OK in a dialog on screen (up to 5 min) before %s runs for the first time\n" % ref)
+        sys.stderr.flush()
+        return _dialog(text)
+    finally:
+        _release(lock)
+
+
 def _tty(text):
     q = "\n" + text + "\n\nRun this pack for the first time? Type RUN to allow: "
     try:
@@ -177,19 +244,20 @@ def _tty(text):
         return None
 
 
-def ensure(ref, pdir, pd, also=()):
-    """Raise unless the person allowed this pack (and `also`: a workflow's step packs, as (ref, version))."""
+def ensure(ref, pdir, pd, also=(), keys=None):
+    """Raise unless the person allowed this pack (and `also`: a workflow's step packs, as (ref, version)). `ref` is the
+    pack's space/pack id (packs.pack_id), however it was named; `keys`: the keys this run gets, shown in the dialog."""
     if not ref or own(pdir) or allowed(ref, pd):
         return
     from .appcaller import from_signed_app
     if from_signed_app():   # the app asked the person in its own window before starting lp
         record([(ref, pd.get("version"))] + list(also), "app")
         return
-    text = describe(ref, pd)
+    text = describe(ref, pd, keys)
     if also:
         text += "\nSteps: " + ", ".join(r for r, _ in also)
     if gui():
-        ok, how = _dialog(text), "dialog"   # a desktop Mac or Windows: the dialog only (no terminal fallback an agent could type into)
+        ok, how = _ask_dialog(ref, text), "dialog"   # a desktop Mac or Windows: the dialog only (no terminal fallback an agent could type into)
         if ok is None:
             ok = False
     else:
@@ -209,21 +277,23 @@ def cmd_allow(a):
     from .verify import has_tty
     pdir = packs.resolve_pack(a.pack)
     pd = yamlish.load_file(os.path.join(pdir, "pack.yaml")) or {}
+    ref = packs.pack_id(pdir)   # the id lp run checks, however the pack is named here
     if a.revoke:
         c = _load()
         c.pop(a.pack, None)
+        c.pop(ref, None)
         util.save_json(_path(), c)
-        print("%s will ask again before its next run" % a.pack)
+        print("%s will ask again before its next run" % ref)
         return 0
     if gui():
-        ok, how = bool(_dialog(describe(a.pack, pd))), "dialog"
+        ok, how = bool(_ask_dialog(ref, describe(ref, pd))), "dialog"
     else:
         if not has_tty():
-            raise LpError("only your user can allow a pack: they run `logicpacks pack allow %s` in their own terminal" % a.pack)
-        ok, how = _tty(describe(a.pack, pd)), "terminal"
+            raise LpError("only your user can allow a pack: they run `logicpacks pack allow %s` in their own terminal" % ref)
+        ok, how = _tty(describe(ref, pd)), "terminal"
     if not ok:
         print("not allowed")
         return 1
-    record([(a.pack, pd.get("version"))], how)
-    print("allowed %s %s" % (a.pack, pd.get("version")))
+    record([(ref, pd.get("version"))], how)
+    print("allowed %s %s" % (ref, pd.get("version")))
     return 0

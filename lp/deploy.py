@@ -1051,7 +1051,7 @@ def cmd_sealed_preview(a):
     d = lpd("POST", "/v1/apps/%s/deploy?branch=%s&env=none" % (name, urllib.parse.quote(branch)), raw=blob, timeout=300)
     if d.get("env") != "none":   # a server that did not understand env=none gave it the app's env: take it down at once
         try:
-            lpd("DELETE", "/v1/apps/%s?branch=%s" % (name, urllib.parse.quote(branch)))
+            lpd("DELETE", "/v1/apps/%s?branch=%s&confirm=%s" % (name, urllib.parse.quote(branch), urllib.parse.quote(name)))
         finally:
             raise LpError("the deploy service here cannot keep a preview's env empty yet: the preview was taken down")
     res["backend"] = _follow(d)
@@ -1224,6 +1224,12 @@ def cmd_rollback(a):
     name = _app_for(a)
     out = {}
     branch = a.branch or "main"
+    # --to is the backend's release, --site-to the frontend's: naming one moves only that part (as /docs/deploys and the web
+    # Roll back dialog say). Before, the other part fell back to "the previous release" and moved too.
+    to, site_to = getattr(a, "to", None), getattr(a, "site_to", None)
+    backend_only = a.backend_only or bool(to and not site_to and not a.frontend_only)
+    frontend_only = a.frontend_only or bool(site_to and not to and not a.backend_only)
+    a = argparse.Namespace(**dict(vars(a), backend_only=backend_only, frontend_only=frontend_only))
     if not a.frontend_only:
         try:
             out["backend"] = lpd("POST", "/v1/apps/%s/rollback?branch=%s" % (name, urllib.parse.quote(branch)),
@@ -1270,7 +1276,11 @@ def cmd_rollback(a):
     for k in ("backend", "frontend"):
         if (out.get(k) or {}).get("skipped"):
             lines.append("%s: %s" % (k, out[k]["skipped"]))
-    return _out(out, "\n".join(lines) or "nothing to roll back")
+    # the part that was asked for (--to / --site-to / --*-only) didn't move: a failure, not exit 0
+    asked = [k for k, want in (("backend", a.backend_only or to), ("frontend", a.frontend_only or site_to)) if want]
+    failed = [k for k in asked if not ((out.get(k) or {}).get("ok") or (out.get(k) or {}).get("rolled_back_to"))]
+    rc = _out(out, "\n".join(lines) or "nothing to roll back")
+    return 1 if failed else rc
 
 
 def cmd_delete(a):
@@ -1280,11 +1290,15 @@ def cmd_delete(a):
         return _delete_cloudflare_only(a, name)
     if getattr(a, "hostname", None):
         raise LpError("--hostname goes only with --cloudflare-only", code=2)
-    if not a.yes and sys.stdin.isatty():
+    if not a.yes:
         what = "the %s preview of %s" % (a.branch, name) if a.branch else "ALL of %s (backend deployments, env, data, custom domains; frontend project with --frontend)" % name
+        if not sys.stdin.isatty():   # a script, CI or an AI agent: nobody was asked, so nothing is deleted without --yes
+            raise LpError("lp deploy delete would delete %s, and there is no terminal to ask in. Nothing was deleted. "
+                          "To delete it anyway: lp deploy delete --app %s%s --yes" % (what, name, " --branch %s" % a.branch if a.branch else ""), code=2)
         if input("Delete %s? [y/N] " % what).strip().lower() not in ("y", "yes"):
             return 1
-    q = "?branch=%s" % urllib.parse.quote(a.branch) if a.branch else ""
+    # the service deletes only what names the app (?confirm=): asked here, or --yes
+    q = "?confirm=%s" % urllib.parse.quote(name) + ("&branch=%s" % urllib.parse.quote(a.branch) if a.branch else "")
     tunnels = [] if a.branch else _tunnel_hosts(name)       # read while the app is still there
     try:
         out["backend"] = lpd("DELETE", "/v1/apps/%s%s" % (name, q))

@@ -73,9 +73,9 @@ TOP = [('mcp', [], 'MCP server (Pack Mode) for Claude Code, Codex, OpenCode, Cur
  ('ledger',
   [],
   'ledgers: shared notebooks for people and their agents (ls | new | share | unshare | invites | accept | reject | '
-  'sync)',
+  'sync | forget | delete)',
   True),
- ('note', [], 'notes in a ledger: add | edit | read | search | dump | ls', True),
+ ('note', [], 'notes in a ledger: add | edit | read | search | dump | ls | rm', True),
  ('comment', [], 'comment on a note or a pack: comment add <note | space/pack@ver> "text" --kind ...', True),
  ('inbox', [], 'new comments, issues, fixes and invites for you', True),
  ('me', [], 'your preferences for agents (how you work, level, style, budget, approvals): read them first', True),
@@ -116,7 +116,10 @@ TOP = [('mcp', [], 'MCP server (Pack Mode) for Claude Code, Codex, OpenCode, Cur
   'registry admin: approve public spaces; give @handle <usd> (credits, the person rebalances); event-code [--rotate]',
   True),
  ('revoke', [], 'revoke grants for a key (all, or --from a user)', True),
- ('grants', [], 'list grants (given and received)', True),
+ ('grants',
+  [],
+  'key grants: vault keys you lent (lp key give, lp share) or were lent; credit grants are on logicpacks.io/access',
+  True),
  ('login',
   [],
   'sign in to LogicPacks in the browser; this computer gets its own key (deploy, agent, MCP, CI). --handle NAME: the '

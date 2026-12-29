@@ -130,12 +130,14 @@ def cmd_run(a):
     names = [x.strip() for x in (a.keys or "").split(",") if x.strip()] or None
     route = None
     cwd = None
+    pack_id = None
     if a.pack:
         from . import packs, routes as routemod, yamlish
         pdir = packs.resolve_pack(a.pack)
+        pack_id = packs.pack_id(pdir)   # keyd checks --packs scopes on this one id, however the pack was named
         pd = yamlish.load_file(os.path.join(pdir, "pack.yaml")) or {}
         from . import consent
-        consent.ensure(a.pack if "/" in a.pack else None, pdir, pd, also=_steps(pdir))
+        consent.ensure(pack_id, pdir, pd, also=_steps(pdir), keys=names)   # by id: a bare name or path asks too
         route, sts = routemod.pick(pd, a.route)
         if sts and not route:
             raise LpError("no route ready for %s: %s" % (a.pack, routemod.describe(pd, route, sts)))
@@ -185,7 +187,7 @@ def cmd_run(a):
             if gone:
                 raise LpError("; ".join(missing_reason(n) for n in gone) + ". Nothing was run (the app would call the "
                               "provider without a key). Run on mocks instead: logicpacks up --keys mock")
-        extra, note = prepare_env(names if names or not mocks else ["-none-"], pack=a.pack, space=a.space, mocks=mocks)
+        extra, note = prepare_env(names if names or not mocks else ["-none-"], pack=pack_id, space=a.space, mocks=mocks)
         sess = extra.get("LP_SESSION")
         env.update(extra)
         if note:

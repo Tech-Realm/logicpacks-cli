@@ -501,12 +501,18 @@ def strict_misplaced(ph, m, url, headers, body):
     return None
 
 
+def _pack_in_scope(scope, pack):
+    """--packs check on one pack id: space/pack, @handle/pack, a bare name and the folder path of a pack all match it."""
+    from . import packs
+    return packs.scope_ok(scope, pack)
+
+
 def local_policy_ok(st, name, m, host, pack):
     if not m.get("hosts"):
         return "key %s has no allowed hosts (lp key policy %s --hosts api.example.com)" % (name, name)
     if not host_allowed(host, m.get("hosts")):
         return None  # not allowed: placeholder is left as-is
-    if m.get("packs") and pack not in m["packs"]:
+    if m.get("packs") and not _pack_in_scope(m["packs"], pack):
         return "key %s is not allowed for pack %s" % (name, pack or "-")
     if not st.check_rate(name, m.get("rate") or 0):
         return "key %s rate limit (%d/min) reached" % (name, m.get("rate"))
@@ -1047,7 +1053,7 @@ def _handle_relay(st, data, stream=False):
         return 400, {"error": "bad url"}
     if not host_allowed(u.hostname, m.get("hosts")):
         return 403, {"error": "host %s not allowed for %s" % (u.hostname, name)}
-    if m.get("packs") and claims.get("pack") not in m["packs"]:
+    if m.get("packs") and not _pack_in_scope(m["packs"], claims.get("pack")):
         return 403, {"error": "pack not allowed for %s" % name}
     if not st.check_rate(name, m.get("rate") or 0):
         return 429, {"error": "rate limit"}

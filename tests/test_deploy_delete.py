@@ -57,16 +57,16 @@ class Delete(unittest.TestCase):
     def test_the_app_goes_first_and_only_its_own_domains_follow(self):
         rc, d = self.go()
         self.assertEqual((rc, d["domains_removed"]), (0, ["api.x.com", "x.com"]))
-        self.assertEqual(self.log, [("DELETE", "/v1/apps/shop"), ("tunnel", "api.x.com"), ("DELETE", "/accounts/A/workers/domains/1"),
+        self.assertEqual(self.log, [("DELETE", "/v1/apps/shop?confirm=shop"), ("tunnel", "api.x.com"), ("DELETE", "/accounts/A/workers/domains/1"),
                                     ("DELETE", "/accounts/A/workers/scripts/lpd-shop-x-com?force=true")])
 
     def test_a_refused_delete_touches_nothing_else_and_is_an_error(self):
         for code in (403, 500, -1):
             rc, d = self.go(refuse=code)
-            self.assertEqual((rc, d, self.log), (None, None, [("DELETE", "/v1/apps/shop")]))
+            self.assertEqual((rc, d, self.log), (None, None, [("DELETE", "/v1/apps/shop?confirm=shop")]))
             self.assertIn("left as they are", str(self.e))
         rc, d = self.go(refuse=404)     # no such app HERE (another account, a typo, or deleted before): Cloudflare is left alone
-        self.assertEqual((d["domains_removed"], d["not_found"], self.log), ([], True, [("DELETE", "/v1/apps/shop")]))
+        self.assertEqual((d["domains_removed"], d["not_found"], self.log), ([], True, [("DELETE", "/v1/apps/shop?confirm=shop")]))
         self.assertIn("--cloudflare-only --hostname", d["note"])
         self.assertIn("nothing was removed in your Cloudflare", self.err)
 
@@ -89,7 +89,7 @@ class Delete(unittest.TestCase):
                 with self.assertRaises(LpError) as e:
                     D.cmd_delete(a)
             self.assertEqual(str(e.exception), want)
-        self.assertEqual([x for x in asked if x[0] != "GET"], [("DELETE", "apps/shop")] * 4)
+        self.assertEqual([x for x in asked if x[0] != "GET"], [("DELETE", "apps/shop?confirm=shop")] * 4)
 
     def test_the_server_sees_one_name_with_the_version(self):
         import http.server
@@ -137,7 +137,7 @@ class Delete(unittest.TestCase):
     def test_cloudflare_only_leaves_the_app(self):
         rc, d = self.go(cloudflare_only=True)
         self.assertEqual((rc, d), (0, {"ok": True, "app": "shop", "app_deleted": False, "cloudflare": "connected", "domains_removed": ["api.x.com", "x.com"], "failed": []}))
-        self.assertNotIn(("DELETE", "/v1/apps/shop"), self.log)
+        self.assertNotIn(("DELETE", "/v1/apps/shop?confirm=shop"), self.log)
         rc, d = self.go(cloudflare_only=True, cf_fails=("/workers/domains/1",))
         self.assertEqual((rc, d["ok"], d["failed"]), (1, False, [{"what": "x.com", "error": "Cloudflare says no"}]))
         rc, d = self.go(cloudflare_only=True, on=False)
@@ -154,9 +154,22 @@ class Delete(unittest.TestCase):
         self.go(hostname=["api.x.com"])
         self.assertEqual((self.e.code, self.log), (2, []))
 
+    def test_no_terminal_and_no_yes_deletes_nothing(self):
+        """r1-deploy-delete-no-confirm-without-tty: `lp deploy delete </dev/null` (or `echo n |`) deleted the whole app."""
+        for br in (None, "dev"):
+            rc, d = self.go(yes=False, tty=False, branch=br)
+            self.assertEqual((self.e and self.e.code, self.log), (2, []), br)
+            self.assertIn("--yes", str(self.e))
+        with mock.patch("builtins.input", return_value="n"):
+            rc, d = self.go(yes=False, tty=True)
+        self.assertEqual((rc, self.log), (1, []))
+        with mock.patch("builtins.input", return_value="y"):
+            rc, d = self.go(yes=False, tty=True)
+        self.assertEqual(self.log[0], ("DELETE", "/v1/apps/shop?confirm=shop"))
+
     def test_a_preview_keeps_the_domains(self):
         rc, d = self.go(branch="dev")
-        self.assertEqual((rc, self.log), (0, [("DELETE", "/v1/apps/shop?branch=dev")]))
+        self.assertEqual((rc, self.log), (0, [("DELETE", "/v1/apps/shop?confirm=shop&branch=dev")]))
 
 
 if __name__ == "__main__":
