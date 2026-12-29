@@ -42,6 +42,7 @@ class CmdName(unittest.TestCase):
                 os.environ.pop("LP_CMD_NAME", None)
             return util.cmd_name()
 
+    @unittest.skipIf(os.name == "nt", "POSIX: fake `lp` / `logicpacks` are #! scripts with no extension (Windows finds lp.cmd/lp.exe)")
     def test_which_name(self):
         self.assertEqual(self.name("/opt/venv/bin/logicpacks"), "logicpacks")       # no lp at all
         self.put("lp", "#!/bin/sh\necho 'lp: Error - unable to access'\n")                  # the printer
@@ -60,6 +61,7 @@ class CmdName(unittest.TestCase):
         util._CMD_NAME[:] = ["lp"]
         self.assertEqual(util.say_cmd("run `lp login`"), "run `lp login`")
 
+    @unittest.skipIf(os.name == "nt", "POSIX: fake `lp` / `logicpacks` are #! scripts with no extension (Windows finds lp.cmd/lp.exe)")
     def test_installed_as_logicpacks_with_the_printer_first(self):
         self.put("lp", "#!/bin/sh\necho 'lp: Error - unable to access'\nexit 1\n")
         exe = self.put("logicpacks", "#!%s\nimport sys\nsys.path.insert(0, %r)\nfrom lp.cli import main\nsys.exit(main())\n" % (sys.executable, ROOT))

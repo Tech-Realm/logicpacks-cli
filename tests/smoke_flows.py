@@ -37,12 +37,20 @@ def step(name):
     return deco
 
 
+_GIVEN = set()
+
+
 def free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    p = s.getsockname()[1]
-    s.close()
-    return p
+    """A free loopback port not handed out before in this run: the OS may give a just-closed port again, and keyd's port and
+    relay port were once the same one (CI 29 Dec: "port 54139 or 54139 is taken")."""
+    while True:
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        p = s.getsockname()[1]
+        s.close()
+        if p not in _GIVEN:
+            _GIVEN.add(p)
+            return p
 
 
 def wait_port(port, secs=60):
