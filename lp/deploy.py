@@ -709,29 +709,41 @@ def deploy_frontend(fe, name, branch, api_url):
 
 
 def pack_site(out):
-    """The build output as a tar.gz (no .git, node_modules, env files, links)."""
+    """The build output as a tar.gz: no .git, node_modules, dot folders (.well-known stays), env files, key or credential files,
+    links. Returns (blob, file count, skipped secret files): a static site with no build step uploads the project folder itself,
+    and every file in it is public (r3: .npmrc, id_rsa, *.key, .aws/credentials came back 200 with lp 1.0.44)."""
     import tarfile
     buf = io.BytesIO()
-    n = 0
+    n, skipped = 0, []
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
         for base, dirs, files in os.walk(out):
-            dirs[:] = [x for x in dirs if x not in (".git", "node_modules", ".logicpacks", "__pycache__", ".venv", "venv")]
+            for x in list(dirs):
+                if x in ("node_modules", "__pycache__", "venv") or (x.startswith(".") and x != ".well-known"):
+                    dirs.remove(x)
+                    if x in (".aws", ".ssh", ".gnupg", ".docker", ".kube", ".config"):
+                        skipped.append(os.path.relpath(os.path.join(base, x), out).replace(os.sep, "/") + "/")
             for f in files:
                 p = os.path.join(base, f)
-                if os.path.islink(p) or f == ".DS_Store" or f.startswith("._") or f == ".env" or f.startswith(".env."):
+                rel = os.path.relpath(p, out).replace(os.sep, "/")
+                if os.path.islink(p) or f == ".DS_Store" or f.startswith("._"):
                     continue
-                tf.add(p, arcname=os.path.relpath(p, out).replace(os.sep, "/"))
+                if f == ".env" or f.startswith(".env.") and not f.endswith(".example") or _secret_file(f):
+                    skipped.append(rel)
+                    continue
+                tf.add(p, arcname=rel)
                 n += 1
     blob = buf.getvalue()
     if len(blob) > 60 * 1024 * 1024:
         raise LpError("the site upload is %d MB (limit 60 MB compressed); big media belongs elsewhere" % (len(blob) >> 20))
-    return blob, n
+    return blob, n, skipped
 
 
 def deploy_site(fe, name, branch, api_url, spa=True):
     """Frontend -> LogicPacks hosting (no Cloudflare account needed): build here, upload the output, live at once."""
     out = build_frontend(fe, api_url)
-    blob, n = pack_site(out)
+    blob, n, skipped = pack_site(out)
+    if skipped:
+        say("  not uploaded (secret files stay local, a site is public): %s" % ", ".join(skipped))
     say("  uploading frontend (%d files, %d KB) to LogicPacks ..." % (n, len(blob) // 1024))
     q = "?branch=%s&spa=%s" % (urllib.parse.quote(branch), "1" if spa else "0")
     d = lpd("POST", "/v1/apps/%s/site%s" % (name, q), raw=blob, timeout=300)
@@ -739,7 +751,7 @@ def deploy_site(fe, name, branch, api_url, spa=True):
 
 
 # ------------------------------------------------------------------ backend -> LogicPacks Deploy
-SECRET_FILES = {".npmrc", ".netrc", ".git-credentials", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"}
+SECRET_FILES = {".npmrc", ".netrc", ".git-credentials", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "service-account.json"}
 
 
 def _secret_file(f):

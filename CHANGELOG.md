@@ -5,6 +5,14 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.45 (2026-12-29)
+
+- `lp deploy` of a static site no longer uploads key or credential files: `.npmrc`, `.netrc`, `.git-credentials`, `id_rsa` and other SSH keys, `*.key`, `*.pem`, `*.p12`, `*.pfx`, `service-account.json`, `.env` files and dot folders such as `.aws/` and `.ssh/` stay local (`.well-known/` is still uploaded). It names each file it left out. If you deployed a static site with any of these files in its folder, change those keys now. Backends also leave `service-account.json` out.
+- `lp revoke KEY --from @user` also cancels that key's pending invites to them, and a computer that sent a key invite no longer hands the key over if the invite is accepted after the revoke. "Nothing revoked" shows only when there was neither a grant nor an invite.
+- `lp push` with no `--space`: when your default space id is already taken, it uses your own fallback id, says so once and pushes; if that is taken too, it tells you to pass `--space`.
+- `lp push` leaves symlinks out of the pack (files and folders they point to are never uploaded or copied) and lists the links it left out.
+- `lp ai models` prints every model the key can use: plan and AI-credit models show who pays (and the list price when there is one), media models their price per size; it no longer stops with an error on some keys.
+
 ## 1.0.44 (2026-12-29)
 
 - `lp deploy delete` without `--yes` deletes nothing when there is no terminal to ask in (a script, CI job or agent): it exits 2 and prints the `--yes` command to use. Every delete names the app it deletes in the request.

@@ -968,6 +968,10 @@ def adopt_grant(st, gid):
         return idn.adopt_link_grant(st, gid, g)
     if not g or g.get("revoked") or not g.get("invite") or not g.get("owner_sig"):
         return None
+    from . import keycmds
+    if keycmds.sent_invite_revoked(g["invite"]):   # I revoked this key for them before they accepted (e2e r2)
+        util.log("refused grant %s: invite %s was revoked by the owner" % (gid, g["invite"]))
+        return None
     _, _, pk = client.identity()
     if not ed25519.verify(pk, simple.invite_canon(g["invite"], g["key"], g["grantee"], g["invite_ttl"]), client.b64d(g["owner_sig"])):
         util.log("refused unsigned grant %s" % gid)

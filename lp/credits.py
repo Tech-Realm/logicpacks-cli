@@ -373,22 +373,48 @@ def cmd_check(a):
     return 0 if d["ok"] else 1
 
 
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _model_price(m):
+    """One price line for a /v1/models entry. The list has credit models (price_usd in/out per 1M tokens), plan, AI-credit and
+    own-key models (price_usd {}: unit says who pays, payg_usd the list price) and media models (a price per resolution or tier).
+    Never raises on a shape it doesn't know (e2e r1-cli-ai-models-keyerror-in: KeyError 'in' on plan models)."""
+    from . import money
+    pr = m.get("price_usd") if isinstance(m.get("price_usd"), dict) else {}
+    unit = str(m.get("unit") or "")
+    chat = m.get("kind", "chat") == "chat"
+    tokens = lambda r, when: ("in %s / out %s per 1M tokens%s" % (r["in"], r["out"], when) if money.usd() else
+                              "in %s / out %s per 1k tokens%s" % (money.cr(_num(r["in"]) / 1000), money.cr(_num(r["out"]) / 1000), when))
+    if chat and not (_num(pr.get("in")) is not None and _num(pr.get("out")) is not None):
+        left = m.get("left_pct")
+        who = (unit + (" (%s%% left)" % left if left is not None else "")) if unit else ""
+        pg = m.get("payg_usd") if isinstance(m.get("payg_usd"), dict) else {}
+        if _num(pg.get("in")) is not None and _num(pg.get("out")) is not None:
+            return (who + "; " if who else "") + tokens(pg, " (list price)")
+        return who or "no price listed"
+    if chat:
+        return tokens(pr, " at peak")
+    parts = []
+    for k, v in pr.items():
+        if k == "per":
+            continue
+        n = _num(v)
+        if n is None:
+            continue
+        parts.append("%s $%s" % (k, v) if money.usd() else "%s %s" % (k, money.cr(n)))
+    if not parts:
+        return unit or "no price listed"
+    return ", ".join(parts) + (" per " + unit if unit else "")
+
+
 def cmd_models(a):
     d = call("GET", "/v1/models", token=ai_key())
-    lines = []
-    for m in d["data"]:
-        pr = m.get("price_usd") or {}
-        from . import money
-        if not pr:      # the person's own key, a pack owner's key or the plan pays: no price per call
-            price = m.get("unit") or ""
-        elif money.usd():
-            price = ("in %s / out %s per 1M tokens at peak" % (pr["in"], pr["out"]) if m["kind"] == "chat" else
-                     ", ".join("%s $%s" % (k, v) for k, v in pr.items()) + " per " + m["unit"])
-        elif m["kind"] == "chat":   # $ per 1M tokens -> credits per 1k tokens
-            price = "in %s / out %s per 1k tokens at peak" % (money.cr(float(pr["in"]) / 1000), money.cr(float(pr["out"]) / 1000))
-        else:
-            price = ", ".join("%s %s" % (k, money.cr(float(v))) for k, v in pr.items()) + " per " + m["unit"]
-        lines.append("  %-24s %-6s %s" % (m["id"], m["kind"], price))
+    lines = ["  %-24s %-6s %s" % (m.get("id", "?"), m.get("kind", "?"), _model_price(m)) for m in d.get("data") or [] if isinstance(m, dict)]
     closed, pad = d.get("closed") or {}, "  " if lines else ""
     for part in ("coding", "media"):       # switched off for this key, or not open to this account: the gateway's reason, never a blank
         if isinstance(closed.get(part), dict) and closed[part].get("message"):
@@ -396,7 +422,7 @@ def cmd_models(a):
     if not lines and d.get("ai_locked"):
         lines.append("AI models need a plan: %s" % (d.get("upgrade_url") or "https://logicpacks.io/pricing"))
     _out(a, d, "\n".join(lines) or "no models for this key")
-    return 1 if not d["data"] else 0
+    return 1 if not d.get("data") else 0
 
 
 def cmd_sponsor(a):

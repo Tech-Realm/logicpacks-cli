@@ -44,7 +44,34 @@ def handle():
 
 
 def default_space_id(h=None):
-    return "%s-packs" % (h or handle()).replace("_", "-")
+    h = h or handle()
+    if h == util.config().get("handle"):
+        alt = (util.config().get("default_space") or {}).get(h)
+        if alt:   # my own default was taken by another account before the registry kept these ids (see push)
+            return alt
+    return "%s-packs" % h.replace("_", "-")
+
+
+def fallback_space_id(h):
+    """Where lp push goes when <h>-packs was taken by someone else before the registry kept default ids for their handles
+    (e2e r2). The registry keeps this id for @h too."""
+    return "%s-packs-%s" % (h.replace("_", "-"), hashlib.sha256(h.encode()).hexdigest()[:4])
+
+
+def _set_default_space(h, sid):
+    c = util.config()
+    d = dict(c.get("default_space") or {})
+    if sid:
+        d[h] = sid
+    else:
+        d.pop(h, None)
+    c["default_space"] = d
+    util.save_config(c)
+
+
+def _default_taken(e):
+    t = str(e)
+    return " 409 " in t and "space id is not available" in t
 
 
 def slug(s):
@@ -53,12 +80,31 @@ def slug(s):
 
 
 def _files(root):
+    """The pack's own files. Symlinks are never followed or read: one pointing at ../private.txt or ~/.ssh would publish what
+    it points to (e2e r2, lp push followed them); _symlinks() lists what was left out."""
     for d, dirs, fs in os.walk(root):
-        dirs[:] = sorted(x for x in dirs if x not in SKIP and not x.startswith("."))
+        dirs[:] = sorted(x for x in dirs if x not in SKIP and not x.startswith(".") and not os.path.islink(os.path.join(d, x)))
         for f in sorted(fs):
             if f in SKIP or f.startswith(".") and f not in (".gitignore", ".env.example"):
                 continue
+            if os.path.islink(os.path.join(d, f)):
+                continue
             yield os.path.join(d, f)
+
+
+def _symlinks(root):
+    """Relative paths of the symlinks in a pack folder (files and folders) that a push leaves out."""
+    out = []
+    for d, dirs, fs in os.walk(root):
+        dirs[:] = sorted(x for x in dirs if x not in SKIP and not x.startswith("."))
+        for x in sorted(dirs + fs):
+            if os.path.islink(os.path.join(d, x)) and not (x in SKIP or x.startswith(".") and x not in (".gitignore", ".env.example")):
+                out.append(os.path.relpath(os.path.join(d, x), root).replace(os.sep, "/"))
+    return sorted(out)
+
+
+def _skip_links(d, names):
+    return {n for n in names if n in SKIP or os.path.islink(os.path.join(d, n))}
 
 
 def _read(p, limit=200000):
@@ -393,7 +439,7 @@ def _copy_pack(src, dst):
         shutil.rmtree(dst)
     else:
         keep_rev = None
-    shutil.copytree(src, dst, ignore=shutil.ignore_patterns(*SKIP))
+    shutil.copytree(src, dst, ignore=_skip_links)   # symlinks stay behind: never copied, followed or uploaded
     if keep and not os.path.exists(os.path.join(dst, "outcome", "results.json")):
         with open(os.path.join(dst, "outcome", "results.json"), "w", encoding="utf-8") as f:
             json.dump(keep, f, indent=2)
@@ -453,6 +499,32 @@ def _set_field(pack_dir, key, value):
 
 
 def push(path=".", space=None, message=None, public=False, quiet=False, authored_by=None):
+    try:
+        return _push_rollback(path, space, message, public, quiet, authored_by)
+    except LpError as e:
+        if space or not _default_taken(e):
+            raise
+    # my default space id is held by another account (taken before the registry kept <handle>-packs for its handle): nothing was
+    # pushed and the local copy was rolled back. Use the fallback id, remember it as my default and push once more.
+    h = handle()
+    sid, alt = default_space_id(h), fallback_space_id(h)
+    if sid == alt:
+        raise LpError("your default space id %s is held by another account, nothing pushed. Push to a space of your own: "
+                      "lp push %s --space <id>" % (sid, path))
+    _set_default_space(h, alt)
+    print("lp: your default space id %s is held by another account; your packs go to %s from now on." % (sid, alt),
+          file=sys.stderr)
+    try:
+        return _push_rollback(path, None, message, public, quiet, authored_by)
+    except LpError as e:
+        if _default_taken(e):
+            _set_default_space(h, None)
+            raise LpError("your default space ids %s and %s are both held by other accounts, nothing pushed. Push to a space "
+                          "of your own: lp push %s --space <id>" % (sid, alt, path))
+        raise
+
+
+def _push_rollback(path, space, message, public, quiet, authored_by):
     path = os.path.abspath(path)
     if os.path.isfile(os.path.join(path, "space.yaml")):
         raise LpError("this is a whole space: use lp space publish (or lp push <pack folder>)")
@@ -518,6 +590,11 @@ def _push(path, h, space, message, public, quiet, authored_by):
     name = pd.get("name") or slug(os.path.basename(path))
     if pd.get("name") != os.path.basename(path) and os.path.basename(path) != name:
         pass
+    links = _symlinks(path)
+    if links:
+        print("lp: left out %d symlink%s (a push never follows links, so nothing outside the folder is uploaded): %s"
+              % (len(links), "" if len(links) == 1 else "s", ", ".join(links[:10]) + (" +%d more" % (len(links) - 10) if len(links) > 10 else "")),
+              file=sys.stderr)
     found = scan.scan_paths([path])
     if found:
         lines = ["%s:%d %s %s" % (os.path.relpath(f["path"], path), f["line"], f["rule"], f["masked"]) for f in found[:10]]
@@ -811,6 +888,8 @@ def share(thing, to, role=None, ttl="7d", notify=None):
         body.update(id=iid, ttl=secs, role="use",
                     owner_sig=client.b64e(ed25519.sign(sk, invite_canon(iid, target, to, secs))))
     r = client.Registry().post("/v1/invites", body)
+    if kind == "key":
+        keycmds.note_sent_invite(r.get("id") or body["id"], target, to)
     what = {"key": "key %s (use only, never the value)" % target, "space": "space %s" % target, "pack": "pack %s" % target}[kind]
     line = "Invited %s to %s as %s. Nothing is shared until they accept (invite %s)." % (to if to.startswith("~") else "@" + to, what, r.get("role") or role or "read", r["id"])
     if kind == "key":
@@ -888,6 +967,7 @@ def unshare(thing, frm):
     kind, target = resolve_thing(thing)
     if kind == "key":
         keycmds._local_revoke(target, frm)
+        keycmds.close_sent_invites(target, frm)
         keycmds._reload_keyd()
     r = client.Registry().post("/v1/unshare", {"kind": kind, "target": target, "from": frm})
     return "Unshared %s %s from @%s (effective now)." % (kind, target, frm)

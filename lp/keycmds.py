@@ -184,6 +184,55 @@ def _local_revoke(name, grantee=None):
     return ids
 
 
+def note_sent_invite(iid, key, to):
+    """Remember the key invites I sent (`lp key give` / `lp share KEY`), so a later revoke can close them for good."""
+    p = util.path("sent_invites.json")
+    d = util.load_json(p, {}) or {}
+    d[iid] = {"key": key, "to": str(to).lstrip("@").lower(), "created": util.now()}
+    util.save_json(p, d)
+
+
+def close_sent_invites(name, grantee=None, extra=()):
+    """Mark my sent invites for this key (and person) revoked, so keyd never adopts a grant made by accepting one of them later
+    (e2e r2: the invite stayed open after `lp revoke`, was accepted and keyd relayed the key). extra: (id, to) pairs found on
+    the registry that this computer did not record. Returns the ids marked."""
+    p = util.path("sent_invites.json")
+    d = util.load_json(p, {}) or {}
+    for iid, to in extra:
+        d.setdefault(iid, {"key": name, "to": str(to).lstrip("@").lower(), "created": util.now()})
+    who = str(grantee).lstrip("@").lower() if grantee else None
+    ids = []
+    for iid, e in d.items():
+        if e.get("key") == name and not e.get("revoked") and (who is None or e.get("to") == who):
+            e["revoked"] = util.now()
+            ids.append(iid)
+    util.save_json(p, d)
+    return ids
+
+
+def sent_invite_revoked(iid):
+    e = (util.load_json(util.path("sent_invites.json"), {}) or {}).get(iid or "")
+    return bool(e and e.get("revoked"))
+
+
+def _cancel_key_invites(reg, name, grantee=None):
+    """Cancel my pending invites for this key (and person) on the registry, the way `lp unshare` does: an older registry's
+    /v1/revoke only revokes accepted grants. Returns [(id, recipient)] cancelled."""
+    out = []
+    for i in reg.get("/v1/invites", auth=True).get("outgoing", []):
+        if i.get("kind") != "key" or i.get("target") != name or i.get("status") != "pending":
+            continue
+        if grantee and str(i.get("recipient") or "").lower() != grantee:
+            continue
+        try:
+            reg.post("/v1/invites/%s/cancel" % i["id"], {})
+            out.append((i["id"], i.get("recipient")))
+        except LpError as e:
+            if " 409 " not in str(e):   # accepted meanwhile: the revoke below takes that grant back
+                raise
+    return out
+
+
 def key_kill(a):
     v = _vault()
     existed = v.delete(a.name)
@@ -396,23 +445,31 @@ def revoke(a):
     from . import client
     frm = (a.frm or "").strip().lstrip("@").lower() or None   # share/unshare take @handle, so revoke does too
     ids = _local_revoke(a.name, frm)
+    closed = set(close_sent_invites(a.name, frm))   # keyd refuses grants from these invites even if one is accepted later
     _reload_keyd()
-    reg_n, reg_err = None, None
+    reg_n, reg_err, cancelled = None, None, []
     try:
         if client.have_identity():
-            r = client.Registry().post("/v1/revoke", {"key": a.name, "grantee": frm})
+            reg = client.Registry()
+            cancelled = _cancel_key_invites(reg, a.name, frm)   # first, so an accept racing this revoke is caught below
+            close_sent_invites(a.name, frm, extra=cancelled)
+            r = reg.post("/v1/revoke", {"key": a.name, "grantee": frm})
             reg_n = len(r.get("revoked", []))
+            cancelled = sorted({c[0] for c in cancelled} | set(r.get("cancelled_invites") or []))
     except LpError as e:
         reg_err = str(e)
     who = (" from @" + frm) if frm else ""
-    if not ids and not reg_n:
-        print("NOTHING revoked: no grant of %s%s found locally%s. Check `logicpacks grants`." % (
+    if not ids and not reg_n and not cancelled:
+        print("NOTHING revoked: no grant or pending invite of %s%s found locally%s. Check `logicpacks grants`." % (
             a.name, who, "" if reg_err else " or on the registry"), file=sys.stderr)
         if reg_err:
-            print("registry not updated (%s)" % reg_err, file=sys.stderr)
+            print("registry not updated (%s)%s" % (reg_err, "; %d invite(s) closed on this computer: keyd will not honour them"
+                                                    % len(closed) if closed else ""), file=sys.stderr)
         return 1
     msg = "revoked %d grant(s) for %s%s locally%s" % (len(ids), a.name, who, " (effective now)" if ids else "")
     msg += ("; registry revoked %d (no new tickets)" % reg_n) if reg_n is not None else (("; registry not updated (%s)" % reg_err) if reg_err else "")
+    if cancelled:
+        msg += "; cancelled %d pending invite(s) (%s): they can no longer be accepted" % (len(cancelled), ", ".join(cancelled))
     print(msg)
     return 0
 
