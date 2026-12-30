@@ -1,0 +1,30 @@
+
+ ◆ LogicPacks agent  lp 1.0.NN
+   ~/proj
+
+   @ add a file   / commands   ⇧Tab ask · auto · plan
+
+ ❯ wait a bit
+
+ ⠿ Ran 1 shell command · $ sleep 41 & sleep 42; echo lptui-esc-marker ▸
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ❯ Enter queues a message for after this answer
+ AUTO  Default  ~/proj                                               ⠿ Ns  1.1k tokens · ~225k left

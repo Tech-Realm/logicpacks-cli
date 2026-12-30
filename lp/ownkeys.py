@@ -29,7 +29,7 @@ import json
 import sys
 
 from . import ownproviders as op
-from .util import LpError
+from .util import LpError, term_safe
 
 VAULT_NAME = dict({p: x["vault"] for p, x in op.PROVIDERS.items()},
                   **{a: op.PROVIDERS[p]["vault"] for a, p in op.ALIASES.items() if p in op.PROVIDERS})
@@ -370,7 +370,7 @@ def read_secret(provider, use_stdin=False):
 def _text(v):
     lines = []
     if v.get("server_error"):
-        lines.append("LogicPacks: %s" % v["server_error"])
+        lines.append("LogicPacks: %s" % op._redact(v["server_error"], None))
     elif v.get("open") is False:
         lines.append(v.get("note") or "not open")
     if v.get("ring_note"):
@@ -401,7 +401,7 @@ def _text(v):
     for n, e in eps.items():
         if not e.get("key_here"):
             lines.append("on this computer  %-14s %s  (no key here: lp keys own add custom --name %s --base-url ...)" % (n, e["base_url"], n))
-    return "\n".join(lines) or "no own keys yet (lp keys own add openai)"
+    return term_safe("\n".join(lines), lines=True) or "no own keys yet (lp keys own add openai)"
 
 
 def main(argv):
@@ -477,10 +477,11 @@ def main(argv):
             where.append("on this computer (%s)" % s["vault"])
         print("saved your %s key %s" % (s["provider"], " and ".join(where) or ""))
         if s.get("custom"):
-            print("%s: %d models from %s/models, e.g. own:%s/%s" % (s["provider"], len(s["models"]), s["base_url"], s["provider"],
-                                                                   s["models"][0] if s["models"] else "MODEL"))
+            ids = op.good_ids(s["models"])
+            print(term_safe("%s: %d models from %s/models, e.g. own:%s/%s" % (s["provider"], len(ids), s["base_url"], s["provider"],
+                                                                             ids[0] if ids else "MODEL")))
         if s.get("server_error"):
-            print("LogicPacks did not take it (kept on this computer): %s" % s["server_error"])
+            print("LogicPacks did not take it (kept on this computer): %s" % op._redact(s["server_error"], None))
         if s.get("vault_error"):
             print("note: %s" % s["vault_error"])
         v = {k: x for k, x in v.items() if k != "server_error"} if s.get("server_error") else v
@@ -490,7 +491,7 @@ def main(argv):
         print("removed %s %s" % (r["provider"], " and ".join(where)))
     elif a.action == "test" and (v.get("where") or v.get("test")):
         t = v.get("test") or v
-        print("%s: %s (%s%s)" % (t["provider"], "works" if t.get("ok", True) else "failed: %s" % t.get("error"), t["where"],
+        print("%s: %s (%s%s)" % (t["provider"], "works" if t.get("ok", True) else "failed: %s" % op._redact(t.get("error"), None), t["where"],
                                  ", %s models" % t["models"] if isinstance(t.get("models"), int) else ""))
         if not v.get("parts"):
             return 0 if t.get("ok", True) else 2

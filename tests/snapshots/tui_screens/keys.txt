@@ -1,0 +1,23 @@
+ Keys ──────────────────────────────────────────────────────────────────────────────────────────────
+   Your own keys (BYOK)
+ ▸ coding tokens  openai      sk-...Xy7Q      ok       pays: your key
+      workspace demo: uses it
+   images, video  no key saved · pays: LogicPacks credits
+   add or change one in a shell: lp keys own add <provider> (asked for hidden, never typed here)
+
+   LogicPacks access keys
+   ci                ak_1           models              day 12/200 cr       expires never
+   old               ak_2           gpu                 day 0/- cr          expires never  revoked
+   not on your account: compute (no plan)
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑↓ move · t or enter test the key · r reload · esc close · values are never shown

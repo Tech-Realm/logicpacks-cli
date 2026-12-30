@@ -507,6 +507,18 @@ class Rate(unittest.TestCase):
         self.assertIn("5.9", out)
         self.assertIn("what hosts ask", out)
         self.assertIn("gpu price", out, "the billed figure is one command away")
+        self.assertIn("rounded up to a whole credit at the end (at least 1 credit a run)", out)       # r5-gpu-min-one-credit-billing
+        self.assertNotIn("whole credits an hour", out)
+
+    def test_one_credit_is_one_credit(self):
+        """r5-gpu-min-one-credit-billing: 'billed 1 credit', never '1 credits'; the help says a run costs at least 1 credit."""
+        d = {"id": "gl_170ef7065496", "state": "destroyed", "gpu": "RTX 3060", "dph": 0.0617, "credits_per_hour": 9, "minutes": 5, "billed": 1}
+        for argv in (("status", "gl_170ef7065496"), ("stop", "gl_170ef7065496")):
+            out = self.say(d, *argv)
+            self.assertIn("billed 1 credit", out)
+            self.assertNotIn("1 credits", out)
+        self.assertIn("billed 3 credits", self.say(dict(d, billed=3), "status", "gl_170ef7065496"))
+        self.assertIn("at least 1 credit a run", gpu.__doc__)
 
 
 class KeyRefused(unittest.TestCase):

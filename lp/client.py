@@ -96,7 +96,9 @@ class Registry:
                 msg, kind = d.get("error"), d.get("kind")
             except Exception:
                 msg = e.reason
-            if kind == "launcher_only":          # written for the person: shown as it is
+            # written for the person: shown as it is. signed_out: `lp login --handle` on a computer that "sign out on every device"
+            # ended (registry POST /v1/users answers 409 with a code to approve in the browser), never "Signed in"
+            if kind in ("launcher_only", "signed_out"):
                 err = LpError(msg)
                 err.kind = kind
                 raise err

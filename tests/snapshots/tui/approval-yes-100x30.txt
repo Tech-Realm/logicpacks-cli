@@ -1,0 +1,30 @@
+
+ ◆ LogicPacks agent  lp 1.0.NN
+   ~/proj
+
+   @ add a file   / commands   ⇧Tab ask · auto · plan
+
+ ❯ make f return 2
+
+ ◇ Edited app.py (+2 −1) ▸
+
+ ◆ Changed f to return 2.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ❯ Ask anything · / commands · @ add a file
+ ASK  Default  ~/proj                                                      2.1k tokens · ~225k left

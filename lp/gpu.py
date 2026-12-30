@@ -7,7 +7,8 @@ Three ways to get a GPU:
   2. Apply for a GPU grant: `logicpacks gpu grant apply --idea ... --github ...`. We aim to review within 24 hours. An
      approved grant adds GPU credits (default 60 = about 1 hour of a mid GPU) and
      `logicpacks gpu launch --grant <id> --gpu 3090` runs a box on our account through our server
-     (our provider key stays on our server). Credits are used per started minute; the box stops at zero or the limit.
+     (our provider key stays on our server). Credits are used per started minute, rounded up to a whole credit at the end
+     (at least 1 credit a run); the box stops at zero or the limit.
   3. No GPU needed: LogicPacks Deploy (CPU backends).
 
 Accounts: grants use your LogicPacks Deploy account (`logicpacks gpu login --email you@example.com`, worldwide).
@@ -28,6 +29,12 @@ import time
 from . import deploy as D
 from . import money
 from .util import LpError
+
+
+def _cr(n):
+    """1 credit, 2 credits (a GPU run costs at least 1 credit: per started minute, rounded up to a whole credit at the end)."""
+    return "%s credit%s" % (n, "" if n == 1 else "s")
+
 
 IMAGES = {
     "pytorch": {"image": "pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime", "recipe": "gpu"},
@@ -96,7 +103,8 @@ def cmd_prices(a):
         return _out(d)
     u = money.usd()
     print("GPU prices: what hosts ask for one GPU now, updated %s, in %s per hour. A launch on our credits is billed at the host it gets,\n"
-          "rounded up to whole credits an hour: `logicpacks gpu price --gpu 3060` gives that figure before anything starts."
+          "per started minute, rounded up to a whole credit at the end (at least 1 credit a run): `logicpacks gpu price --gpu 3060` "
+          "gives the most it can cost before anything starts."
           % (d.get("updated_iso") or "-", "dollars" if u else "credits"))
     print("%-11s %5s %10s %10s %6s  %s" % ("GPU", "VRAM", "LOWEST/H", "MEDIAN/H", "AVAIL", "GRANT"))
 
@@ -353,8 +361,8 @@ def send_launch(body, say, call=None, over=None):
         left = YES_MAX_S
     end = time.time() + left
     # the link stands alone on its line: notebooks and the workspace turn exactly that into a button
-    say("The owner has to say yes to this GPU: %s, %s min, at most %s credits. Waiting until %s.\n%s"
-        % (d.get("gpu"), d.get("minutes"), d.get("max_credits"), time.strftime("%H:%M UTC", time.gmtime(until or end)), url))
+    say("The owner has to say yes to this GPU: %s, %s min, at most %s. Waiting until %s.\n%s"
+        % (d.get("gpu"), d.get("minutes"), _cr(d.get("max_credits")), time.strftime("%H:%M UTC", time.gmtime(until or end)), url))
     open_yes(url)
     path = "/launch-request/" + rid
     try:
@@ -655,8 +663,8 @@ def cmd_status(a):
         return _out({k: st.get(k) for k in SAFE}, str(st))
     if a.id and a.id.startswith("gl_"):
         d = api("GET", "/launch/" + a.id)
-        return _out(d, "%s %s %s %s, %s min, billed %s credits%s%s" % (
-            d["id"], d["state"], d["gpu"], _rate(d), d.get("minutes"), d.get("billed"),
+        return _out(d, "%s %s %s %s, %s min, billed %s%s%s" % (
+            d["id"], d["state"], d["gpu"], _rate(d), d.get("minutes"), _cr(d.get("billed")),
             _way_in(d), (("\n  ended: " + d["end_reason"]) if d.get("end_reason") else "") + "".join("\n  " + t for t in _progress(d)) + _keep(d) + _traffic(d)))
     out = {"grant_launches": [], "own_account": []}
     try:
@@ -853,7 +861,7 @@ def cmd_doctor(a):
 def cmd_stop(a):
     if a.id.startswith("gl_"):
         d = api("POST", "/launch/%s/stop" % a.id)
-        return _out(d, "%s %s (billed %s credits)%s" % (d["id"], d["state"], d.get("billed"), _gone(d)))
+        return _out(d, "%s %s (billed %s)%s" % (d["id"], d["state"], _cr(d.get("billed")), _gone(d)))
     from .machine import core
     core.down(a.id, reason="logicpacks gpu stop")
     return _out({"id": a.id, "state": "destroyed"}, "%s destroyed" % a.id)

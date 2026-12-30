@@ -30,7 +30,7 @@ elif a[:2] == ["login", "--device"]:
     say(" \u26c5\ufe0f wrangler\nAttempting to login via OAuth Device Authorization Grant...")
     say("To authorize Wrangler, please visit:\n\n  https://dash.cloudflare.com/oauth2/device/verify\n")
     say("and enter the code:\n\n  AbCd1234\n")
-    for _ in range(200):
+    for _ in range(1200):   # 2 min: the test runs `lp cloudflare status` before it approves (20 s was too short on a loaded runner)
         if os.path.exists(os.path.join(state, "approve")):
             open(ok, "w").close()
             os.makedirs(os.path.dirname(toml), exist_ok=True)
@@ -179,6 +179,51 @@ class CfLogin(unittest.TestCase):
             self.assertNotIn("evil", out)
             self.assertIsNone(other.poll())
             self.assertFalse(os.path.exists(os.path.join(self.t, ".lp", "cloudflare-login.json")))
+
+    def test_wrangler_login_of_the_computer_needs_a_yes_per_home(self):
+        """r2-deploy-cloudflare-wrangler-fallback-no-optin: wrangler is signed in on this computer (another home did it); a fresh
+        LogicPacks home does not use it, asks nothing of wrangler and writes no cloudflare-account.json until `lp cloudflare login`."""
+        self.env.pop("CLOUDFLARE_API_TOKEN", None)
+        self.env.pop("LP_CLOUDFLARE_WRANGLER", None)
+        self.env["LP_MASTER_BACKEND"] = "file"
+        cfg = os.path.join(self.env["APPDATA"], "xdg.config") if os.name == "nt" else os.path.join(self.t, ".config")   # where lp looks on this system
+        toml = os.path.join(cfg, ".wrangler", "config", "default.toml")
+        os.makedirs(os.path.dirname(toml))
+        with open(toml, "w") as f:
+            f.write('refresh_token = "x"\n')
+        open(os.path.join(self.t, "ok"), "w").close()
+        rc, ev, out = self.lp("cloudflare", "status", "--json")
+        self.assertEqual((ev[-1]["state"], ev[-1].get("wrangler_here")), ("signed_out", True), out)
+        rc, ev, out = self.lp("cloudflare", "status", "--refresh", "--json")
+        self.assertEqual(ev[-1]["state"], "signed_out", out)
+        rc, ev, out = self.lp("cloudflare", "status")
+        self.assertIn("lp cloudflare login", out)
+        self.assertFalse(os.path.exists(os.path.join(self.t, ".lp", "cloudflare-account.json")))
+        code = ("import sys, json; sys.path.insert(0, %r)\nfrom lp import deploy, cflogin\nr = {}\n"
+                "for name, fn in (('token', lambda: deploy.cf_token(login=False)), ('ensure', lambda: cflogin.ensure(cflogin.Out(True))),"
+                " ('wtoken', cflogin.token)):\n"
+                "    try:\n        fn(); r[name] = 'used'\n    except Exception as e:\n        r[name] = str(e)\n"
+                "r['connected'] = deploy.cf_connected()\nprint(json.dumps(r))" % ROOT)
+        p = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertFalse(r["connected"])
+        for k in ("token", "ensure", "wtoken"):
+            self.assertIn("lp cloudflare login", r[k], (k, r))
+        self.assertFalse(os.path.exists(os.path.join(self.t, ".lp", "cloudflare-account.json")))
+        rc, ev, out = self.lp("cloudflare", "login", "--json")       # the yes: uses the sign-in already there, no new link
+        self.assertEqual((rc, ev[-1]["state"]), (0, "connected"), out)
+        self.assertEqual(ev[-1]["account"]["id"], "acc1")
+        p = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        self.assertEqual(json.loads(p.stdout.strip().splitlines()[-1])["token"], "used")
+        other = dict(self.env, LP_HOME=os.path.join(self.t, ".lp2"))        # a second LogicPacks home on the same computer
+        r2 = subprocess.run([sys.executable, "-m", "lp", "cloudflare", "status", "--json"], env=other, capture_output=True, text=True,
+                            stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(json.loads(r2.stdout.splitlines()[-1])["state"], "signed_out")
+        r3 = subprocess.run([sys.executable, "-m", "lp", "cloudflare", "status", "--json"], env=dict(other, LP_CLOUDFLARE_WRANGLER="1"),
+                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(json.loads(r3.stdout.splitlines()[-1])["state"], "connected")
+        rc, ev, _ = self.lp("cloudflare", "logout", "--json")
+        self.assertFalse(os.path.exists(os.path.join(self.t, ".lp", "cloudflare-use.json")))
 
     def test_json_lines(self):
         from lp import deploy

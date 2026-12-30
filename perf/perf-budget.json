@@ -11,7 +11,8 @@
     "credits --help": 100,
     "whoami --help": 100,
     "agent --help": 100,
-    "pack --help": 100
+    "pack --help": 100,
+    "agent --tui --first-frame": 50
   },
   "network": {
     "_how": "against a local fake LogicPacks API that answers every request after delay_ms; local_ms = wall time minus round_trips x delay_ms",
@@ -31,6 +32,8 @@
     "--version": ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography", "lp.deploy", "lp.mcp", "lp.agent", "lp.keyd"],
     "--help": ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography", "lp.deploy", "lp.mcp", "lp.agent", "lp.keyd"],
     "deploy --help": ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography", "lp.mcp", "lp.agent", "lp.keyd"],
-    "whoami --help": ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography", "lp.deploy", "lp.mcp", "lp.agent", "lp.keyd"]
+    "whoami --help": ["requests", "rich", "urllib.request", "http.client", "ssl", "cryptography", "lp.deploy", "lp.mcp", "lp.agent", "lp.keyd"],
+    "agent --tui --first-frame": ["requests", "rich", "urllib.request", "http.client", "ssl", "socket", "cryptography", "json", "re", "threading",
+                                  "signal", "lp.cli", "lp.agent", "lp.aiapi", "lp.client", "lp.deploy", "lp.mcp", "lp.keyd"]
   }
 }

@@ -18,7 +18,7 @@ use(name, here) -> {...}.
 """
 import json
 
-from .util import LpError
+from .util import LpError, scrub_keys, term_safe
 
 PLAN_LABELS = ("default", "smarter")
 
@@ -159,18 +159,18 @@ def cmd_models(a):
         print(json.dumps(d, indent=2))
         return 0
     if gw_err is not None:
-        print("LogicPacks models: %s" % gw_err)
+        print(term_safe("LogicPacks models: %s" % gw_err))
     for r in rows:
-        print("%s %-26s %-6s %-30s %s" % ("*" if r["default"] else " ", r["id"], r["kind"], ", ".join(r["badges"])[:30], r["price"]))
+        print(term_safe("%s %-26s %-6s %-30s %s" % ("*" if r["default"] else " ", r["id"], r["kind"], ", ".join(r["badges"])[:30], r["price"])))
     if why.get("ai_locked") or why.get("chat_locked"):
         print("Default and Smarter come with a plan: %s" % (why.get("upgrade_url") or "https://logicpacks.io/access"))
     if own:
         print("\nYour own keys (straight from this computer to the provider, 0 credits; lp keys own):")
         for r in own:
             if r.get("error"):
-                print("  %-26s %s" % (r["provider"], r["error"]))
+                print(term_safe("  %-26s %s" % (r["provider"], scrub_keys(r["error"]))))
             else:
-                print("%s %-26s %-6s %s" % ("*" if r["default"] else " ", r["id"], r["kind"], r["price"]))
+                print(term_safe("%s %-26s %-6s %s" % ("*" if r["default"] else " ", r["id"], r["kind"], r["price"])))
     print("* = your default for lp agent, ask and chat (lp models use NAME)")
     return 0
 

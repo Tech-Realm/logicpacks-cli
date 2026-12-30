@@ -49,7 +49,7 @@ class Ledgers(unittest.TestCase):
         w.lp("note", "add", "Deploy steps", "--ledger", "acme", "--category", "How-To", "--body", "1. pull 2. restart the service")
         # the owner shares; nothing is shared until Ahmed accepts
         self.assertNotEqual(h.lp("note", "ls", "--ledger", "@ada_test/acme", check=False).returncode, 0)
-        w.lp("ledger", "share", "acme", "--to", "@ahmed_test")
+        w.lp("ledger", "share", "acme", "--to", "@ahmed_test", "--role", "write")
         inv = js(h.lp("ledger", "invites", "--json"))["incoming"]
         self.assertEqual([i["target"] for i in inv], ["ada_test/acme"])
         out = h.lp("ledger", "accept", inv[0]["id"]).stdout
@@ -65,7 +65,8 @@ class Ledgers(unittest.TestCase):
         open(os.path.join(d, "README.md"), "w").write("# CSV total\n\nSum the amount column of a CSV file.\n")
         open(os.path.join(d, "total.py"), "w").write("print(42)\n")
         w.lp("push", d)
-        w.lp("share", "csv-total", "@ahmed_test")
+        said = w.lp("share", "csv-total", "@ahmed_test").stdout
+        self.assertIn("as viewer", said)                 # the word the accept line and space members use, never 'as read'
         h.accept_invites()
         iss = js(h.lp("comment", "add", "ada-test-packs/csv-total@0.1.0", "fails on Windows: path with backslashes",
                       "--kind", "issue", "--json"))
@@ -219,6 +220,67 @@ class Ledgers(unittest.TestCase):
         w.lp("note", "add", "new from the cli", "--category", "how to")
         self.assertIn("category: %s" % merged, open(os.path.join(src, "new-from-the-cli.md")).read())
         self.assertIn("see [[n01]]", w.lp("note", "read", "Note 0").stdout)
+
+    def _join(self, slug, role=None):
+        w, h = self.w, self.h
+        w.lp("ledger", "share", slug, "--to", "@ahmed_test", *(["--role", role] if role else []))
+        inv = [i for i in js(h.lp("ledger", "invites", "--json"))["incoming"] if i["target"] == "ada_test/" + slug]
+        h.lp("ledger", "accept", inv[-1]["id"])
+        return inv[-1]
+
+    def test_5_default_role_is_read_and_read_only_edits_never_win(self):
+        """r4-packs-ledger-share-default-write, r4-packs-readonly-ledger-edits-win: share without --role invites as read; a read
+        member's local edits are set aside (drafts), the owner's version wins, and nothing of theirs is listed as the ledger's."""
+        w, h = self.w, self.h
+        self.assertIn("(default read)", " ".join(w.lp("ledger", "--help").stdout.split()))
+        w.lp("ledger", "new", "ro5")
+        own = os.path.join(w.home, "ledgers", "ada_test", "ro5")
+        open(os.path.join(own, "first-note.md"), "w").write("# First note\n\nthe real text\n")
+        w.lp("ledger", "sync", "ro5")
+        self.assertEqual(self._join("ro5")["role"], "read")
+        mine = os.path.join(h.home, "ledgers", "ada_test", "ro5")
+        with open(os.path.join(mine, "first-note.md"), "a") as f:
+            f.write("TAMPERED by B\n")
+        open(os.path.join(mine, "planted.md"), "w").write("# planted\n")
+        r = h.lp("ledger", "sync", "@ada_test/ro5")
+        self.assertIn("read access", r.stderr)
+        self.assertIn("first-note.md", r.stderr)
+        self.assertNotIn("TAMPERED", open(os.path.join(mine, "first-note.md")).read())
+        self.assertFalse(os.path.exists(os.path.join(mine, "planted.md")))
+        self.assertIn("TAMPERED", open(os.path.join(mine, ".ledger", "drafts", "first-note.md")).read())
+        open(os.path.join(own, "first-note.md"), "w").write("# First note\n\nthe owner's new text\n")
+        open(os.path.join(own, "second.md"), "w").write("# second\n")
+        w.lp("ledger", "sync", "ro5")
+        out = h.lp("ledger", "sync", "@ada_test/ro5").stdout
+        self.assertIn("2 in", out)
+        self.assertNotIn("CONFLICTS", out)
+        self.assertIn("the owner's new text", open(os.path.join(mine, "first-note.md")).read())
+        names = sorted(os.listdir(mine))
+        self.assertNotIn("planted.md", names)
+        self.assertFalse([n for n in names if ".theirs-" in n])
+
+    def test_6_edits_made_as_commenter_are_not_published_on_upgrade(self):
+        """r2-packs-ledger-comment-edits-published-on-upgrade: edits made with comment access are set aside, not uploaded when the
+        owner later gives write access; the owner's copy stays as it was."""
+        w, h = self.w, self.h
+        w.lp("ledger", "new", "up6")
+        own = os.path.join(w.home, "ledgers", "ada_test", "up6")
+        open(os.path.join(own, "first-note.md"), "w").write("# First note\n\nthe real text\n")
+        w.lp("ledger", "sync", "up6")
+        self._join("up6", "comment")
+        mine = os.path.join(h.home, "ledgers", "ada_test", "up6")
+        with open(os.path.join(mine, "first-note.md"), "a") as f:
+            f.write("TAMPERED BY B\n")
+        open(os.path.join(mine, "sneaky.md"), "w").write("# sneaky\n")
+        self._join("up6", "write")                     # no sync in between: the accept itself must not publish them
+        out = w.lp("ledger", "sync", "up6").stdout
+        self.assertIn("0 in", out)
+        self.assertNotIn("TAMPERED", open(os.path.join(own, "first-note.md")).read())
+        self.assertFalse(os.path.exists(os.path.join(own, "sneaky.md")))
+        self.assertTrue(os.path.exists(os.path.join(mine, ".ledger", "drafts", "sneaky.md")))
+        open(os.path.join(mine, "after.md"), "w").write("# written with write access\n")    # what is written now does go out
+        h.lp("ledger", "sync", "@ada_test/up6")
+        self.assertIn("1 in", w.lp("ledger", "sync", "up6").stdout)
 
 
 if __name__ == "__main__":

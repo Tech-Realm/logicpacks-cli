@@ -281,8 +281,11 @@ def _drop_local_copy(sid):
         return ""
     changed = [n for n, v in st.items() if n != "_meta" and isinstance(v, dict) and v.get("hash")
                and os.path.isdir(os.path.join(d, n)) and simple.files_hash(os.path.join(d, n)) != v["hash"]]
-    if changed:
-        return "Kept your local copy at %s because you changed %s; delete it when you are done." % (d, ", ".join(sorted(changed)))
+    if changed:                  # kept for the person, but no longer found, listed or run as a pack
+        st["_meta"] = dict(meta, removed=util.now())
+        simple._save_state(d, st)
+        return ("Kept your local copy at %s because you changed %s; it is no longer found or run as a pack. Delete it when you are "
+                "done." % (d, ", ".join(sorted(changed))))
     shutil.rmtree(d, ignore_errors=True)
     return "Removed the downloaded copy (%s)." % d
 

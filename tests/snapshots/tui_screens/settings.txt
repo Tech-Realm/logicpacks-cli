@@ -1,0 +1,23 @@
+ Settings ──────────────────────────────────────────────────────────────────────────────────────────
+ ▸ Default model             automatic               default
+   Approval mode             ask                     your account
+   Theme                     dark                    your account
+   Notifications             on                      default
+   Usage counts (telemetry)  off                     your account
+   Credits a day (limit)     no limit                default
+
+   in sync with your account (the web's Settings)
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑↓ move · enter/space change · x back to default · tab save to: your account · esc close

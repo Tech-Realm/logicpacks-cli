@@ -50,6 +50,27 @@ class AiApiTest(unittest.TestCase):
         r = aiapi.chat([m])
         self.assertIn("1 picture", r["message"]["content"])
 
+    def test_a_binary_file_is_refused_before_any_call(self):
+        """r3-cli-ask-binary-file-upload: a program is never decoded into 60,000 characters and sent (and charged)."""
+        import tempfile
+        from lp import chatcmd
+        d = tempfile.mkdtemp(prefix="lp-bin-")
+        prog, text, utf = os.path.join(d, "ls"), os.path.join(d, "notes.txt"), os.path.join(d, "u.md")
+        with open(prog, "wb") as f:
+            f.write(b"\xcf\xfa\xed\xfe\x07\x00\x00\x01" + bytes(range(256)) * 40)
+        with open(text, "w") as f:
+            f.write("plain words\n" * 100)
+        with open(utf, "w", encoding="utf-8") as f:
+            f.write("na\u00efve caf\u00e9 \u2014 \u6f22\u5b57\n" * 2000)
+        n = len(self.op.calls)
+        with self.assertRaises(LpError) as e:
+            chatcmd.ask("what is this", files=[prog])
+        self.assertIn("not a text file", str(e.exception))
+        self.assertEqual([c for c in self.op.calls[n:] if c[1].endswith("/chat/completions")], [])
+        self.assertIn("plain words", aiapi.file_part(text)["text"])
+        self.assertFalse(aiapi.is_binary(utf))
+        self.assertTrue(aiapi.is_binary(prog))
+
     def test_tool_calls(self):
         tools = [{"type": "function", "function": {"name": "add", "parameters": {"type": "object", "properties": {
             "a": {"type": "number"}, "b": {"type": "number"}}}}}]

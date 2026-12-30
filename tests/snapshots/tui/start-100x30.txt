@@ -1,0 +1,30 @@
+
+ ◆ LogicPacks agent  lp 1.0.NN
+   ~/proj
+
+   @ add a file   / commands   ⇧Tab ask · auto · plan
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ❯ Ask anything · / commands · @ add a file
+ ASK  Default  ~/proj                                                         0 tokens · ~225k left

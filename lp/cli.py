@@ -724,6 +724,12 @@ def _name_streams(av):
         sys.stderr = _CmdNames(sys.stderr, True)
 
 
+def _safe_err(e):
+    """An error's text as printed: whatever a server or provider put in it, no terminal escapes (lp/util.py term_safe)."""
+    from .util import term_safe
+    return term_safe(e, lines=True)
+
+
 def main(argv=None):
     _utf8_streams()
     _machine_env()
@@ -738,6 +744,12 @@ def main(argv=None):
             return sshcmd.main(av[1:]) or 0
         except KeyboardInterrupt:
             return 130
+    if av[:1] == ["agent"] and "--tui" in av:   # lp agent --tui (lp/tui.py): the first frame before any network module is imported
+        from . import tui
+        try:
+            return tui.main(av[1:]) or 0
+        except KeyboardInterrupt:
+            return 130
     if av and av[0] == "keyhost":   # server side of the managed key host (sealer, router); not for owners
         from . import managed
         return managed.cmd_keyhost(av[1:])
@@ -749,7 +761,7 @@ def main(argv=None):
         except LpError as e:
             if os.environ.get("LP_DEBUG"):
                 raise
-            sys.stderr.write("lp: %s\n" % e)
+            sys.stderr.write("lp: %s\n" % _safe_err(e))
             return e.code
         except KeyboardInterrupt:
             return 130
@@ -762,7 +774,7 @@ def main(argv=None):
         except LpError as e:
             if os.environ.get("LP_DEBUG"):
                 raise
-            sys.stderr.write("lp: %s\n" % e)
+            sys.stderr.write("lp: %s\n" % _safe_err(e))
             return e.code
         except KeyboardInterrupt:
             return 130
@@ -820,6 +832,6 @@ def _run(a):
             raise
         from .util import LpError
         if isinstance(e, LpError):
-            sys.stderr.write("lp: %s\n" % e)
+            sys.stderr.write("lp: %s\n" % _safe_err(e))
             return e.code
         raise

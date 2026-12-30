@@ -1,0 +1,30 @@
+
+ ◆ LogicPacks agent  lp 1.0.NN
+   ~/proj
+
+   @ add a file   / commands   ⇧Tab ask · auto · plan
+
+ ❯ make new.txt
+
+ ◇ 1 skipped (plan mode) ▸
+
+ ◆ Plan: 1. write new.txt with x. Switch to ask or auto to run it.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ❯ Ask anything · / commands · @ add a file
+ PLAN  Default  ~/proj                                                     2.1k tokens · ~225k left

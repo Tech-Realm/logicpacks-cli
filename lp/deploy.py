@@ -869,12 +869,38 @@ def deploy_backend(be, name, branch, start=None, wait=True, size=None, always_on
     return r
 
 
+def _transient(e):
+    """An answer that says nothing about the deploy itself: the edge or our servers were slow or restarting, or no answer at all."""
+    h = getattr(e, "http", None)
+    if h is None:      # no HTTP answer at all: the connection failed or broke off
+        return str(e) == util.CUT or str(e).startswith(("cannot reach ", "cannot read the answer"))
+    return h >= 500 or h == 429 or getattr(e, "said", "") == "slow" or (getattr(e, "body", None) or {}).get("error") == "origin_offline"
+
+
+# How long lp follows a backend deploy. The server stops an image build after 40 minutes (then the health check, up to 90 s, and maybe a
+# queue): lp must not give up first (it did at 20 min, while the build went on). The server may say its own limit ("wait_secs").
+FOLLOW_SECS = 3000
+
+
 def _follow(d):
     """Poll a release until it is live or failed: the result of our own deploy, or of the running one we joined."""
-    t0, last, said = time.time(), None, time.time()
-    while time.time() - t0 < 1200:
+    t0, last, said, blips = time.time(), None, time.time(), 0
+    env = os.environ.get("LP_DEPLOY_WAIT_SECS", "")
+    limit = int(env) if env.isdigit() and int(env) > 0 else FOLLOW_SECS
+    while time.time() - t0 < limit:
         time.sleep(3)
-        r = lpd("GET", d["poll"])
+        try:
+            r = lpd("GET", d["poll"])
+            blips = 0
+        except LpError as e:
+            # a slow or restarting edge/origin answers one poll with an error ("slow", "origin_offline", 5xx, no answer): the
+            # deploy goes on on the server, so keep following it; only a run of them (about 2 min) ends lp
+            if not _transient(e) or blips >= 40:
+                raise
+            blips += 1
+            continue
+        if _num(r.get("wait_secs")) and not env.isdigit():
+            limit = max(limit, float(r["wait_secs"]) + 120)
         if r["status"] != last:
             say("  backend: %s" % r["status"])
             last, said = r["status"], time.time()
@@ -886,7 +912,7 @@ def _follow(d):
             return {"url": r["url"], "release": r["n"], "branch": r["branch"], "runtime": r.get("runtime"), "start": r.get("start")}
         if r["status"] == "failed":
             raise LpError("backend deploy failed:\n%s" % (r.get("log") or "")[-3000:])
-    raise LpError("backend deploy is still running; check `logicpacks deploy status`")
+    raise LpError("backend deploy is still running after %d min; check `logicpacks deploy status`" % (limit // 60))
 
 
 # ------------------------------------------------------------------ commands
@@ -1486,7 +1512,35 @@ def cmd_stop_start(a):
                           "(lp deploy delete; in a LogicPacks workspace: Deployments on your launcher). To go back to an earlier version: "
                           "lp deploy rollback." % (name, a.dcmd), code=2)
         raise
-    return _out(d, "%s: %s" % (d["branch"], d["state"]))
+    if a.dcmd == "stop" and not a.branch and d.get("branch") == "main" and "previews_stopped" not in d:
+        d["previews_stopped"], d["previews_left"] = _stop_previews(name)     # a server from before the kill switch stopped previews too
+    text = "%s: %s" % (d["branch"], d["state"])
+    if d.get("previews_stopped"):
+        text += "\npreviews stopped too: %s (start one with: lp deploy start --branch <name>)" % ", ".join(d["previews_stopped"])
+    if d.get("previews_left"):
+        text += ("\nstill running, NOT stopped: %s. They run with the app's env and secrets: lp deploy stop --branch <name> for each"
+                 % ", ".join(d["previews_left"]))
+    return _out(d, text)
+
+
+def _stop_previews(name):
+    """The kill switch on a server that stops only production: stop each preview backend that runs or sleeps, one by one.
+    -> (stopped, left running). r3-deploy-stop-leaves-previews-running."""
+    try:
+        deps = lpd("GET", "/v1/apps/%s" % name).get("deployments") or []
+    except LpError:
+        return [], ["(could not list the previews: lp deploy status)"]
+    stopped, left = [], []
+    for x in deps:
+        b = x.get("branch")
+        if not b or b == "main" or x.get("state") not in ("running", "sleeping"):
+            continue
+        try:
+            lpd("POST", "/v1/apps/%s/stop?branch=%s" % (name, urllib.parse.quote(b)))
+            stopped.append(b)
+        except LpError:
+            left.append(b)
+    return sorted(stopped), sorted(left)
 
 
 def _envq(a):
@@ -2529,7 +2583,7 @@ def add_parsers(sub):
     s.add_parser("ls", aliases=["list"], parents=[common], help="all your apps: URL, state, size, last deploy, app slots used")
     for n, h in (("status", "frontend + backend deployments and URLs (a folder that is not an app: all your apps)"), ("logs", "backend logs"),
                  ("rollback", "previous release (backend) and previous Pages deployment (frontend)"),
-                 ("delete", "delete a preview (--branch) or the whole app"), ("stop", "kill switch: stop a backend"),
+                 ("delete", "delete a preview (--branch) or the whole app"), ("stop", "kill switch: stop the app's backends, production and its previews (--branch: that one only)"),
                  ("start", "start a stopped backend"), ("whoami", "your LogicPacks Deploy account and credits")):
         y = s.add_parser(n, parents=[common], help=h)
         y.add_argument("--branch")

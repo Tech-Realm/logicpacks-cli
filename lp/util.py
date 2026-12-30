@@ -16,6 +16,41 @@ class LpError(Exception):
         self.code = code
 
 
+# Text from a server, a provider or a custom endpoint is printed only through term_safe: escape sequences (CSI, OSC, other
+# ESC forms), C0/C1 control characters and bidi overrides are removed, so nobody can retitle, clear or fake the terminal.
+_ESC_SEQ = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-?]*[ -/]*[@-~]|\x9b[0-?]*[ -/]*[@-~]|\x9d[^\x07\x9c]*[\x07\x9c]?|\x1b[@-_]?")
+_CTL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def term_safe(text, lines=False):
+    """`text` with escape sequences and control/bidi characters removed (tabs become spaces; newlines kept only with lines=True)."""
+    s = _ESC_SEQ.sub("", str(text if text is not None else ""))
+    s = s.replace("\t", " ")
+    if not lines:
+        s = s.replace("\r", " ").replace("\n", " ")
+    return _CTL.sub("", s)
+
+
+# Key material in provider error text: the whole key, any 6+ character piece of it, a provider's own mask of it
+# (sk-qaFAK*****LL7Q, sk-...L7Q) and tokens that look like a key.
+_MASKED = re.compile(r"[A-Za-z0-9_\-]*\*{3,}[A-Za-z0-9_\-]*|[A-Za-z0-9_\-]{2,}(?:\u2026|\.{3})[A-Za-z0-9_\-]{2,}")
+_KEYLIKE = re.compile(r"\b(?:sk-(?:ant-|or-|proj-)?|gsk_|xai-|r8_|AIza)[A-Za-z0-9_\-]{6,}")
+_TOKEN = re.compile(r"[A-Za-z0-9_\-.+/=]{6,}")
+
+
+def scrub_keys(text, key=None):
+    """`text` without key material: never print a provider's error with a piece of your key in it."""
+    s = str(text if text is not None else "")
+    k = str(key or "")
+    if len(k) >= 6:
+        s = s.replace(k, "(your key)")
+    s = _MASKED.sub(lambda m: "(a key, hidden)" if re.search(r"[A-Za-z0-9]", m.group(0)) else m.group(0), s)
+    if len(k) >= 6:
+        pieces = {k[i:i + 6] for i in range(len(k) - 5)}
+        s = _TOKEN.sub(lambda m: "(your key)" if any(p in m.group(0) for p in pieces) else m.group(0), s)
+    return _KEYLIKE.sub("(a key, hidden)", s)
+
+
 def home():
     h = os.environ.get("LP_HOME") or os.path.join(os.path.expanduser("~"), ".logicpacks")
     os.makedirs(h, exist_ok=True)
@@ -211,4 +246,6 @@ def lp_command():
     f = getattr(main, "__file__", "") or ""
     if ".pyz" in f:
         return [sys.executable, f.split(".pyz")[0] + ".pyz"]
+    if os.path.basename(f) == "lp-boot.py":      # started as `python3 -S lp-boot.py` (workspaces): the same way again
+        return [sys.executable, "-S", f]
     return [sys.executable, "-m", "lp"]

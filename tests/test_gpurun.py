@@ -39,7 +39,11 @@ class FakeServer:
         if path == "/launch" and method == "GET":
             return {"launches": [{"id": k, "job": self.jobs.get(k), "state": v, "ssh": "ssh -p 41000 root@198.51.100.7"} for k, v in self.state.items()]}
         if path == "/launch" and body.get("preview") and self.previews:        # an older server does not know the word and rents
-            return dict({"preview": True, "balance": self.balance, "minutes": self.minutes or body["minutes"]}, **({"limit_gb": self.limit} if self.limit else {}))
+            # as the server prices it: 48 credits an hour, what the balance (and an agreed limit) pays for, rounded up to whole credits
+            have = min(self.balance, body.get("max_credits") or self.balance)
+            mins = self.minutes or min(body["minutes"], int(have / 0.8 + 1e-6))
+            return dict({"preview": True, "balance": self.balance, "minutes": mins, "max_credits": max(1, int(0.8 * mins + 0.999))},
+                        **({"limit_gb": self.limit} if self.limit else {}))
         if path == "/launch":
             if self.limit and body.get("shown_limit_gb") != self.limit:
                 raise LpError("this launch needs shown_limit_gb")
@@ -200,7 +204,8 @@ class T(unittest.TestCase):
     @JOBS
     def test_price_first_and_nothing_rented(self):
         t = self.say(gpurun.cmd_run, self.args("run", "--gpu", "4090", "--minutes", "30", "--", "true"), self.api, gpu.NAMES)
-        self.assertIn("about 24 GPU credits, at most 32. You have 100.", t)
+        self.assertIn("RTX 4090 for up to 30 minutes: at most 24 GPU credits. You have 100 GPU credits.", t)
+        self.assertIn("After a yes to at most 24 credits", t)
         self.assertIn("100 GB of downloads and uploads are included", t)
         self.assertIn("Nothing is rented yet", t)
         self.assertNotIn("$", t)
@@ -282,10 +287,10 @@ class T(unittest.TestCase):
         v = shlex.split(t.splitlines()[-1])
         self.assertEqual(v[:3], ["logicpacks", "gpu", "run"])
         a = self.args(*v[2:])                                       # the printed command, typed as it stands
-        self.assertEqual((a.max_credits, a.yes, a.gpu, a.minutes, a.tools, a.up, a.out, a.cmd[-1]), (32, True, "4090", 30, "ml", [self.up], "my res", "bash job.sh | tail"))
+        self.assertEqual((a.max_credits, a.yes, a.gpu, a.minutes, a.tools, a.up, a.out, a.cmd[-1]), (24, True, "4090", 30, "ml", [self.up], "my res", "bash job.sh | tail"))
         with mock.patch.object(gpurun, "spawn") as sp:
             self.say(gpurun.cmd_run, a, self.api, gpu.NAMES)
-        self.assertEqual(gpurun.load(sp.call_args.args[0])["max_credits"], 32)
+        self.assertEqual(gpurun.load(sp.call_args.args[0])["max_credits"], 24)
         with mock.patch.object(gpurun, "spawn") as sp:
             for extra, minutes, why in ((["--yes"], None, "--max-credits"), (["--yes", "--max-credits", "32"], 20, "pay for only 20 of the 30 minutes"), (["--max-credits", "0"], None, "1 or more")):
                 self.api.minutes = minutes
@@ -548,8 +553,33 @@ class T(unittest.TestCase):
             return dict(d, max_credits=1) if path == "/launch" and body and body.get("preview") else d
         with mock.patch.object(FakeServer, "__call__", top):
             t = self.say(gpurun.cmd_run, self.args("run", "--gpu", "4090", "--minutes", "6", "--max-credits", "2", "--", "true"), self.api, gpu.NAMES)
-        self.assertIn("at most 1, within your limit of 2", t)
-        self.assertIn("--max-credits 2", t)                 # the limit the person agrees to stays theirs
+        self.assertIn("at most 1 GPU credit.", t)            # the one figure to agree to: the server's price, not the limit given
+        self.assertIn("After a yes to at most 1 credit,", t)
+        self.assertIn("--max-credits 1 ", t)
+        self.assertNotIn("limit of 2", t)
+
+    @JOBS
+    def test_the_figure_to_agree_to_is_never_above_the_balance(self):
+        """r2-gpu-run-consent-over-balance: 32 credits, 60 minutes asked (48 credits): run says what gpu price says, at most 32
+        credits for the 40 minutes they pay for, and the command to start it carries those 40 minutes and 32 credits."""
+        import shlex
+        self.api.balance = 32
+        t = self.say(gpurun.cmd_run, self.args("run", "--gpu", "4090", "--minutes", "60", "--", "true"), self.api, gpu.NAMES)
+        self.assertIn("RTX 4090 for up to 40 minutes: at most 32 GPU credits. You have 32 GPU credits.", t)
+        self.assertIn("Your credits pay for 40 of the 60 minutes asked for", t)
+        self.assertNotIn("limit of", t)
+        self.assertIn("After a yes to at most 32 credits", t)
+        a = self.args(*shlex.split(t.splitlines()[-1])[2:])
+        self.assertEqual((a.minutes, a.max_credits), (40, 32))
+        with mock.patch.object(gpurun, "spawn") as sp:
+            self.say(gpurun.cmd_run, a, self.api, gpu.NAMES)           # the printed command starts as it stands
+        self.assertEqual(gpurun.load(sp.call_args.args[0])["max_credits"], 32)
+        t = self.say(gpurun.cmd_run, self.args("run", "--gpu", "4090", "--minutes", "5", "--max-credits", "100", "--", "true"), self.api, gpu.NAMES)
+        self.assertIn("at most 4 GPU credits", t)
+        self.assertIn("After a yes to at most 4 credits", t)
+        self.assertNotIn("100 credits", t)
+        self.assertNotIn("--max-credits 100", t)
+        self.assertEqual(self.api.n, 0)
 
     @JOBS
     def test_two_dead_hosts_end_plainly(self):

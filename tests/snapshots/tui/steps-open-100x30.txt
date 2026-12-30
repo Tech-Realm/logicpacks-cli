@@ -1,0 +1,30 @@
+
+ ◆ LogicPacks agent  lp 1.0.NN
+   ~/proj
+
+   @ add a file   / commands   ⇧Tab ask · auto · plan
+
+ ❯ look around
+
+ ◇ Read notes.txt · ran 1 shell command · searched 1 pattern ▾
+   ✓ read notes.txt
+   ✓ $ echo hello-from-shell
+     hello-from-shell
+   ✓ grep beta
+     notes.txt:2: beta
+
+ ◆ Read it and ran one command.
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ❯ Ask anything · / commands · @ add a file
+ AUTO  Default  ~/proj                                                     2.1k tokens · ~225k left

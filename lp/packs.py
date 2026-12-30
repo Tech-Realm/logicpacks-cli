@@ -38,9 +38,15 @@ def local_spaces():
                 yield c, d
 
 
-def local_packs():
+def local_packs(removed=False):
+    """Packs on this computer. A downloaded space or pack that is no longer shared with us (simple.access_removed) is left out
+    unless removed=True: it is never found, listed or run (r2-packs-revoked-packs-still-searchable)."""
+    from .simple import _state, access_removed
     for root, sd in local_spaces():
+        st = _state(root) if os.path.isfile(os.path.join(root, ".lp-bundle.json")) else {}
         for p in lint.find_packs(root):
+            if access_removed(root, os.path.basename(p), st) != removed:
+                continue
             try:
                 d = yamlish.load_file(os.path.join(p, "pack.yaml")) or {}
             except Exception:
@@ -68,20 +74,31 @@ def norm_ref(ref):
     return r
 
 
+def _gone(space, name):
+    """The local copy of a pack whose access was removed: never run, and the person is told why."""
+    for p in local_packs(removed=True):
+        if p["name"] == name and p["space"] == space:
+            raise LpError("%s/%s: removed: you no longer have access, so it is not run. A local copy is still at %s "
+                          "(delete it when you are done)." % (space, name, p["path"]))
+
+
 def _find_in(space, name, fetch=True):
     hits = [p for p in local_packs() if p["name"] == name and p["space"] == space]
     if hits or not fetch or os.environ.get("LP_NO_FETCH"):
+        if not hits:
+            _gone(space, name)
         return hits[0]["path"] if hits else None
     try:
         from . import simple
-        d, got, _ = simple.fetch_space(space, only_pack=name)
-        if os.path.isfile(os.path.join(d, name, "pack.yaml")):
+        d, got, _ = simple.fetch_space(space, only_pack=name)      # shared again: the fetch makes it ours again
+        if os.path.isfile(os.path.join(d, name, "pack.yaml")) and not simple.access_removed(d, name):
             return os.path.join(d, name)
         got = _clone_repo(space)   # spaces published as git repos (no uploaded bundles)
         if got and os.path.isfile(os.path.join(got, name, "pack.yaml")):
             return os.path.join(got, name)
     except Exception:
         pass
+    _gone(space, name)
     return None
 
 

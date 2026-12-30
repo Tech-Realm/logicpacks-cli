@@ -1,0 +1,24 @@
+
+ ◆ LogicPacks agent  lp 1.0.NN
+   ~/proj
+
+   @ add a file   / commands   ⇧Tab ask · auto · plan
+
+
+
+
+
+
+
+
+ ▸ /help     keys and commands
+   /model    pick the model
+   /mode     ask · auto · plan
+   /undo     put the last file edit back
+   /resume   open a saved session
+   /clear    new session
+   /cost     tokens used and left
+   /compact  summarise to free context
+────────────────────────────────────────────────────────────────────────────────
+ ❯ /
+ ASK  Default  ~/proj                                     0 tokens · ~225k left

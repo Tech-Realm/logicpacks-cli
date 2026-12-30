@@ -514,7 +514,7 @@ class Gpu:
             raise GpuError("start_failed", "The GPU did not start: %s" % (_clean(self._view.get("end_reason")) or "try again in a few minutes"))
         self._alive()
         most = self._most()
-        _say("%s is ready.%s%s Stop it earlier with stop()." % (self.gpu, self._until(), " This machine costs at most %s credits for the whole time." % most if most else ""))
+        _say("%s is ready.%s%s Stop it earlier with stop()." % (self.gpu, self._until(), " This machine costs at most %s for the whole time." % _credits(most) if most else ""))
         return self
 
     def _alive(self):

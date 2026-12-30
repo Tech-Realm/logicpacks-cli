@@ -57,7 +57,8 @@ The default grant is 60 credits, about 1 hour of a mid-range GPU at today's pric
 How a grant box works:
 - It runs through our server on the machine of an independent GPU cloud host, which can fail to start or drop mid-run. Our provider key stays on our server (an infrastructure secret, never a user
   key); it is never sent to you or to the box. The box only has a key that can stop that one box.
-- Credits are used per started minute from the moment the box is running. At zero credits or the time limit our server
+- Credits are used per started minute from the moment the box is running, rounded up to a whole credit at the end (at least
+  1 credit a run). At zero credits or the time limit our server
   destroys the box; a guard on the box also ends it shortly after the limit. A box that fails to start costs nothing.
 - Downloads and uploads are limited to 100 GB per launch, both directions together, or 25 GB on some machines. `gpu launch` shows
   the limit of the machine and what happens at it, and asks before it starts. Without a terminal it starts nothing unless you pass

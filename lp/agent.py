@@ -7,6 +7,7 @@ CLI itself.
   lp agent --continue            go on with the last session of this folder
   lp agent --resume <id>         go on with a saved session (lp agent --list shows them)
   lp agent --auto                approve every step without asking (careful)
+  lp agent --tui                 the full-screen agent (new; the classic one stays the default)
 
 In a session: /help lists the commands. Ctrl-C stops the current answer or command; Ctrl-C again at the prompt (or Ctrl-D) quits.
 The key: LOGICPACKS_API_KEY, else this LogicPacks machine's own key, else this computer's `lp login` key, else your
@@ -75,6 +76,10 @@ class Allowance(Exception):
 
 class Stop(Exception):
     pass
+
+
+class Interrupted(KeyboardInterrupt):
+    """Esc in the full-screen agent: stops the answer or the step like Ctrl-C does (the same repair of the history follows)."""
 
 
 # ---------------------------------------------------------------- output
@@ -200,6 +205,8 @@ class Gateway:
         self.balance_usd = None     # from X-LP-Balance-USD; shown only as tokens
         self.prices = {}            # model -> {"in": usd per 1M, "out": ...} at our price
         self.allow = {}             # anything the gateway says about the allowance in tokens
+        self.current = None         # the streaming response being read (abort() closes it from another thread)
+        self.cancelled = None       # a callable: True when the person stopped this answer
 
     def resolve(self):
         if self.key:
@@ -426,17 +433,44 @@ class Gateway:
         """One completion. Streams when on_text is given. Returns (message dict, usage dict)."""
         body = dict(body, stream=bool(on_text))
         r = self._req("POST", "/chat/completions", body, stream=bool(on_text))
-        with r:
-            if not on_text:
-                d = json.loads(r.read().decode() or "{}")
-                msg = (d.get("choices") or [{}])[0].get("message") or {}
-                return msg, d.get("usage") or {}
-            return self._read_stream(r, on_text)
+        self.current = r
+        try:
+            with r:
+                if self.cancelled and self.cancelled():
+                    raise Interrupted()
+                if not on_text:
+                    d = json.loads(r.read().decode() or "{}")
+                    msg = (d.get("choices") or [{}])[0].get("message") or {}
+                    return msg, d.get("usage") or {}
+                return self._read_stream(r, on_text, self.cancelled)
+        except (OSError, ValueError, AttributeError):
+            if self.cancelled and self.cancelled():
+                raise Interrupted()
+            raise
+        finally:
+            self.current = None
+
+    def abort(self):
+        """From another thread: stop reading the answer now (the reading thread then raises Interrupted)."""
+        r = self.current
+        if r is None:
+            return
+        try:
+            import socket
+            sock = r.fp.raw._sock
+            sock.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            try:
+                r.close()
+            except Exception:
+                pass
 
     @staticmethod
-    def _read_stream(r, on_text):
+    def _read_stream(r, on_text, cancelled=None):
         content, reasoning, calls, usage = [], [], {}, {}
         for raw in r:
+            if cancelled and cancelled():
+                raise Interrupted()
             line = raw.decode("utf-8", "replace").strip()
             if not line.startswith("data:"):
                 continue
@@ -471,6 +505,8 @@ class Gateway:
                         cur["function"]["name"] += f["name"]
                     if f.get("arguments"):
                         cur["function"]["arguments"] += f["arguments"]
+        if cancelled and cancelled():
+            raise Interrupted()
         msg = {"role": "assistant", "content": "".join(content) or None}
         if reasoning:
             msg["reasoning_content"] = "".join(reasoning)
@@ -541,6 +577,15 @@ def lp_is_read_only(args):
 class Tools:
     def __init__(self, cwd, ui):
         self.cwd, self.ui, self.todos = cwd, ui, []
+        self.proc = None            # the command running now (kill() stops it from another thread)
+        self.ckpt = None            # Checkpoints: a copy of each file before an edit (/undo)
+        self.stopped = False
+
+    def kill(self):
+        self.stopped = True
+        p = self.proc
+        if p is not None:
+            self._kill(p)
 
     def path(self, p):
         p = os.path.expanduser(p or ".")
@@ -567,6 +612,7 @@ class Tools:
         kw = {"start_new_session": True} if not util.IS_WIN else {}
         p = subprocess.Popen(argv, shell=shell, cwd=self.cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, env=env, **kw)
+        self.proc = p
         try:
             out, _ = p.communicate(timeout=timeout)
             tail = "" if p.returncode == 0 else "\n[exit code %d]" % p.returncode
@@ -578,6 +624,10 @@ class Tools:
             self._kill(p)
             p.communicate()
             raise
+        finally:
+            self.proc = None
+        if self.stopped:
+            raise Interrupted()
         return (out.decode("utf-8", "replace") if out else "") + tail or "(no output)"
 
     @staticmethod
@@ -634,9 +684,13 @@ class Tools:
 
     def t_write_file(self, path, content):
         p = self.path(path)
+        if self.ckpt:
+            self.ckpt.before(p)
         os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
         with open(p, "w", encoding="utf-8", newline="") as f:
             f.write(content)
+        if self.ckpt:
+            self.ckpt.after(p)
         return "wrote %s (%d lines)" % (p, content.count("\n") + (0 if content.endswith("\n") else 1))
 
     def t_edit_file(self, path, old_string, new_string, replace_all=False):
@@ -651,8 +705,12 @@ class Tools:
         if n > 1 and not replace_all:
             return "error: old_string appears %d times in %s; give more context or set replace_all" % (n, p)
         s2 = s.replace(old_string, new_string) if replace_all else s.replace(old_string, new_string, 1)
+        if self.ckpt:
+            self.ckpt.before(p)
         with open(p, "w", encoding="utf-8", newline="") as f:
             f.write(s2)
+        if self.ckpt:
+            self.ckpt.after(p)
         return "edited %s (%d replacement%s)" % (p, n if replace_all else 1, "s" if replace_all and n > 1 else "")
 
     def _walk(self, root):
@@ -734,6 +792,89 @@ class Tools:
         self.todos = [{"content": str(t.get("content", "")), "status": t.get("status", "pending")} for t in todos or []]
         self.ui.todos(self.todos)
         return "todo list saved (%d items)" % len(self.todos)
+
+
+class Checkpoints:
+    """Our own undo: before each file edit or write, a copy of the file as it was (or a note that it did not exist), in
+    ~/.logicpacks/agent/checkpoints/<session>/<n>/. undo() puts the newest one back; again goes one further back. It refuses when
+    the file changed after the edit (someone else wrote it), so nothing is lost. Shell commands are not covered. No git involved."""
+
+    def __init__(self, sid):
+        self.root = os.path.dirname(util.path("agent", "checkpoints", sid, "x"))
+
+    def _entries(self):
+        try:
+            names = os.listdir(self.root)
+        except OSError:
+            return []
+        return sorted((int(n) for n in names if n.isdigit()), reverse=True)
+
+    @staticmethod
+    def _sha(p):
+        import hashlib
+        try:
+            with open(p, "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()
+        except OSError:
+            return None
+
+    def before(self, path):
+        n = (self._entries() or [0])[0] + 1
+        d = os.path.join(self.root, str(n))
+        os.makedirs(d, exist_ok=True)
+        existed = os.path.isfile(path)
+        if existed:
+            import shutil
+            shutil.copy2(path, os.path.join(d, "orig"))
+        with open(os.path.join(d, "meta.json"), "w") as f:
+            json.dump({"path": path, "existed": existed, "at": time.time()}, f)
+        self.last = d
+
+    def after(self, path):
+        d = getattr(self, "last", None)
+        if not d:
+            return
+        mf = os.path.join(d, "meta.json")
+        try:
+            with open(mf) as f:
+                m = json.load(f)
+            m["after"] = self._sha(path)
+            with open(mf, "w") as f:
+                json.dump(m, f)
+        except (OSError, ValueError):
+            pass
+
+    def count(self):
+        return len(self._entries())
+
+    def undo(self, force=False):
+        """(ok, message). Puts the newest checkpoint back and removes it."""
+        import shutil
+        es = self._entries()
+        if not es:
+            return False, "nothing to undo: no file edits in this session yet (shell commands are not covered)"
+        d = os.path.join(self.root, str(es[0]))
+        try:
+            with open(os.path.join(d, "meta.json")) as f:
+                m = json.load(f)
+        except (OSError, ValueError):
+            shutil.rmtree(d, ignore_errors=True)
+            return False, "that checkpoint was damaged; removed it, try /undo again"
+        p = m["path"]
+        if not force and m.get("after") and self._sha(p) != m["after"]:
+            return False, "%s changed after that edit; not undone (so nothing is lost). /undo force puts it back anyway" % p
+        if m.get("existed"):
+            os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+            shutil.copy2(os.path.join(d, "orig"), p)
+            msg = "undid the edit to %s (back as it was before)" % p
+        else:
+            try:
+                os.remove(p)
+            except FileNotFoundError:
+                pass
+            msg = "undid writing %s (it did not exist before; removed)" % p
+        shutil.rmtree(d, ignore_errors=True)
+        return True, msg
 
 
 def tool_preview(name, args, cwd):
@@ -824,7 +965,20 @@ WORKSPACES = (
     "Sharing and new keys reach other people or spend: say what you will do, then do it when asked.")
 
 
-def system_prompt(cwd, model):
+PLAN_NOTE = ("PLAN MODE is on: look around with the read-only tools (read_file, grep, glob, list_dir, read-only lp commands) and "
+             "answer with a short, concrete plan: the files you would change and how, the commands you would run, the risks. Do not "
+             "try to change anything: such steps are not run in plan mode. The person switches to ask or auto mode to carry it out.")
+SANDBOX_NOTE = ("You run inside a sandboxed terminal of a shared LogicPacks workspace (the owner's zones): your own user, no sudo, "
+                "only the folders you were given are writable, network only to the hosts the owner allowed (through the proxy that "
+                "is already set). Keys come as sealed placeholders: use them through `lp run`, never print them. If something is "
+                "refused by the sandbox, say so plainly and do not try to get around it.")
+
+
+def sandboxed():
+    return os.environ.get("LP_SANDBOXED") == "1"
+
+
+def system_prompt(cwd, model, mode=None):
     machine = in_machine()
     parts = [
         "You are lp agent, the LogicPacks agent in the person's terminal (lp %s, model %s). You work in %s on %s. Today is %s." % (
@@ -844,6 +998,10 @@ def system_prompt(cwd, model):
                      "(never trycloudflare). A login that calls back to localhost: if a code is shown paste it, else the person copies "
                      "the page address and you run `lpm-callback '<address>'`. AI from scripts: `lpm-ai`. Deploy: `logicpacks deploy`.")
         parts.append(WORKSPACES)
+    if sandboxed():
+        parts.append(SANDBOX_NOTE)
+    if mode == "plan":
+        parts.append(PLAN_NOTE)
     inst = project_instructions(cwd)
     if inst:
         parts.append("Project instructions (follow them):\n" + inst)
@@ -865,11 +1023,23 @@ def save_session(s):
     util.save_json(os.path.join(sessions_dir(), s["id"] + ".json"), s)
 
 
+def _same_dir(a, b):
+    """The same folder, also through a symlink (~/work -> /data/work) or a trailing slash."""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    try:
+        return os.path.realpath(a) == os.path.realpath(b)
+    except (OSError, ValueError):
+        return False
+
+
 def list_sessions(cwd=None):
     out = []
     for f in _glob.glob(os.path.join(sessions_dir(), "*.json")):
         s = util.load_json(f)
-        if isinstance(s, dict) and s.get("id") and (cwd is None or s.get("cwd") == cwd):
+        if isinstance(s, dict) and s.get("id") and (cwd is None or _same_dir(s.get("cwd"), cwd)):
             out.append(s)
     out.sort(key=lambda s: s.get("updated", 0), reverse=True)
     return out
@@ -927,15 +1097,36 @@ class UI:
             say(dim("  %s %s" % (mark.get(t["status"], "[ ]"), t["content"])))
 
 
+REFUSAL_RX = re.compile(r"^\W*(i'?m sorry|i am sorry|sorry|i can(?:no|')t|i'?m unable|i am unable)\b[^.\n]{0,80}\b(assist|help|comply)"
+                        r"\b[^\n]{0,40}$", re.I)
+
+
+def is_false_refusal(text):
+    """A whole answer that is only a one-line boilerplate refusal (some models give it at random to ordinary coding tasks)."""
+    t = (text or "").strip().replace("\u2019", "'")
+    return 0 < len(t) <= 140 and bool(REFUSAL_RX.match(t))
+
+
 def est_tokens(messages):
     return sum(len(json.dumps(m, ensure_ascii=False)) for m in messages) // 3
 
 
 class Agent:
-    def __init__(self, gateway, session, ui, stream=True, quiet=False):
+    def __init__(self, gateway, session, ui, stream=True, quiet=False, sink=None):
         self.gw, self.s, self.ui, self.stream, self.quiet = gateway, session, ui, stream, quiet
+        self.sink = sink            # the full-screen agent: text, step and usage events instead of printing
+        self.mode = "auto" if getattr(ui, "auto", False) else "ask"     # ask | auto | plan
+        self.denied = []                 # steps not run (no --auto in -p mode, or the person said no): -p then exits non-zero
         self.tools = Tools(session["cwd"], ui)
         self.tools.todos = session.get("todos", [])
+        self.tools.ckpt = Checkpoints(session["id"])
+        self.stop_flag = False
+
+    def stop(self):
+        """From another thread (Esc): stop the answer being read and the command running."""
+        self.stop_flag = True
+        self.tools.kill()
+        self.gw.abort()
 
     @property
     def model(self):
@@ -947,7 +1138,9 @@ class Agent:
             sys.stdout.flush()
 
     def _messages(self):
-        return [{"role": "system", "content": system_prompt(self.tools.cwd, self.model)}] + self.s["messages"]
+        # reasoning text never goes back: some markets refuse it, and it only costs tokens (the gateway strips it too)
+        msgs = [{k: v for k, v in m.items() if k != "reasoning_content"} if "reasoning_content" in m else m for m in self.s["messages"]]
+        return [{"role": "system", "content": system_prompt(self.tools.cwd, self.model, self.mode)}] + msgs
 
     def _add_usage(self, u):
         us = self.s.setdefault("usage", {"in": 0, "out": 0, "calls": 0})
@@ -969,10 +1162,15 @@ class Agent:
             printed.append(t)
             md.feed(t)
         body = {"model": self.model, "messages": self._messages(), "tools": TOOLS}
+        if self.sink:
+            def on_text(t):              # noqa: F811  (the full-screen agent draws it)
+                printed.append(t)
+                self.sink.text(t)
+        self.gw.cancelled = lambda: self.stop_flag
         try:
             while True:
                 try:
-                    msg, usage = self.gw.chat(body, on_text if self.stream and not self.quiet else None)
+                    msg, usage = self.gw.chat(body, on_text if (self.stream and not self.quiet) or self.sink else None)
                     break
                 except ModelRefused as e:
                     if printed:
@@ -1028,11 +1226,26 @@ class Agent:
                 continue
             preview = tool_preview(name, args, self.tools.cwd)
             dangerous = name not in SAFE and not (name == "lp" and lp_is_read_only(args.get("args", ""))) and not _actions.read_only(name)
+            sk = self.sink
+            if sk:
+                sk.step(tc["id"], name, args, preview, dangerous)
+            if dangerous and self.mode == "plan":
+                self._result(tc, "not run: plan mode is on (read-only). Finish the plan; the person switches modes to carry it out.")
+                if sk:
+                    sk.step_end(tc["id"], "plan")
+                continue
             if dangerous and not self.ui.approve(name, args, preview):
                 why = ("the person said no" if self.ui.interactive else
                        "not allowed without --auto in -p mode; say what you wanted to run and stop")
                 self.out(dim(fit("  denied: " + preview.splitlines()[0])))
+                self.denied.append(preview.splitlines()[0])
                 self._result(tc, "denied: %s" % why)
+                if sk:
+                    sk.step_end(tc["id"], "denied")
+                if self.stop_flag:
+                    for rest in calls[i + 1:]:
+                        self._result(rest, "not run: the person stopped the previous step")
+                    raise Interrupted()
                 continue
             if not dangerous and name != "todo_write":
                 self.out(dim(fit("  " + preview.splitlines()[0])))
@@ -1042,7 +1255,11 @@ class Agent:
                 self._result(tc, "stopped by the person (Ctrl-C)")
                 for rest in calls[i + 1:]:
                     self._result(rest, "not run: the person stopped the previous step")
+                if sk:
+                    sk.step_end(tc["id"], "stopped")
                 raise
+            if sk:
+                sk.step_end(tc["id"], "error" if res.startswith("error:") else "ok", res)
             if name in ("bash", "lp") and not self.quiet:
                 lines = res.rstrip().splitlines()
                 cols = _cols() - 5
@@ -1064,10 +1281,18 @@ class Agent:
             self.compact()
         self.s["messages"].append({"role": "user", "content": text})
         final, t_in, t_out = "", 0, 0
+        self.stop_flag = self.tools.stopped = False
         try:
-            for _ in range(MAX_STEPS):
+            retried = False
+            for step in range(MAX_STEPS):
                 msg, (i, o) = self.ask_model()
                 t_in, t_out = t_in + i, t_out + o
+                if step == 0 and not retried and not msg.get("tool_calls") and is_false_refusal(msg.get("content")):
+                    retried = True                  # a bare "I can't assist with that" to a normal task: ask once more
+                    self.s["messages"].pop()
+                    if self.sink and hasattr(self.sink, "retract"):
+                        self.sink.retract()
+                    continue
                 if msg.get("tool_calls"):
                     self.run_tools(msg["tool_calls"])
                     save_session(self.s)
@@ -1081,7 +1306,10 @@ class Agent:
         finally:
             self._repair()
             save_session(self.s)
-        if not self.quiet:
+        if self.sink:
+            self.gw.refresh(self._used())
+            self.sink.usage(t_in, t_out)
+        elif not self.quiet:
             self.gw.refresh(self._used())
             self.out(dim(self.usage_line(t_in, t_out)))
         return final
@@ -1318,8 +1546,13 @@ def _chosen_model():
         return None
 
 
+DENIED_EXIT = 4      # -p: the model answered, but steps it needed were not run (no --auto): scripts must notice
+
+
 def cmd_agent(a):
-    cwd = os.path.abspath(a.cwd or os.getcwd())
+    if a.cwd and not os.path.isdir(os.path.expanduser(a.cwd)):      # before any call, any session (r2-cli-agent-cwd-missing-folder-accepted)
+        raise LpError("no such folder %s" % a.cwd)
+    cwd = os.path.abspath(os.path.expanduser(a.cwd) if a.cwd else os.getcwd())
     if a.list:
         rows = list_sessions(None if a.all else cwd)
         for x in rows[:50]:
@@ -1349,6 +1582,8 @@ def cmd_agent(a):
         prompt = " ".join(a.task)
     if prompt == "-" or (prompt is None and not sys.stdin.isatty() and not a.cont and not a.resume):
         prompt = sys.stdin.read().strip()
+    if prompt is not None and not prompt.strip():     # "   " is no task, as "" is: refused, never charged
+        raise LpError("no task: give one with -p \"...\" or start lp agent in a terminal")
     gw = Gateway()
     if not s.get("model"):
         s["model_auto"] = True              # picked here: a refusal for this account moves it to the next usable model
@@ -1372,10 +1607,18 @@ def cmd_agent(a):
             else:
                 say(str(e), err=True)
             return 3
+        why = None
+        if ag.denied:                    # r2-cli-agent-print-denied-exits-zero: nothing it needed to change was done
+            n = len(ag.denied)
+            why = "%s not run without --auto: %s. Run it again with --auto to allow %s." % (
+                "1 step was" if n == 1 else "%d steps were" % n, "; ".join(ag.denied[:5]), "it" if n == 1 else "them")
         if a.json:
             us = s.get("usage", {})
-            print(json.dumps({"ok": True, "answer": final, "session": s["id"], "tokens": {"in": us.get("in"), "out": us.get("out")}}))
-        return 0
+            print(json.dumps(dict({"ok": not why, "answer": final, "session": s["id"], "tokens": {"in": us.get("in"), "out": us.get("out")}},
+                                  **({"error": why, "denied": ag.denied} if why else {}))))
+        elif why:
+            say("lp: " + why, err=True)
+        return DENIED_EXIT if why else 0
     if not sys.stdin.isatty():
         raise LpError("no task: give one with -p \"...\" or start lp agent in a terminal")
     try:
@@ -1399,4 +1642,6 @@ def add_parsers(sub):
     x.add_argument("--auto", "--yes", dest="auto", action="store_true", help="approve every step without asking")
     x.add_argument("--cwd", help="work in this folder")
     x.add_argument("--json", action="store_true", help="with -p: one JSON line {ok, answer, session, tokens}")
+    x.add_argument("--tui", action="store_true", help="the full-screen agent (new): steps on one line each, diffs with approve/deny, "
+                   "plan/ask/auto modes, /undo, @file mentions, Esc stops")
     x.set_defaults(fn=cmd_agent)

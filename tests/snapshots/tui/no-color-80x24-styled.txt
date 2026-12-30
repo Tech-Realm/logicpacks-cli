@@ -1,0 +1,24 @@
+
+ ◆ <1>LogicPacks agent<2>  lp 1.0.NN</>
+   ~/proj
+
+   <1>@<2> add a file</>   <1>/<2> commands</>   <1>⇧Tab<2> ask · auto · plan</>
+
+<1> ❯ </>hi
+
+ ◆ Some <1>bold</> and code.
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+<1> ❯ <2>Ask anything · / commands · @ add a file</>
+<1> ASK </> <1>Default</>  ~/proj                                  1.1k tokens · ~225k left

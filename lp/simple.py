@@ -281,6 +281,8 @@ def fetch_space(sid, only_pack=None):
             continue
         pdir = os.path.join(dest, name)
         prev = st.get(name) or {}
+        if prev.get("removed"):                  # shared again: it counts as ours again
+            prev = st[name] = {k: v for k, v in prev.items() if k != "removed"}
         if prev.get("version") == b["version"] and os.path.isdir(pdir):
             continue
         if os.path.isdir(pdir) and prev.get("hash") and files_hash(pdir) != prev["hash"]:
@@ -289,9 +291,26 @@ def fetch_space(sid, only_pack=None):
         write_bundle(pdir, b["files"])
         st[name] = {"version": b["version"], "hash": files_hash(pdir), "author": b.get("author")}
         got.append("%s %s" % (name, b["version"]))
-    st["_meta"] = {"owner": info.get("owner"), "role": info.get("role"), "fetched": util.now()}
+    if not only_pack:            # a pack we downloaded that the registry no longer lists for us: unshared (r2-packs-revoked-packs-still-searchable)
+        listed = {p.get("name") for p in info.get("packs") or []}
+        for name, v in st.items():
+            if name != "_meta" and isinstance(v, dict) and v.get("version") and name not in listed and not v.get("removed"):
+                v["removed"] = util.now()
+    st["_meta"] = dict({k: v for k, v in (st.get("_meta") or {}).items() if k != "removed"},
+                       owner=info.get("owner"), role=info.get("role"), fetched=util.now())
     _save_state(dest, st)
     return dest, got, conflicts
+
+
+def access_removed(root, name=None, st=None):
+    """True when a downloaded space (or one of its packs) is no longer shared with us: kept only as a local copy, never found,
+    listed or run as a pack (r2-packs-revoked-packs-still-searchable)."""
+    if not os.path.isfile(os.path.join(root, ".lp-bundle.json")):
+        return False
+    st = _state(root) if st is None else st
+    if (st.get("_meta") or {}).get("removed"):
+        return True
+    return bool(name and isinstance(st.get(name), dict) and st[name].get("removed"))
 
 
 SPACE_TOP = ("space.yaml", "README.md", "AGENTS.md", "INDEX.md")
@@ -879,6 +898,14 @@ def resolve_thing(thing):
     raise LpError("don't know what %r is: give a key NAME, a space id, or a pack (name or space/pack)" % thing)
 
 
+def _role_word(kind, role):
+    """The role as the accept line and space members say it: viewer / editor for packs and spaces (r4-packs-ledger-share-default-write)."""
+    if kind in ("pack", "space"):
+        from .identity import ROLE_OUT
+        return ROLE_OUT.get(role, role)
+    return role
+
+
 def share(thing, to, role=None, ttl="7d", notify=None):
     from . import client, ed25519, keycmds
     to = to.strip().lower() if to.strip().startswith("~") else to.lstrip("@").lower()
@@ -896,7 +923,7 @@ def share(thing, to, role=None, ttl="7d", notify=None):
     if kind == "key":
         keycmds.note_sent_invite(r.get("id") or body["id"], target, to)
     what = {"key": "key %s (use only, never the value)" % target, "space": "space %s" % target, "pack": "pack %s" % target}[kind]
-    line = "Invited %s to %s as %s. Nothing is shared until they accept (invite %s)." % (to if to.startswith("~") else "@" + to, what, r.get("role") or role or "read", r["id"])
+    line = "Invited %s to %s as %s. Nothing is shared until they accept (invite %s)." % (to if to.startswith("~") else "@" + to, what, _role_word(kind, r.get("role") or role or "read"), r["id"])
     if kind == "key":
         hj = util.load_json(util.path("host.json"))
         if not hj or not hj.get("url"):

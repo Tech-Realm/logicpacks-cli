@@ -1,0 +1,35 @@
+
+ ◆ LogicPacks agent  lp 1.0.NN
+   ~/proj
+
+   @ add a file   / commands   ⇧Tab ask · auto · plan
+
+ ❯ hello there
+
+ ◆ A long answer line that will need to wrap once the terminal gets narrower than it is now, which is the point of this
+   test.
+
+   • a list item
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ❯ Ask anything · / commands · @ add a file
+ ASK  Default  ~/proj                                                                          1.1k tokens · ~225k left
