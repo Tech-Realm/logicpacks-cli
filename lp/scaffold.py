@@ -2,6 +2,7 @@
 import os
 
 from . import yamlish
+from .util import LpError
 
 SPEC_TMPL = """# {name}
 
@@ -49,6 +50,10 @@ def init_space(root, sid, title, category, owner, visibility="private"):
 
 
 def new_pack(root, name, category, summary="TODO: one line on what this pack finishes"):
+    from .lint import SLUG
+    if not isinstance(name, str) or not SLUG.match(name):     # never a folder outside root (bug r4-packs-push-bad-name-401)
+        raise LpError("pack name %r: use a lowercase slug (a-z, 0-9, -; at most 63 characters, starting with a letter or digit). "
+                      "Nothing was created." % (str(name)[:80],))
     d = os.path.join(root, name)
     pack = {
         "name": name, "version": "0.1.0", "category": category, "summary": summary,

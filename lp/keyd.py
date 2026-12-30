@@ -39,13 +39,57 @@ PH = re.compile(rb"lp_sealed_[a-z0-9]{12,40}")
 PH_S = re.compile(r"lp_sealed_[a-z0-9]{12,40}")
 
 
+# Two-label suffixes anybody can register names under (one list with lp's release lead, 29 Dec): "*.co.uk" is as wide as "*.com".
+PUBLIC_SUFFIX2 = frozenset(("co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "com.br",
+                            "com.cn", "com.mx", "co.in", "co.za", "com.tr", "com.sg", "com.hk", "github.io", "pages.dev",
+                            "workers.dev", "vercel.app", "netlify.app", "herokuapp.com", "appspot.com", "cloudfront.net",
+                            "azurewebsites.net"))
+
+
+def wide_host(p):
+    """Why a host pattern would let a sealed key go to hosts nobody chose ('*', '*.*', '.', '', '*.com', '*com', 'api.*'), or None.
+    Allowed: a host name (api.openai.com) and a domain's own subdomains (*.googleapis.com, *.myshopify.com, api.*.example.com):
+    the fixed part after the last wildcard must be a domain of two labels or more that is not a public suffix like co.uk.
+    (r2-keys-policy-hosts-star-no-guard: '*' made keyd swap the real value in for ANY host.)"""
+    p = str(p if p is not None else "").strip().lower().split(":")[0]
+    if not p.strip("*?.[]!-"):
+        return "matches every host"
+    i = max(p.rfind(c) for c in "*?]")
+    if i < 0:
+        return None
+    tail = p[i + 1:]
+    labels = [x for x in tail.split(".") if x]
+    if not tail.startswith(".") or len(labels) < 2 or ".".join(labels) in PUBLIC_SUFFIX2:
+        return "matches hosts anybody can register"
+    return None
+
+
 def host_allowed(host, patterns):
+    """May a sealed key go to host? Exact names and scoped wildcards only: a pattern wide_host() refuses never matches, even if it
+    is stored (an older lp, a hand-edited vault, a synced policy). Mock routes use _host_match (any pattern)."""
     host = (host or "").lower().split(":")[0]
+    if not host:
+        return False
     for p in patterns or []:
-        p = p.lower().split(":")[0]
-        if host == p or fnmatch.fnmatch(host, p):
+        if not isinstance(p, str) or wide_host(p):
+            continue
+        if _host_match(host, p):
             return True
     return False
+
+
+def _host_match(host, p):
+    host, p = (host or "").lower().split(":")[0], p.lower().split(":")[0]
+    return host == p or fnmatch.fnmatch(host, p)
+
+
+def plain_http_refusal(scheme, host, name):
+    """A sealed key never goes out in a cleartext request: only https, or this machine (127.0.0.1, localhost, ::1).
+    (r4-packs-keyd-swaps-into-plain-http: keyd swapped the real value into http:// and anybody on the way could read it.)"""
+    if str(scheme or "").lower() == "https" or (host or "").lower().strip("[]") in LOOPBACK:
+        return None
+    return ("the sealed key %s goes only over https, never in a plain http:// request (anybody on the network could read it). "
+            "Nothing was sent. Use https://%s" % (name, host))
 
 
 def scrub(data, values):
@@ -522,7 +566,7 @@ def local_policy_ok(st, name, m, host, pack):
 def mock_target(session, host):
     """The local mock base URL this session routes `host` to (lp run --mock HOST=URL), or None."""
     for pat, base in ((session or {}).get("mocks") or {}).items():
-        if host_allowed(host, [pat]):
+        if _host_match(host, pat):
             return base
     return None
 
@@ -737,11 +781,19 @@ def handle_request(st, session, method, scheme, host, port, path, headers, body)
                 continue
             if ok is not True:
                 return 403, "Forbidden", [("Content-Type", "text/plain")], ("lp keyd: %s\n" % ok).encode()
+            why = plain_http_refusal(scheme, host, name)
+            if why:
+                util.log("plain-http-refused key=%s host=%s" % (name, host))
+                return 403, "Forbidden", [("Content-Type", "text/plain"), ("X-LogicPacks-Rule", "https-only")], ("lp keyd: %s\n" % why).encode()
             local_swaps.append((ph, st.values.get(name, "")))
         else:
             if not host_allowed(host, m.get("hosts")):
                 util.log("deny-host shared key=%s/%s host=%s" % (m.get("owner"), name, host))
                 continue
+            why = plain_http_refusal(scheme, host, name)
+            if why:
+                util.log("plain-http-refused shared key=%s/%s host=%s" % (m.get("owner"), name, host))
+                return 403, "Forbidden", [("Content-Type", "text/plain"), ("X-LogicPacks-Rule", "https-only")], ("lp keyd: %s\n" % why).encode()
             remote.setdefault(m["owner"], []).append((ph, m))
     if remote and local_swaps or len(remote) > 1:
         return 400, "Bad Request", [], b"lp keyd: one request cannot mix keys from different owners\n"
@@ -1057,6 +1109,10 @@ def _handle_relay(st, data, stream=False):
         return 400, {"error": "bad url"}
     if not host_allowed(u.hostname, m.get("hosts")):
         return 403, {"error": "host %s not allowed for %s" % (u.hostname, name)}
+    why = plain_http_refusal(u.scheme, u.hostname, name)
+    if why:      # an older teammate's keyd may still relay http://: the owner's side refuses it too
+        _log_refusal(st, claims, data, "https-only")
+        return 403, {"error": why, "code": "https_only"}
     if m.get("packs") and not _pack_in_scope(m["packs"], claims.get("pack")):
         return 403, {"error": "pack not allowed for %s" % name}
     if not st.check_rate(name, m.get("rate") or 0):
@@ -1199,6 +1255,8 @@ def send_webhook(st, name, payload):
         return {"ok": False, "error": "key %s is not a webhook URL" % name}
     if not host_allowed(u.hostname, m.get("hosts")):
         return {"ok": False, "error": "webhook host not in %s's allowed hosts" % name}
+    if plain_http_refusal(u.scheme, u.hostname, name):     # the URL is the secret: never in cleartext
+        return {"ok": False, "error": "webhook %s is not https: keyd sends it over https only" % name}
     if not st.check_rate(name, m.get("rate") or 0):
         return {"ok": False, "error": "rate limit"}
     path = (u.path or "/") + ("?" + u.query if u.query else "")

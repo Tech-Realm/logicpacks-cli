@@ -543,6 +543,11 @@ def _push_rollback(path, space, message, public, quiet, authored_by):
     had_space = os.path.isdir(d0)
     pd0 = (yamlish.load_file(os.path.join(path, "pack.yaml")) or {}) if os.path.isfile(os.path.join(path, "pack.yaml")) else {}
     name0 = pd0.get("name") or slug(os.path.basename(path))
+    from .lint import SLUG
+    if not isinstance(name0, str) or not SLUG.match(name0):   # before anything is copied or sent (bug r4-packs-push-bad-name-401)
+        shutil.rmtree(backup, ignore_errors=True)
+        raise LpError("pack.yaml 'name' (%r) must be a lowercase slug (a-z, 0-9, -; at most 63 characters) that equals the folder "
+                      "name. Nothing was pushed." % (str(name0)[:80],))
     sb = os.path.join(backup, "space")
     if had_space:   # only what a push touches: the space's top-level files (space.yaml, state, INDEX) and this one pack
         os.makedirs(sb)

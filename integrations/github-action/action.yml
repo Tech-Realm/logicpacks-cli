@@ -72,6 +72,7 @@ runs:
         APPROVED: ${{ contains(github.event.pull_request.labels.*.name, inputs.approved-label) && '1' || '0' }}
         PR: ${{ github.event.pull_request.number }}
         FAIL_ON: ${{ inputs.fail-on }}
+        APPROVED_LABEL: ${{ inputs.approved-label }}
       run: |
         set +e -uo pipefail   # GitHub runs bash with -e; a failing check must still write every output file
         out="$RUNNER_TEMP/logicpacks-findings"
@@ -91,7 +92,7 @@ runs:
         echo "LogicPacks verdict: $verdict"
         if [ "$verdict" = "fail" ]; then exit 1; fi
         if [ "$verdict" = "needs-approval" ] && [ "$FAIL_ON" = "fail" ]; then
-          echo "::warning::maintainer-review paths changed: a maintainer adds the label '${{ inputs.approved-label }}' to approve"
+          echo "::warning::maintainer-review paths changed: a maintainer adds the label '$APPROVED_LABEL' to approve"
           exit 1
         fi
     - name: Upload findings for the comment job (data only)

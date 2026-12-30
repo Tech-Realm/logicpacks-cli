@@ -40,9 +40,24 @@ async function sha256hex(bytes) {
 function canon(obj) {
   return "{" + Object.keys(obj).sort().map((k) => JSON.stringify(k) + ":" + JSON.stringify(obj[k])).join(",") + "}";
 }
+// the same rule as keyd.wide_host: a pattern that matches hosts nobody chose ("*", "*.*", ".", "*.com", "*com", "api.*") never matches
+const PUBLIC_SUFFIX2 = new Set([
+  "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp",
+  "com.br", "com.cn", "com.mx", "co.in", "co.za", "com.tr", "com.sg", "com.hk", "github.io",
+  "pages.dev", "workers.dev", "vercel.app", "netlify.app", "herokuapp.com", "appspot.com", "cloudfront.net", "azurewebsites.net"]);
+function wideHost(p) {
+  p = String(p == null ? "" : p).trim().toLowerCase().split(":")[0];
+  if (!p.replace(/[*?.\[\]!-]/g, "")) return true;
+  const i = Math.max(p.lastIndexOf("*"), p.lastIndexOf("?"), p.lastIndexOf("]"));
+  if (i < 0) return false;
+  const tail = p.slice(i + 1), labels = tail.split(".").filter((x) => x);
+  return !tail.startsWith(".") || labels.length < 2 || PUBLIC_SUFFIX2.has(labels.join("."));
+}
 function hostAllowed(host, pats) {
   host = (host || "").toLowerCase().split(":")[0];
+  if (!host) return false;
   for (let p of pats || []) {
+    if (typeof p !== "string" || wideHost(p)) continue;
     p = p.toLowerCase().split(":")[0];
     if (host === p) return true;
     const re = new RegExp("^" + p.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
@@ -292,6 +307,8 @@ async function relay(env, cfg, data, ctx) {
   let url;
   try { url = new URL(data.url); } catch (e) { return json(400, { error: "bad url" }); }
   if (!["http:", "https:"].includes(url.protocol)) return json(400, { error: "bad url" });
+  // a sealed key never goes out in cleartext (r4-packs-keyd-swaps-into-plain-http); this host has no loopback to allow
+  if (url.protocol !== "https:") return json(403, { error: "the sealed key " + name + " goes only over https, never in a plain http:// request. Nothing was sent.", code: "https_only" });
   if (!hostAllowed(url.hostname, m.hosts)) return json(403, { error: "host " + url.hostname + " not allowed for " + name });
   if (m.packs && m.packs.length && !m.packs.includes(claims.pack)) return json(403, { error: "pack not allowed for " + name });
   let body = b64urlToBytes((data.body || "").replace(/=+$/, ""));

@@ -41,6 +41,42 @@ def _csv(s):
     return [x.strip() for x in (s or "").split(",") if x.strip()]
 
 
+# multi-label public suffixes: a wildcard directly on one of them matches every site under it (same list as the server guard)
+PUBLIC_SUFFIXES = {"co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "com.br", "com.cn",
+                   "com.mx", "co.in", "co.za", "com.tr", "com.sg", "com.hk", "github.io", "pages.dev", "workers.dev", "vercel.app",
+                   "netlify.app", "herokuapp.com", "appspot.com", "cloudfront.net", "azurewebsites.net"}
+HOST = re.compile(r"^(\*\.)?[a-z0-9]([a-z0-9-]{0,62})?(\.[a-z0-9]([a-z0-9-]{0,62})?)*(:\d{1,5})?$")
+
+
+def check_hosts(hosts):
+    """--hosts as host names: the value goes only to these hosts, so a pattern that matches everything (*, *.com), a URL or a
+    path is refused with the reason (keyd matches hosts with fnmatch: '*' would send the real key to any https host)."""
+    out = []
+    for h in hosts:
+        x = h.strip().lower()
+        why = None
+        if "://" in x or "/" in x or "?" in x or "#" in x:
+            why = "give the host name only, not a URL or a path (e.g. api.openai.com)"
+        elif x.strip("*.") == "":
+            why = "a pattern that matches every host would send the real key anywhere"
+        elif "*" in (x[2:] if x.startswith("*.") else x):
+            why = "a * is allowed only at the start, as *.example.com (any subdomain of example.com)"
+        elif x.startswith("*.") and ("." not in x[2:].split(":")[0] or x[2:].split(":")[0] in PUBLIC_SUFFIXES):
+            why = "%s matches every site under a public suffix; name the site, e.g. *.example.com" % x
+        elif not HOST.match(x):
+            why = "not a host name (letters, digits, dots and dashes, optionally :port)"
+        if why:
+            raise LpError("refused --hosts %r: %s. The key is sent only to the hosts you list." % (h, why))
+        out.append(x)
+    return out
+
+
+def check_rate(rate):
+    if rate is not None and rate < 0:
+        raise LpError("refused --rate %s: give 0 (no limit) or more calls a minute" % rate)
+    return rate
+
+
 def scope_packs(s):
     """--packs as stored: each pack as its space/pack id (a bare name, @handle/pack or folder path of a pack on this
     computer is resolved now), so the scope means that one pack, not any pack with the same name."""
@@ -103,10 +139,12 @@ def key_add(a):
     meta = v.meta()
     if name in meta and not a.force:
         raise LpError("%s exists (use --force to replace, or lp key kill %s)" % (name, name))
-    scope = scope_packs(a.packs)   # before the value is read: a bad --packs stops here
+    hosts = check_hosts(_csv(a.hosts))   # before the value is read: bad --hosts, --rate or --packs stop here
+    check_rate(a.rate)
+    scope = scope_packs(a.packs)
     value = read_value(name)
     provider = (a.provider or "").lower() or None
-    hosts = _csv(a.hosts) or PROVIDER_HOSTS.get(provider or "", [])
+    hosts = hosts or PROVIDER_HOSTS.get(provider or "", [])
     m = {"placeholder": (meta.get(name) or {}).get("placeholder") or "lp_sealed_" + secrets.token_hex(10),
          "hint": scan.mask(value), "provider": provider, "hosts": hosts, "packs": scope, "rate": a.rate,
          "created": util.now()}
@@ -151,8 +189,10 @@ def key_policy(a):
     if a.name not in meta:
         raise LpError("no key %s" % a.name)
     m = meta[a.name]
-    if a.hosts is not None:
-        m["hosts"] = _csv(a.hosts)
+    hosts = check_hosts(_csv(a.hosts)) if a.hosts is not None else None
+    check_rate(a.rate)
+    if hosts is not None:
+        m["hosts"] = hosts
     if a.packs is not None:
         m["packs"] = scope_packs(a.packs)
     if a.rate is not None:

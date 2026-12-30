@@ -478,7 +478,7 @@ def cmd_credits(a):
     lines.append("  sizes: " + ", ".join("%s %s vCPU/%s = %d/h" % (k, v["cpus"], v["ram"], v["credits_per_hour"])
                                         for k, v in d["sizes"].items()))
     lines.append("  need more? " + d["more"])
-    return _out(d, "\n".join(lines))
+    return _out(d, "\n".join(lines) + _note_line(d.get("included_note")))
 
 
 def cmd_stats(a):
@@ -509,8 +509,14 @@ def cmd_settings(a):
     if not body:
         raise LpError("pass --size small|medium|large and/or --always-on / --sleep-when-idle")
     d = lpd("POST", "/v1/apps/%s/settings" % _app_for(a), body)
-    return _out(d, "%s: size %s (%d credits/hour while awake), %s" % (d["app"], d["size"], d["credits_per_hour_awake"],
-                                                                     "always-on" if d["always_on"] else "sleeps after 10 min idle"))
+    text = "%s: size %s (%d credits/hour while awake), %s" % (d["app"], d["size"], d["credits_per_hour_awake"],
+                                                           "always-on" if d["always_on"] else "sleeps after 10 min idle")
+    return _out(d, text + _note_line(d.get("included_note")))
+
+
+def _note_line(note):
+    """The server's line about the plan's included always-on app (free only at small size), on its own line, as given."""
+    return "\n" + note.strip() if isinstance(note, str) and note.strip() else ""
 
 
 # ------------------------------------------------------------------ detection
@@ -552,7 +558,42 @@ def frontend_at(d):
     return None
 
 
+STACK_NAMES = {"go": "Go", "rust": "Rust", "rails": "Rails", "ruby": "Ruby", "deno": "Deno", "bun": "Bun", "django": "Django"}
+
+
+def stack_at(d):
+    """Backends the server builds from a Dockerfile it generates (no Dockerfile of the person's): Go, Rust, Rails / Ruby with a
+    Procfile, Deno, Bun. The server decides (deployd/stacks.py); this only finds them, for the plan line and the error."""
+    has = lambda *n: any(os.path.exists(os.path.join(d, f)) for f in n)   # noqa: E731
+    if has("go.mod"):
+        return "go"
+    if has("Cargo.toml"):
+        return "rust"
+    if has("Gemfile"):
+        if re.search(r"^\s*gem\s+['\"]rails['\"]", _read(os.path.join(d, "Gemfile")), re.M):
+            return "rails"
+        if has("Procfile", "config.ru") and not has("package.json", "requirements.txt", "pyproject.toml"):
+            return "ruby"
+    if has("deno.json", "deno.jsonc") and not has("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb"):
+        return "deno"
+    pkg = _pkg(d)
+    if pkg or has("bun.lock", "bun.lockb"):
+        start = (pkg.get("scripts") or {}).get("start") or ""
+        entry = next((f for f in (pkg.get("module"), pkg.get("main"), "index.ts", "src/index.ts", "server.ts", "src/server.ts")
+                      if isinstance(f, str) and has(f)), None)
+        bun_api = bool(entry and re.search(r"\bBun\.serve\s*\(|from\s+['\"]bun['\"]", _read(os.path.join(d, entry))))
+        node_lock = has("package-lock.json", "yarn.lock", "pnpm-lock.yaml")
+        if bun_api or re.search(r"(^|[\s;&|])bunx?\s", " %s " % start) or (has("bun.lock", "bun.lockb") and not node_lock):
+            return "bun"
+    if has("manage.py") and "django" in (_read(os.path.join(d, "manage.py")) + _read(os.path.join(d, "requirements.txt"))).lower():
+        return "django"
+    return None
+
+
 def backend_at(d):
+    st = stack_at(d)
+    if st and st != "django":
+        return {"dir": d, "runtime": st}
     if any(os.path.exists(os.path.join(d, f)) for f in ("requirements.txt", "pyproject.toml")):
         return {"dir": d, "runtime": "python"}
     for f in ("main.py", "app.py", "server.py"):
@@ -562,6 +603,20 @@ def backend_at(d):
     if pkg and _deps(pkg) & {"express", "fastify", "koa", "hono", "@hono/node-server", "@nestjs/core"} and "vite" not in _deps(pkg):
         return {"dir": d, "runtime": "node"}
     return None
+
+
+FOUND_NAMES = ("Dockerfile", "package.json", "requirements.txt", "pyproject.toml", "Procfile", "index.html", "main.py", "app.py", "manage.py",
+               "go.mod", "Cargo.toml", "Gemfile", "deno.json", "deno.jsonc", "bun.lock", "bun.lockb", "bunfig.toml")
+
+
+def _found_files(d):
+    """What detection looked at in d, for errors."""
+    try:
+        names = set(os.listdir(d))
+    except OSError:
+        return "the folder does not exist"
+    hit = [n for n in FOUND_NAMES if n in names]
+    return ", ".join(hit) if hit else "none of the build files it knows"
 
 
 def detect(root):
@@ -763,9 +818,10 @@ def pack_dir(d):
     import tarfile
     buf = io.BytesIO()
     skipped_env = []
+    cargo = os.path.exists(os.path.join(d, "Cargo.toml"))   # Rust: target/ is the local build (often GBs); the server builds its own
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
         for base, dirs, files in os.walk(d):
-            dirs[:] = [x for x in dirs if x not in SKIP_DIRS and not x.startswith(".")]
+            dirs[:] = [x for x in dirs if x not in SKIP_DIRS and not x.startswith(".") and not (cargo and base == d and x == "target")]
             for f in files:
                 p = os.path.join(base, f)
                 rel = os.path.relpath(p, d)
@@ -900,9 +956,12 @@ def _app_row(x):
     last = _num(x.get("last_deploy")) or max([t for t in times if t] or [0]) or None
     state = x.get("state") or d.get("state") or ("live" if sites else "not deployed")
     kind = x.get("kind") or ("both" if deps and sites else "backend" if deps else "frontend" if sites else "none")
-    return {"app": x.get("name") or x.get("app"), "kind": kind, "url": x.get("url") or st.get("url") or d.get("url"),
+    row = {"app": x.get("name") or x.get("app"), "kind": kind, "url": x.get("url") or st.get("url") or d.get("url"),
             "state": "suspended" if x.get("suspended") else state, "size": None if kind == "frontend" else x.get("size") or "small",   # a frontend has no size
             "last_deploy": last, "last_failed": bool(x.get("last_failed")), "source": _source(x.get("source"))}
+    if isinstance(x.get("included_note"), str) and x["included_note"].strip():   # only when the server says it: the row keeps its shape
+        row["included_note"] = x["included_note"]
+    return row
 
 
 def _source(s):
@@ -926,7 +985,13 @@ def list_apps(timeout=30):
             most = (me(timeout=timeout).get("limits") or {}).get("apps")
         except LpError:
             pass
-    return {"apps": rows, "used": len(rows) if used is None else used, "max": most, "manage": d.get("manage")}
+    inc = d.get("always_on_included") if isinstance(d.get("always_on_included"), dict) else {}
+    notes = [r["included_note"] for r in rows if r.get("included_note")] + ([inc["note"]] if isinstance(inc.get("note"), str) else [])
+    out = {"apps": rows, "used": len(rows) if used is None else used, "max": most, "manage": d.get("manage")}
+    note = next((n for n in notes if n.strip()), None)
+    if note:
+        out["included_note"] = note
+    return out
 
 
 def _ago(ts):
@@ -951,7 +1016,7 @@ def _apps_text(d):
     cols = [i for i in range(5) if i != 4 or any(r["source"] for r in d["apps"])]   # an older server sends no source: no column
     w = {i: max(len(r[i]) for r in rows) for i in cols}
     lines = ["  ".join([r[i].ljust(w[i]) for i in cols] + [r[5]]) for r in rows]
-    return "\n".join(lines + ["", _used(d) + ". Details: lp deploy status --app NAME   Delete one: " +
+    return "\n".join(lines + ([d["included_note"].strip()] if d.get("included_note") else []) + ["", _used(d) + ". Details: lp deploy status --app NAME   Delete one: " +
                               ("Deployments on https://logicpacks.io/m" if os.environ.get("LP_MACHINE") else "lp deploy delete --app NAME")]
                      + (["Manage in the browser: %s" % d["manage"]] if d.get("manage") else []))
 
@@ -993,7 +1058,8 @@ MONO_GROUPS = ("apps", "packages", "services")
 def _monorepo(root):
     """Folders that could be the app when the repo holds several (workspaces, or more than one backend), else []."""
     def has(d):
-        return any(os.path.exists(os.path.join(d, f)) for f in ("package.json", "requirements.txt", "pyproject.toml"))
+        return any(os.path.exists(os.path.join(d, f)) for f in ("package.json", "requirements.txt", "pyproject.toml", "go.mod", "Cargo.toml",
+                                                                 "Gemfile", "deno.json", "deno.jsonc"))
     dirs = [d for d in MONO_DIRS if os.path.isdir(os.path.join(root, d)) and has(os.path.join(root, d))]
     for g in MONO_GROUPS:
         gd = os.path.join(root, g)
@@ -1022,9 +1088,13 @@ def _plan(root, fe, be, start=None):
     parts = []
     if be:
         rel = _rel(be["dir"], root)
-        if be["runtime"] == "python":
+        if be["runtime"] in STACK_NAMES:
+            inst = "%s image built on LogicPacks from a generated Dockerfile (add your own Dockerfile to change it)" % STACK_NAMES[be["runtime"]]
+            st = start or "a Procfile `web:` line, else detected on the server (it must listen on $PORT)"
+        elif be["runtime"] == "python":
             inst = "pip install -r requirements.txt" if os.path.exists(os.path.join(be["dir"], "requirements.txt")) else "pip install ."
-            st = start or "detected on the server (FastAPI/Flask, else a Procfile)"
+            st = start or ("detected on the server (Django: gunicorn <project>.wsgi in a generated Dockerfile)" if stack_at(be["dir"]) == "django"
+                           else "detected on the server (FastAPI/Flask, else a Procfile)")
         else:
             pkg = _pkg(be["dir"])
             inst = ("npm ci" if os.path.exists(os.path.join(be["dir"], "package-lock.json")) else "npm install") + \
@@ -1080,8 +1150,9 @@ def cmd_deploy(a):
         d = os.path.normpath(os.path.join(root, a.root))
         be = backend_at(d) if os.path.isdir(d) else None
         if not be:
-            raise LpError("no backend in %s: it needs requirements.txt or pyproject.toml, a FastAPI/Flask main.py/app.py, or a package.json "
-                          "with express, fastify, koa, hono or nest" % a.root)
+            raise LpError("no backend in %s (found: %s).\nFix: add one of go.mod, Cargo.toml, Gemfile (Rails), manage.py (Django), "
+                          "deno.json, requirements.txt / pyproject.toml, or a package.json with express, fastify, koa, hono, nest or Bun"
+                          % (a.root, _found_files(d)))
         conf["backend_dir"] = _rel(d, root)
         if fe and os.path.normpath(fe["dir"]) == d:
             fe = None
@@ -1102,11 +1173,15 @@ def cmd_deploy(a):
     if conf.get("backend_dir") and not a.frontend_only:
         be = backend_at(os.path.join(root, conf["backend_dir"])) or be
     if not fe and not be:
-        raise LpError("nothing to deploy found: a frontend (Vite / static / Next static export) or a backend "
-                      "(FastAPI / Flask / Express) in ., frontend/, web/, backend/ or api/")
+        raise LpError("nothing to deploy found in ., frontend/, web/, backend/ or api/ (found: %s).\nFix: a frontend (Vite / static / "
+                      "Next static export) or a backend: Go, Rust, Rails, Django, FastAPI / Flask, Express & co., Bun, Deno, or a Procfile "
+                      "with its language's build file" % _found_files(root))
     if fe and fe.get("error"):
         raise LpError(fe["error"])
     name = app_name(root, a, conf)
+    note = old_ci_note(root)
+    if note:   # stderr, so deploy --json stays clean; a GitHub warning annotation when it runs in Actions
+        sys.stderr.write(("::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else "note: ") + note + "\n")
     branch = a.branch or git_branch(root)
     res = {"app": name, "branch": branch, "production": branch in PROD}
     res["plan"], line = _plan(root, fe, be, a.start or conf.get("start"))
@@ -2201,8 +2276,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
       - run: pip install "%(pip)s"
-      - run: logicpacks deploy --app %(app)s --branch "${{ github.ref_name }}"
+      - run: logicpacks deploy --app %(app)s --branch "$LP_BRANCH"
         env:
+          LP_BRANCH: ${{ github.ref_name }}
           LOGICPACKS_API_KEY: ${{ secrets.LOGICPACKS_API_KEY }}
           LP_MASTER_BACKEND: file
   cleanup-preview:
@@ -2212,8 +2288,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install "%(pip)s"
-      - run: logicpacks deploy delete --app %(app)s --branch "${{ github.event.ref }}" --yes || true
+      - run: logicpacks deploy delete --app %(app)s --branch "$LP_BRANCH" --yes || true
         env:
+          LP_BRANCH: ${{ github.event.ref }}
           LOGICPACKS_API_KEY: ${{ secrets.LOGICPACKS_API_KEY }}
           LP_MASTER_BACKEND: file
 """
@@ -2239,8 +2316,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
       - run: pip install "%(pip)s"
-      - run: logicpacks deploy --app %(app)s --branch "${{ github.ref_name }}"
+      - run: logicpacks deploy --app %(app)s --branch "$LP_BRANCH"
         env:
+          LP_BRANCH: ${{ github.ref_name }}
           LPD_TOKEN: ${{ secrets.LOGICPACKS_DEPLOY_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -2252,11 +2330,28 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install "%(pip)s"
-      - run: logicpacks deploy delete --app %(app)s --branch "${{ github.event.ref }}" --yes || true
+      - run: logicpacks deploy delete --app %(app)s --branch "$LP_BRANCH" --yes || true
         env:
+          LP_BRANCH: ${{ github.event.ref }}
           LPD_TOKEN: ${{ secrets.LOGICPACKS_DEPLOY_TOKEN }}
           LP_MASTER_BACKEND: file
 """
+
+
+OLD_CI = re.compile(r"run:\s*logicpacks deploy\b[^\n]*\$\{\{\s*github\.")
+
+
+def old_ci_note(root):
+    """A logicpacks-deploy.yml from lp <= 1.0.45 put ${{ github.ref_name }} straight into its shell lines, so a branch named
+    with $(...) ran commands on the runner that holds the deploy secret. The sentence that says so (None when the file is new or absent)."""
+    try:
+        with open(os.path.join(root, ".github", "workflows", "logicpacks-deploy.yml")) as f:
+            if not OLD_CI.search(f.read()):
+                return None
+    except (OSError, UnicodeDecodeError):
+        return None
+    return ("your .github/workflows/logicpacks-deploy.yml is from an older lp: it puts the branch name straight into a shell line, so "
+            "anyone who can push a branch could run commands in your CI. Run `lp deploy ci` again and commit the new file.")
 
 
 def cmd_ci(a):
@@ -2385,7 +2480,7 @@ def cmd_whoami(a):
 # ------------------------------------------------------------------ parser
 def run(a):
     OUT["json"] = bool(getattr(a, "json", False))
-    fn = {"login": cmd_login, "ls": cmd_ls, "status": cmd_status, "logs": cmd_logs, "rollback": cmd_rollback, "delete": cmd_delete,
+    fn = {"login": cmd_login, "ls": cmd_ls, "list": cmd_ls, "status": cmd_status, "logs": cmd_logs, "rollback": cmd_rollback, "delete": cmd_delete,
           "stop": cmd_stop_start, "start": cmd_stop_start, "env": cmd_env, "domain": cmd_domain, "ci": cmd_ci,
           "whoami": cmd_whoami, "waitlist": cmd_waitlist, "plan": cmd_plan, "credits": cmd_credits,
           "settings": cmd_settings, "stats": cmd_stats}.get(a.dcmd, cmd_deploy)
@@ -2431,7 +2526,7 @@ def add_parsers(sub):
     y.add_argument("--email")
     y.add_argument("--handle")
     y.add_argument("--accept-terms", action="store_true")
-    s.add_parser("ls", parents=[common], help="all your apps: URL, state, size, last deploy, app slots used")
+    s.add_parser("ls", aliases=["list"], parents=[common], help="all your apps: URL, state, size, last deploy, app slots used")
     for n, h in (("status", "frontend + backend deployments and URLs (a folder that is not an app: all your apps)"), ("logs", "backend logs"),
                  ("rollback", "previous release (backend) and previous Pages deployment (frontend)"),
                  ("delete", "delete a preview (--branch) or the whole app"), ("stop", "kill switch: stop a backend"),

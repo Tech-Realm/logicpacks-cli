@@ -5,6 +5,15 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.0.46 (2026-12-29)
+
+- `lp deploy` finds Go, Rust, Rails (and Ruby with a Procfile), Deno, Bun and Django backends; the server builds them from a generated Dockerfile. The plan line says so, errors name the build files found with a one-line fix, and Rust's `target/` stays out of the upload.
+- `lp deploy settings`, `lp deploy ls` (now also `lp deploy list`) and `lp deploy credits` show the server's note when your plan's included always-on app is bigger than small, for example "Free only at small size; this size uses your hours".
+- `lp key add` and `lp key policy` refuse `--hosts` values that would match every host (`*`, `*.com`, `*.co.uk`), URLs, paths and other non-host names, and a negative `--rate`, and say why. Plain hosts, `host:port` and `*.example.com` work as before.
+- `lp deploy ci` workflows pass the branch name through an environment variable, so a branch name can no longer run commands in the workflow. `lp deploy` warns when a repo still has the older workflow: run `lp deploy ci` again to update it.
+- `lp pack new` and `lp push` refuse a pack name that is not a slug, before any folder is made or anything is sent.
+- keyd never lets a sealed key out through a match-everything host pattern, even one stored earlier, and never puts a sealed key into a plain `http://` request (only https, or this computer). Update to get this protection.
+
 ## 1.0.45 (2026-12-29)
 
 - `lp deploy` of a static site no longer uploads key or credential files: `.npmrc`, `.netrc`, `.git-credentials`, `id_rsa` and other SSH keys, `*.key`, `*.pem`, `*.p12`, `*.pfx`, `service-account.json`, `.env` files and dot folders such as `.aws/` and `.ssh/` stay local (`.well-known/` is still uploaded). It names each file it left out. If you deployed a static site with any of these files in its folder, change those keys now. Backends also leave `service-account.json` out.
