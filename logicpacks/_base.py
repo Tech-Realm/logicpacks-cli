@@ -24,6 +24,15 @@ class NeedsLp(Error):
     """This part of the SDK needs a newer lp on this computer (pip install -U logicpacks)."""
 
 
+class NotYet(Error):
+    """This call is part of the lpc SDK but the piece it runs on is not in this version yet. .waiting_on names that piece
+    (for example "lpc share (M7)"); nothing was started or charged."""
+
+    def __init__(self, text, waiting_on=None):
+        Error.__init__(self, text)
+        self.waiting_on = waiting_on
+
+
 def err(e):
     """Any lp error as an Error (keeps the sentence)."""
     if isinstance(e, Error):
@@ -96,19 +105,22 @@ def _mock_on():
     _mock.reset()
 
 
-def mock(on=None):
+def mock(on=None, api=None):
     """Switch mock mode on (or off) for this Python session: every call answers from an in-process stand-in, nothing is charged.
-    The example notebooks run like this in CI (LOGICPACKS_MOCK=1). mock() without an argument only says whether it is on."""
-    if on is None:
-        return mocked()
-    STATE["mock"] = bool(on)
-    if on:
-        _mock_on()
-    else:
-        from lp import aiapi
-        aiapi.use_opener(None)
-        STATE["mock_ai"] = None
-    return STATE["mock"]
+    The example notebooks run like this in CI (LOGICPACKS_MOCK=1). mock() without an argument only says whether it is on.
+    api=False: the stand-in acts as if the LogicPacks API did not answer (lpc's local-first calls then use own keys only)."""
+    if on is not None:
+        STATE["mock"] = bool(on)
+        if on:
+            _mock_on()
+        else:
+            from lp import aiapi
+            aiapi.use_opener(None)
+            STATE["mock_ai"] = None
+    if api is not None and mocked():
+        from . import _mock
+        _mock.STATE["api_up"] = bool(api)
+    return mocked()
 
 
 # ------------------------------------------------------------------ lp's own commands, as functions

@@ -193,7 +193,7 @@ class KeyTests(unittest.TestCase):
         self.assertEqual(nothing.returncode, 1, "a revoke that matches no grant must fail loudly")
         self.assertIn("NOTHING revoked", nothing.stderr)
         r = self.alice.lp("revoke", "ECHO_KEY", "--from", "@bob")   # @handle, like share/unshare
-        self.assertIn("revoked 1 grant", r.stdout)
+        self.assertIn("revoked 1 grant", r.stdout.lower())
         code, out = post(relay + "/v1/relay", req)
         self.assertEqual(code, 403)
         self.assertIn("revoked", out["error"])

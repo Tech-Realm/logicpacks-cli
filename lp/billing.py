@@ -14,6 +14,7 @@ import webbrowser
 from .util import LpError
 
 BILLING_URL = "https://logicpacks.io/m?view=billing"
+TOPUP_MIN, TOPUP_MAX = 5, 500     # dollars, the payment page's range
 
 
 def _part(f):
@@ -58,7 +59,9 @@ def summary():
     else:
         out["account_error"] = ws_err
     if ai is None and ws is None:
-        raise LpError("billing could not be read: %s" % (ai_err or ws_err))
+        why = str(ai_err or ws_err or "").strip().splitlines()
+        # its first line only: the grant and "Subscription" lines after "Sign in first" read as if they were the billing (r3-billing-cli-signin-messages)
+        raise LpError("billing could not be read: %s" % (why[0] if why else "no answer"))
     return out
 
 
@@ -126,11 +129,15 @@ def cmd_billing(a):
         d = summary()
         text = _text(d)
     elif act == "usage":
+        if not 1 <= a.days <= 365:
+            raise LpError("--days is 1-365 (got %d)" % a.days, code=2)
         d = usage(a.days, a.by)
         rows = d.get("usage") or []
         text = "\n".join("%-28s %5s calls  %9s in  %9s out" % (r.get(a.by), r.get("calls"), r.get("tokens_in"), r.get("tokens_out"))
                          for r in rows) or "no AI usage in the last %d days" % a.days
     elif act == "topup":
+        if a.amount is not None and not TOPUP_MIN <= a.amount <= TOPUP_MAX:     # 3 and 600 were taken without a word (r3-billing-cli-signin-messages)
+            raise LpError("a top-up is $%d-$%d (got $%g); the amount is picked on the Billing page. Nothing was opened." % (TOPUP_MIN, TOPUP_MAX, a.amount), code=2)
         d = topup(open_browser=not a.print_only)
         text = ("opened %s in your browser. %s" if d["opened"] else "open this in your browser: %s\n%s") % (d["url"], d["note"])
     else:
@@ -143,14 +150,17 @@ def cmd_billing(a):
 
 
 def add_parsers(sub):
-    x = sub.add_parser("billing", help="plan, balance, usage, and the top-up page in your browser (no card details in lp, ever): billing | usage | topup")
-    x.add_argument("action", nargs="?", choices=["show", "usage", "topup", "move"], default="show")
-    x.add_argument("amount", nargs="?", type=float, help="move: GPU minutes (--to gpu) or workspace hours (--to hours)")
+    x = sub.add_parser("billing", help="plan, balance, usage, and the top-up page in your browser (no card details in lp, ever): billing | usage | topup",
+                       description="show (default): plan, AI balance, compute and GPU credits. usage: AI use per day, model or pack. "
+                                   "topup [AMOUNT]: opens the Billing page ($%d-$%d, picked there). move AMOUNT --to gpu|hours: move "
+                                   "this month's unused AI share." % (TOPUP_MIN, TOPUP_MAX))
+    x.add_argument("action", nargs="?", choices=["show", "usage", "topup", "move"], default="show", help="show | usage | topup | move")
+    x.add_argument("amount", nargs="?", type=float, help="move: GPU minutes (--to gpu) or workspace hours (--to hours); topup: dollars (%d-%d)" % (TOPUP_MIN, TOPUP_MAX))
     x.add_argument("--to", choices=["gpu", "hours"], help="move: where to")
     x.add_argument("--units", type=int, help="move: pool units as they are")
     x.add_argument("--yes", action="store_true", help="move: don't ask first")
-    x.add_argument("--days", type=int, default=30)
-    x.add_argument("--by", choices=["day", "model", "pack"], default="day")
+    x.add_argument("--days", type=int, default=30, help="usage: the last N days (1-365, default 30)")
+    x.add_argument("--by", choices=["day", "model", "pack"], default="day", help="usage: one row per day, model or pack")
     x.add_argument("--print", dest="print_only", action="store_true", help="topup: only print the link")
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=cmd_billing)

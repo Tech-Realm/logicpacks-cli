@@ -40,6 +40,8 @@ def cmd_channel_add(a):
 
 
 def cmd_channel_ls(a):
+    if not channels():
+        print("no channels yet (lp channel add NAME --type slack|discord|telegram|email --key KEY)")
     for n, c in sorted(channels().items()):
         print("%-20s %-9s key=%s%s" % (n, c["type"], c["key"], " chat=%s" % c["chat_id"] if c.get("chat_id") else ""))
     return 0

@@ -516,17 +516,18 @@ class TestImages(unittest.TestCase):
 
 
 class TestGuardScript(unittest.TestCase):
-    """Runs lp-guard.sh for real on Linux (fake /run via LP_GUARD_CONF + a tmp RUN dir is not possible, so only on Linux)."""
+    """Runs lp-guard.sh for real on Linux (GNU stat, /proc), in a temp LP_RUN_DIR, dry run, with no lp-machine marker and a stub end."""
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "guard runs on Linux machines")
     def test_idle_ends(self):
         from lp.machine import images
         d = tempfile.mkdtemp()
         conf = os.path.join(d, "g.env")
-        open(conf, "w").write("LP_PROVIDER=sandbox\nLP_IDLE_SEC=2\nLP_INTERVAL=1\nLP_DRY_RUN=1\nLP_NET_BYTES=999999999999\nLP_CPU_CORES=50\n")
-        r = subprocess.run(["bash", images.GUARD], env=dict(os.environ, LP_GUARD_CONF=conf), timeout=30)
+        open(conf, "w").write("LP_PROVIDER=sandbox\nLP_IDLE_SEC=2\nLP_INTERVAL=1\nLP_DRY_RUN=1\nLP_MACHINE_MARKER=/nonexistent/lp-machine\nLP_END_CMD=true\nLP_NET_BYTES=999999999999\nLP_CPU_CORES=50\n")
+        rd = os.path.join(d, "run")       # never the machine's own /run/lp
+        r = subprocess.run(["bash", images.GUARD], env=dict(os.environ, LP_GUARD_CONF=conf, LP_RUN_DIR=rd), timeout=30)
         self.assertEqual(r.returncode, 0)
-        self.assertIn("idle", open("/run/lp/END").read())
+        self.assertIn("idle", open(os.path.join(rd, "END")).read())
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "guard runs on Linux machines")
     def test_busy_gpu_survives_missing_heartbeat(self):
@@ -536,17 +537,15 @@ class TestGuardScript(unittest.TestCase):
         fake = os.path.join(d, "nvidia-smi")
         open(fake, "w").write("#!/bin/sh\necho 93\n")
         os.chmod(fake, 0o755)
-        for f in ("/run/lp/END", "/run/lp/heartbeat"):
-            if os.path.exists(f):
-                os.remove(f)
         conf = os.path.join(d, "g.env")
         dl = int(time.time()) + 6
-        open(conf, "w").write("LP_PROVIDER=sandbox\nLP_IDLE_SEC=2\nLP_INTERVAL=1\nLP_DRY_RUN=1\nLP_NET_BYTES=999999999999\n"
+        open(conf, "w").write("LP_PROVIDER=sandbox\nLP_IDLE_SEC=2\nLP_INTERVAL=1\nLP_DRY_RUN=1\nLP_MACHINE_MARKER=/nonexistent/lp-machine\nLP_END_CMD=true\nLP_NET_BYTES=999999999999\n"
                               "LP_CPU_CORES=50\nLP_DEADLINE=%d\n" % dl)
-        env = dict(os.environ, LP_GUARD_CONF=conf, PATH=d + ":" + os.environ["PATH"])
+        rd = os.path.join(d, "run")
+        env = dict(os.environ, LP_GUARD_CONF=conf, PATH=d + ":" + os.environ["PATH"], LP_RUN_DIR=rd)
         r = subprocess.run(["bash", images.GUARD], env=env, timeout=40)
         self.assertEqual(r.returncode, 0)
-        self.assertEqual(open("/run/lp/END").read().strip(), "deadline")   # not "idle"
+        self.assertEqual(open(os.path.join(rd, "END")).read().strip(), "deadline")   # not "idle"
         self.assertGreaterEqual(time.time(), dl)
 
 

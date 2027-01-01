@@ -6,18 +6,25 @@
 #     OR    for LP_IDLE_SEC: no lp heartbeat (/run/lp/heartbeat, touched by every `lp machine` call) while no
 #           lp-tracked job (/run/lp/jobs/*.pid) is alive
 #   deadline = LP_DEADLINE (epoch seconds, from --max-hours) -> always ends
+#   LP_TTY_ACTIVE=1 (lpc gpu): typing in or output to a terminal (/dev/pts/N times) counts as activity, and every open
+#           terminal gets a warning LP_WARN_SEC before an idle end; LP_IDLE_SEC=0 turns the idle end off (deadline only)
 #
 # End action by provider:
 #   vast    DELETE the instance with the per-instance CONTAINER_API_KEY Vast injects (no account key on the box);
 #           if that fails, stop it; if that fails, kill PID 1 (GPU billing stops when the container exits)
 #   proxmox write /run/lp/END and power off; the node reaper destroys stopped lp CTs
 #   sandbox kill PID 1; the sandbox-host reaper removes exited lp containers
+#
+# It ends nothing unless it is on a machine lp made: the marker /etc/lp-machine (LP_MACHINE_MARKER) is written by whatever
+# rented or built the box (Vast onstart, the Proxmox template, the sandbox/local container image). On any other computer
+# (a laptop, a server, a CI runner, a test) it logs "refusing" and exits. Tests stub the end action with LP_END_CMD.
 set -u
 CONF=${LP_GUARD_CONF:-/etc/lp-guard.env}
 [ -f "$CONF" ] && . "$CONF"
 : "${LP_PROVIDER:=vast}" "${LP_IDLE_SEC:=900}" "${LP_DEADLINE:=0}" "${LP_INTERVAL:=60}" "${LP_CPU_CORES:=0.25}"
-: "${LP_NET_BYTES:=1048576}" "${LP_DRY_RUN:=0}"
-RUN=/run/lp; mkdir -p "$RUN/jobs"; LOG=$RUN/guard.log
+: "${LP_NET_BYTES:=1048576}" "${LP_DRY_RUN:=0}" "${LP_TTY_ACTIVE:=0}" "${LP_WARN_SEC:=300}"
+: "${LP_MACHINE_MARKER:=/etc/lp-machine}" "${LP_END_CMD:=}"
+RUN=${LP_RUN_DIR:-/run/lp}; mkdir -p "$RUN/jobs"; LOG=$RUN/guard.log
 log() { echo "$(date -u +%FT%TZ) $*" >> "$LOG"; }
 now() { date +%s; }
 
@@ -40,6 +47,18 @@ jobs_alive() {
   done
   echo $n
 }
+tty_touched() {  # newest input/output time of any open terminal (the tty layer updates these itself, every few seconds)
+  local n=0 f x
+  for f in /dev/pts/[0-9]*; do
+    [ -e "$f" ] || continue
+    for x in $(stat -c '%X %Y' "$f" 2>/dev/null); do [ "$x" -gt "$n" ] && n=$x; done
+  done
+  echo $n
+}
+warn_ttys() {
+  local f
+  for f in /dev/pts/[0-9]*; do [ -w "$f" ] && printf '\r\n\033[33mLogicPacks: %s\033[0m\r\n' "$1" > "$f" 2>/dev/null; done
+}
 penv() { tr '\0' '\n' < /proc/1/environ 2>/dev/null | sed -n "s/^$1=//p" | head -1; }
 
 end_machine() {
@@ -47,6 +66,10 @@ end_machine() {
   log "END reason=$why"
   echo "$why" > "$RUN/END"
   [ "$LP_DRY_RUN" = 1 ] && { log "dry run: not ending"; exit 0; }
+  if [ ! -f "$LP_MACHINE_MARKER" ]; then
+    log "refusing to end: $LP_MACHINE_MARKER is missing, so this is not a machine lp rented or built"; exit 0
+  fi
+  if [ -n "$LP_END_CMD" ]; then log "end via LP_END_CMD"; $LP_END_CMD "$why"; exit 0; fi   # tests: a stub, never kill/poweroff
   case "$LP_PROVIDER" in
     vast)
       local key=${CONTAINER_API_KEY:-$(penv CONTAINER_API_KEY)} id=${CONTAINER_ID:-$(penv CONTAINER_ID)}
@@ -73,7 +96,7 @@ end_machine() {
 }
 
 [ -f "$RUN/heartbeat" ] || touch "$RUN/heartbeat"
-t0=$(now); last_act=$t0; last_gpu=0
+t0=$(now); last_act=$t0; last_gpu=0; warned=0; warn_t=0
 prev_cpu=$(cpu_usec); prev_net=$(net_bytes); prev_t=$t0
 log "start provider=$LP_PROVIDER idle=${LP_IDLE_SEC}s deadline=$LP_DEADLINE"
 while :; do
@@ -88,13 +111,21 @@ while :; do
   [ "${g:-0}" -ge 5 ] && active=1
   [ "${g:-0}" -ge 20 ] && last_gpu=$t     # a busy GPU (training, rendering) is work even without lp heartbeats
   [ "$netr" -ge "$LP_NET_BYTES" ] && active=1
-  [ $active = 1 ] && last_act=$t
+  if [ "$LP_TTY_ACTIVE" = 1 ]; then tt=$(tty_touched); since=$((t - dt - 10)); [ $((warn_t + 2)) -gt $since ] && since=$((warn_t + 2))
+    [ "$tt" -gt "$since" ] && active=1; fi   # the warning this guard wrote (a tty time <= warn_t) is not activity
+  [ $active = 1 ] && { last_act=$t; warned=0; }
   hb=$(stat -c %Y "$RUN/heartbeat" 2>/dev/null || echo "$t0"); [ "$hb" -lt "$t0" ] && hb=$t0
   nj=$(jobs_alive)
   idle_act=$((t - last_act)); idle_hb=$((t - hb))
   printf '{"t":%s,"cores":%s,"gpu":%s,"net_per_min":%s,"jobs":%s,"idle_activity_s":%s,"idle_heartbeat_s":%s,"deadline":%s}\n' \
     "$t" "$cores" "${g:-0}" "$netr" "$nj" "$idle_act" "$idle_hb" "$LP_DEADLINE" > "$RUN/guard.json"
   if [ "$LP_DEADLINE" -gt 0 ] && [ "$t" -ge "$LP_DEADLINE" ]; then end_machine "deadline"; fi
+  [ "$LP_IDLE_SEC" -le 0 ] && continue      # idle end turned off by the owner: only the deadline ends it
+  ws=$LP_WARN_SEC; [ "$ws" -gt $((LP_IDLE_SEC / 2)) ] && ws=$((LP_IDLE_SEC / 2))
+  if [ "$LP_TTY_ACTIVE" = 1 ] && [ $warned = 0 ] && [ "$idle_act" -ge $((LP_IDLE_SEC - ws)) ] && [ "$idle_act" -lt "$LP_IDLE_SEC" ]; then
+    warn_ttys "idle for $((idle_act / 60)) min: this GPU stops in $(( (LP_IDLE_SEC - idle_act + 59) / 60 )) min. Type anything to keep it."
+    warned=1; warn_t=$(now); log "warned idle=${idle_act}s"
+  fi
   if [ "$idle_act" -ge "$LP_IDLE_SEC" ]; then end_machine "idle: no cpu/gpu/net activity for ${idle_act}s"; fi
   # no heartbeat + no lp job ends the machine, unless the GPU was busy within the idle window (the deadline still caps it)
   if [ "$nj" -eq 0 ] && [ "$idle_hb" -ge "$LP_IDLE_SEC" ] && [ $((t - last_gpu)) -ge "$LP_IDLE_SEC" ]; then

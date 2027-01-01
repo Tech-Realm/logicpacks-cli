@@ -46,6 +46,28 @@ def path_checks():
     return out
 
 
+def signin_check():
+    """(ok, detail) for this computer's LogicPacks sign-in, asked of the AI gateway (/check is a free GET). Not signed in is fine
+    (local packs need no account); a key the gateway refuses is not."""
+    from .agent import Gateway, Allowance
+    from .util import LpError
+    try:
+        d = Gateway().check()
+    except Allowance as e:
+        if "Not signed in" in str(e):
+            return True, "not signed in (lp login: AI, deploys, workspaces)"
+        return True, "signed in; " + str(e).splitlines()[0]       # a valid key with no AI tokens left
+    except LpError as e:
+        if "(401)" in str(e):
+            return False, "this LogicPacks key is not valid (mistyped, revoked or expired): run lp login, or make a new one at " \
+                          "https://logicpacks.io/access?tab=keys"
+        return False, "the AI gateway could not check the key: %s" % str(e).splitlines()[0]
+    except Exception as e:    # noqa: BLE001
+        return False, "the AI gateway could not check the key: %s" % e
+    who = d.get("account") if isinstance(d, dict) else None
+    return True, "signed in%s; the AI gateway accepts the key" % (" as @%s" % str(who).lstrip("@") if who else "")
+
+
 def cmd_doctor(a):
     res = []
 
@@ -63,14 +85,20 @@ def cmd_doctor(a):
     try:
         from . import vault
         v = vault.Vault()
-        v.master()
+        k = v.store.get()          # only reads: the doctor never makes or stores a master key (a keychain prompt could hang it)
         fmt = ""
         if os.path.exists(v.file):
             with open(v.file, "rb") as f:
                 fmt = "; format %s" % f.read(4).decode("ascii", "replace")
-        add("vault", True, "master key in %s; %d key(s)%s" % (v.store.name, len(v.meta()), fmt))
+        if k is not None:
+            add("vault", True, "master key in %s; %d key(s)%s" % (v.store.name, len(v.meta()), fmt))
+        elif os.path.exists(v.file):
+            add("vault", False, "the vault exists but its master key is not in the %s store here (a moved or restored LP_HOME?)" % v.store.name)
+        else:
+            add("vault", True, "no keys yet (the master key is made in the %s store with the first `lp key add`)" % v.store.name)
     except Exception as e:
         add("vault", False, str(e))
+    add("sign-in", *signin_check())
     from . import keyd
     i = keyd.info() if keyd.running() else None
     if i and i.get("version") != __version__:
@@ -88,9 +116,10 @@ def cmd_doctor(a):
         add("registry", False, str(e))
     add("cloudflared", shutil.which("cloudflared"), shutil.which("cloudflared") or "only needed for lp host up")
     add("git", shutil.which("git"), shutil.which("git") or "needed for lp space clone/sync")
+    ok = all(r["ok"] for r in res if r["check"] in ("python", "vault", "sign-in"))
     if a.json:
-        print(json.dumps({"ok": all(r["ok"] for r in res if r["check"] in ("python", "vault")), "checks": res}, indent=2))
+        print(json.dumps({"ok": ok, "checks": res}, indent=2))
     else:
         for r in res:
             print("%-4s %-12s %s" % ("ok" if r["ok"] else "--", r["check"], r["detail"]))
-    return 0
+    return 0 if ok else 1

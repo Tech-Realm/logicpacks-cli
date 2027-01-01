@@ -6,3 +6,18 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+# added by lpc push: never commit secrets
+.env.*
+!.env.example
+!.env.sample
+.dev.vars
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.npmrc
+.netrc
+.git-credentials
+service-account*.json

@@ -683,6 +683,116 @@ print("add credits or take the plan:", lpc.billing.topup_url())'''),
 ]
 
 
+# lpc notebooks: local-first, no LogicPacks account needed (no lpc.login()); credits light up by themselves when the API answers.
+SETUP_LOCAL = '''import os
+import logicpacks as lpc
+
+# LOGICPACKS_MOCK=1 runs this notebook against a stand-in: nothing starts, nothing is charged (CI runs it like that).
+print("logicpacks", lpc.__version__, "| mock mode: nothing is charged" if lpc.mock() else "| live")
+lpc.status()      # does the LogicPacks API answer? Everything below also works when it does not.'''
+
+NB["15_local_workspace"] = [
+    md("""# A workspace on this computer
+
+`lpc.open(path)` is `lpc code .` from Python: the coding workspace for a folder starts here, on 127.0.0.1, and you get a one-time link
+to open it in a browser. A second open of the same folder reuses the running one. Nothing is hosted, nothing is charged, no account
+is needed. `kind="creative"` opens Creative Studio for the folder, `kind="hub"` the hub page."""),
+    code(SETUP_LOCAL),
+    code('''os.makedirs("hello-app", exist_ok=True)
+with open("hello-app/main.py", "w") as f:
+    f.write("print('hello from my laptop')\\n")
+
+try:
+    ws = lpc.open("hello-app")          # kind="code"
+except lpc.NotYet as e:                 # this logicpacks has no workspace server for this computer yet
+    ws = None
+    print(e)
+ws'''),
+    md("Open it again: the running server is reused, with a new one-time link."),
+    code('''if ws is not None:
+    again = lpc.open("hello-app")
+    print("reused:", again.reused, "| same port:", again.port == ws.port)
+lpc.running()'''),
+    md("Creative Studio for the same folder (pictures and video), then stop everything this folder runs:"),
+    code('''try:
+    studio = lpc.open("hello-app", kind="creative")
+    print(studio)
+except lpc.NotYet as e:
+    print(e)
+print(lpc.stop("hello-app"))'''),
+    md("What this computer is connected to (never a secret), for deploys, pushes and GPUs later:"),
+    code("lpc.connections()"),
+]
+
+NB["16_own_key_gen"] = [
+    md("""# Pictures, video and chat with your own keys
+
+No LogicPacks account: your OpenAI / Replicate / Anthropic ... keys are called straight from this computer and pay their own
+provider. `lpc.gen.how()` and `lpc.ai.status()` say who pays before anything is made. When the LogicPacks API answers and you are
+signed in, LogicPacks credits are used for what no key of yours covers.
+
+**This run adds no real key**: with `REAL_KEY = False` the steps run against the mock (marked as such)."""),
+    code(SETUP_LOCAL),
+    code('''REAL_KEY = False        # True: type your own keys (hidden; never shown or kept in the notebook)
+
+if REAL_KEY:
+    lpc.keys.add_own("openai")
+else:
+    print("No real key in this run: the same steps against the mock, as if the LogicPacks API did not answer.")
+    lpc.mock(True, api=False)
+    print(lpc.keys.add_own("openai"))
+print(lpc.gen.how())
+lpc.ai.status()'''),
+    md("## Chat\nThe model comes from your key (`lpc.ai.models()` lists them); it streams as it is written."),
+    code("lpc.ai.models()"),
+    code('''r = lpc.ai.chat("In one sentence: why run models with my own key?", max_tokens=60)
+print("model:", r.model, "| paid by:", r.paid_by)'''),
+    md("## A picture\nWho pays first (`dry_run=True` makes nothing), then the picture, saved next to the notebook."),
+    code('''print(lpc.gen.image("a paper boat on a calm lake", dry_run=True))
+img = lpc.gen.image("a paper boat on a calm lake, morning light", out="boat.png")
+print("paid by:", img.paid_by)
+img'''),
+    md("## A short video\nVideo with your own key needs a Replicate key (`lpc.keys.add_own(\"replicate\")`)."),
+    code('''if not REAL_KEY:
+    print(lpc.keys.add_own("replicate"))
+vid = lpc.gen.video("gentle waves at sunset", seconds=5, out="waves.mp4")
+print("paid by:", vid.paid_by)
+vid'''),
+]
+
+NB["17_gpu_rent"] = [
+    md("""# Rent a GPU
+
+`lpc.gpu.rent("RTX4090")` is `lpc gpu RTX4090` from Python. Your own Vast account (its key in this computer's vault) is used first;
+LogicPacks credits when you have no provider key and the LogicPacks API answers. `minutes` stops it by itself, `max_usd` caps what it
+may cost, and the GPU is stopped in a `finally` block, so it stops even when a step fails. `s.cost` is what it cost so far.
+
+**This run rents nothing real**: with `REAL_GPU = False` it runs against the mock."""),
+    code(SETUP_LOCAL),
+    code('''REAL_GPU = False        # True: rent for real (own Vast key: `logicpacks key add VAST_API_KEY ...` and allow_rent; or credits)
+if not REAL_GPU:
+    lpc.mock(True, api=False)          # as if the LogicPacks API did not answer: your own account
+
+CARD, MINUTES, MAX_USD = "RTX4090", 10, 0.5
+lpc.gpu.rent(CARD, minutes=MINUTES, max_usd=MAX_USD, dry_run=True)     # which account pays and the caps; rents nothing'''),
+    code('''s = None
+try:
+    s = lpc.gpu.rent(CARD, minutes=MINUTES, max_usd=MAX_USD)
+    s.run("nvidia-smi --query-gpu=name,memory.total --format=csv")
+    s.run("python3 -c \\"import torch; print('cuda', torch.cuda.is_available())\\"")
+    print("ssh in from a terminal:", s.ssh_command)
+    print("cost so far:", s.cost)
+finally:
+    if s is not None:
+        print(s.stop())'''),
+    md("The same with LogicPacks credits (when its API answers): a cap is required, in dollars or credits."),
+    code('''if not REAL_GPU:
+    lpc.mock(True, api=True)
+    with lpc.gpu.rent(CARD, minutes=5, max_usd=1) as s2:      # stops at the end of the block
+        s2.run("nvidia-smi")
+    print(s2)'''),
+]
+
 def notebook(cells):
     return {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
                                          "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5}

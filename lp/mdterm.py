@@ -13,9 +13,34 @@ How streaming works: finished lines are drawn once and stay. The line still arri
 part: drawn in place and redrawn as more text comes, erased and replaced when it is finished. Only `re`, `os` and `sys`.
 """
 import os
-import re
 import sys
 import time
+
+
+class _Lazy:
+    """A stdlib module imported on first use: the full-screen agent draws its first frame before `re` or `threading` load."""
+    def __init__(self, name):
+        self._n = name
+
+    def __getattr__(self, a):
+        m = __import__(self._n)
+        return getattr(m, a)
+
+
+class _Rx:
+    """A pattern compiled on first use (same methods as re.compile's result)."""
+    def __init__(self, *a):
+        self._a = a
+
+    def __getattr__(self, a):
+        import re as _re
+        c = _re.compile(*self._a)
+        for k in ("match", "fullmatch", "search", "sub", "subn", "split", "finditer", "findall", "pattern", "flags", "groupindex"):
+            self.__dict__[k] = getattr(c, k)
+        return getattr(c, a)
+
+
+re = _Lazy("re")
 
 # ---------------------------------------------------------------- look (our palette, 256 colours)
 ACCENT = "38;5;43"       # headings, bullets
@@ -52,9 +77,14 @@ def sgr(mask, fg=None):
 
 
 # ---------------------------------------------------------------- width
+# box drawing, blocks, geometric shapes, arrows and the rest the screens draw with: all one column, known without unicodedata
+_NARROW = (range(0x2190, 0x2200), range(0x2500, 0x25FD), range(0x2010, 0x2028), range(0x2030, 0x205F))
+_ONE = set("⎇❯◆◇▸▾▲▼▌✕✓⇧↶·…⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+
+
 def _cw(ch):
     o = ord(ch)
-    if o < 0x300:
+    if o < 0x300 or ch in _ONE or any(o in r for r in _NARROW):
         return 1
     import unicodedata
     if unicodedata.combining(ch) or o in (0x200b, 0x200d, 0xfe0f):
@@ -69,7 +99,7 @@ def dw(s):
     return sum(_cw(ch) for ch in s)
 
 
-ANSI_RX = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+ANSI_RX = _Rx(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def strip_ansi(s):
@@ -89,8 +119,8 @@ def term_width(out=None, default=100):
 # ---------------------------------------------------------------- inline
 _ESC = {c: chr(0xE000 + i) for i, c in enumerate("\\`*_[]()#+-.!|~<>")}
 _UNESC = {v: k for k, v in _ESC.items()}
-_ESC_RX = re.compile(r"\\([\\`*_\[\]()#+\-.!|~<>])")
-INL = re.compile(
+_ESC_RX = _Rx(r"\\([\\`*_\[\]()#+\-.!|~<>])")
+INL = _Rx(
     r"(?P<code>(?P<run>`+)(?P<ct>.+?)(?<!`)(?P=run)(?!`))"
     r"|(?P<link>\[(?P<lt>[^\]\n]+)\]\((?P<lu>[^)\s]+)(?:\s+\"[^\"]*\")?\))"
     r"|(?P<bold>\*\*(?=\S)(?P<bt>.+?)(?<=\S)\*\*(?!\*)|(?<!\w)__(?=\S)(?P<bt2>.+?)(?<=\S)__(?!\w))"
@@ -143,7 +173,7 @@ def _inline(t, mask, fg, out):
 
 
 # ---------------------------------------------------------------- wrapping
-_WORD = re.compile(r"\s+|\S+")
+_WORD = _Rx(r"\s+|\S+")
 
 
 def wrap(spans, width, first=None, rest=None, keep_lead=False):
@@ -233,7 +263,7 @@ KEYWORDS = frozenset((
     "const let var function new this typeof instanceof switch case default throw catch extends export interface type enum implements "
     "public private protected static void null undefined true false func package go defer chan map struct range select fn mut impl "
     "pub use mod match loop where trait then fi do done esac echo local readonly int float bool string").split())
-_HL = re.compile(r"(?P<com>#.*$|//.*$|--\s.*$)|(?P<str>\"(?:[^\"\\]|\\.)*\"?|'(?:[^'\\]|\\.)*'?|`[^`]*`?)"
+_HL = _Rx(r"(?P<com>#.*$|//.*$|--\s.*$)|(?P<str>\"(?:[^\"\\]|\\.)*\"?|'(?:[^'\\]|\\.)*'?|`[^`]*`?)"
                  r"|(?P<num>\b\d[\d_.xXa-fA-F]*\b)|(?P<word>[A-Za-z_][A-Za-z0-9_]*)")
 _HASH_LANGS = {"", "py", "python", "sh", "bash", "zsh", "shell", "console", "yaml", "yml", "toml", "ruby", "rb", "r", "perl",
                "dockerfile", "make", "makefile", "ini", "conf", "env", "nix", "text", "txt"}
@@ -273,13 +303,13 @@ def highlight(line, lang=""):
 
 
 # ---------------------------------------------------------------- blocks
-FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*([\w+#.-]*)")
-HEAD = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
-HR = re.compile(r"^\s{0,3}([-*_])(\s*\1){2,}\s*$")
-QUOTE = re.compile(r"^\s{0,3}>\s?(.*)$")
-ITEM = re.compile(r"^(\s*)([-*+•]|\d{1,3}[.)])\s+(\[[ xX]\]\s+)?(.*)$")
-TROW = re.compile(r"^\s*\|.*\|\s*$")
-TSEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+FENCE = _Rx(r"^(\s*)(`{3,}|~{3,})\s*([\w+#.-]*)")
+HEAD = _Rx(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+HR = _Rx(r"^\s{0,3}([-*_])(\s*\1){2,}\s*$")
+QUOTE = _Rx(r"^\s{0,3}>\s?(.*)$")
+ITEM = _Rx(r"^(\s*)([-*+•]|\d{1,3}[.)])\s+(\[[ xX]\]\s+)?(.*)$")
+TROW = _Rx(r"^\s*\|.*\|\s*$")
+TSEP = _Rx(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 
 
 def _cells(line):
@@ -541,7 +571,8 @@ class Stream:
         self.out = out or sys.stdout
         if tty is None:
             try:
-                tty = self.out.isatty()
+                # TERM=dumb (Emacs shell, some CI log viewers) can't move the cursor: the text as it is, as for a pipe
+                tty = self.out.isatty() and os.environ.get("TERM") != "dumb"
             except (AttributeError, ValueError):
                 tty = False
         self.tty = tty

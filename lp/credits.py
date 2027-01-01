@@ -39,7 +39,9 @@ def ai_url():
     return (os.environ.get("LP_AI_URL") or util.config().get("ai_url") or util.registry_url() + "/ai").rstrip("/")
 
 
-NOT_ENABLED = "AI keys are not enabled for this account yet"
+# AI only: an account with compute or GPU credits read "AI keys are not enabled" as if it had nothing (r3-keys-cli-signin-credits-messages)
+NOT_ENABLED = ("AI is not on for this account yet (a plan, an AI grant or pay as you go: https://logicpacks.io/access). "
+               "Compute and GPU credits: logicpacks deploy credits, logicpacks gpu credits")
 
 
 def machine():
@@ -162,6 +164,17 @@ def _used(v):
     return "%s = %s AI tokens" % (money.cr(v), "{:,}".format(_ai_tokens(v)))
 
 
+def usage_cols(r):
+    """calls, raw tokens and the charge of one usage row. Calls with no tokens (images, video) are spent credits, never 'AI tokens':
+    they are not counted in tokens (r4-cli-credits-creative-as-tokens)."""
+    from . import money
+    tin, tout = int(r.get("tokens_in") or 0), int(r.get("tokens_out") or 0)
+    head = "%4d calls  " % (r.get("calls") or 0)
+    if not tin and not tout and float(r.get("charged_usd") or 0) > 0:
+        return head + "%-26s %s" % ("images/video (no tokens)", money.money(r["charged_usd"]) if money.usd() else money.cr(r["charged_usd"]))
+    return head + "%8d in  %8d out  %s" % (tin, tout, _used(r.get("charged_usd")))
+
+
 def _with_ai_tokens(rows):
     """--json: each row also carries ai_tokens, the figure logicpacks.io/access shows for the same use."""
     return [dict(r, ai_tokens=_ai_tokens(r.get("charged_usd"))) for r in rows]
@@ -223,7 +236,7 @@ def cmd_credits(a):
     if not use:
         lines.append("no usage in the last 30 days")
     for r in use[:14]:
-        lines.append("  %s  %4d calls  %8d in  %8d out  %s" % (r["day"], r["calls"], r["tokens_in"], r["tokens_out"], _used(r["charged_usd"])))
+        lines.append("  %s  %s" % (r["day"], usage_cols(r)))
     if use and _units_note():
         lines.append(_units_note())
     _out(a, {"me": me, "usage": use}, "\n".join(lines))
@@ -231,7 +244,7 @@ def cmd_credits(a):
 
 def cmd_usage(a):
     if _key_only():
-        raise LpError("usage history needs this computer's signing key: lp login --handle <name>. It is also on https://logicpacks.io/access; "
+        raise LpError("usage history needs this computer's signing key (the one that publishes packs): lp login --handle <name>. It is also on https://logicpacks.io/access; "
                       "`logicpacks credits` shows the balance with the key you have")
     q = {"by": a.by, "days": a.days}
     if a.pack:
@@ -240,7 +253,7 @@ def cmd_usage(a):
     d["usage"] = _with_ai_tokens(d.get("usage") or [])
     lines = ["usage by %s, last %d days" % (a.by, a.days)]
     for r in d["usage"]:
-        lines.append("  %-34s %4d calls  %8d in  %8d out  %s" % (r[a.by], r["calls"], r["tokens_in"], r["tokens_out"], _used(r["charged_usd"])))
+        lines.append("  %-34s %s" % (r[a.by], usage_cols(r)))
     if not d["usage"]:
         lines.append("  nothing yet")
     elif _units_note():

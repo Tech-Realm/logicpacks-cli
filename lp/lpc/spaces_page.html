@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spaces</title>
+<style>
+:root{--bg:#04060c;--bg2:#0a0f15;--bg3:#101821;--line:#1a2530;--ink:#f1f5ef;--mute:#8d9a93;--faint:#55625c;--go:#22c55e;--mint:#86efac;--bad:#ff7a6b;--warn:#f4b740}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:220px 300px 1fr;height:100vh}
+.col{border-right:1px solid var(--line);overflow:auto;min-width:0}
+.head{position:sticky;top:0;background:var(--bg);padding:12px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;z-index:1}
+.head b{flex:1;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.btn{background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
+.btn:hover{border-color:var(--go)}
+.btn.go{background:var(--go);color:#03140b;border-color:var(--go);font-weight:600}
+.item{padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--bg3)}
+.item:hover{background:var(--bg2)}
+.item.on{background:var(--bg3);box-shadow:inset 3px 0 0 var(--go)}
+.item small{display:block;color:var(--faint);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#q{width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+#q:focus,textarea:focus,input:focus{outline:none;border-color:var(--go)}
+mark{background:none;color:var(--mint)}
+.view{padding:20px 28px;max-width:860px}
+.meta{color:var(--faint);font-size:12px;margin-bottom:12px}
+.doc h1,.doc h2,.doc h3{line-height:1.25;margin:1.1em 0 .4em}.doc h1{font-size:22px;margin-top:0}
+.doc code{background:var(--bg3);padding:1px 4px;border-radius:4px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px}
+.doc pre{background:var(--bg2);border:1px solid var(--line);padding:10px;border-radius:6px;overflow:auto}
+.doc pre code{background:none;padding:0}
+.doc a{color:var(--mint)}
+textarea.ed{width:100%;min-height:60vh;background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:10px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px}
+.cm{border-top:1px solid var(--line);margin-top:24px;padding-top:12px}
+.c{background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:8px 0}
+.c small{color:var(--faint)}
+.row{display:flex;gap:8px;margin-top:8px}
+.row input,.row textarea{flex:1;background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+.empty{color:var(--faint);padding:24px 12px}
+.err{color:var(--bad);padding:8px 12px}
+.tag{font-size:11px;color:var(--warn);margin-left:6px}
+dialog{background:var(--bg2);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-width:420px}
+dialog input,dialog textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin:4px 0 10px}
+@media (max-width:820px){.app{grid-template-columns:1fr}.col{border-right:0;border-bottom:1px solid var(--line);max-height:40vh}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="col" id="cSpaces">
+    <div class="head"><b>Spaces</b><button class="btn" id="bNewSpace" title="New space">+</button></div>
+    <div id="spaces"></div>
+    <div class="empty" id="apiState"></div>
+  </div>
+  <div class="col" id="cNotes">
+    <div class="head"><input id="q" placeholder="Search every space" autocomplete="off"><button class="btn" id="bNewNote" title="New note">+</button></div>
+    <div id="notes"></div>
+  </div>
+  <div class="col" style="border-right:0"><div class="view" id="view"><div class="empty">Pick a note, or search.</div></div></div>
+</div>
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<script>
+(function(){
+"use strict";
+var hp=new URLSearchParams(location.hash.slice(1));
+if(hp.get("token")){sessionStorage.setItem("lpcSpacesToken",hp.get("token"));}
+var TOKEN=sessionStorage.getItem("lpcSpacesToken")||"";
+var S={space:hp.get("space")||hp.get("spaces")||"",note:null,spaces:[],q:""};
+history.replaceState(null,"",location.pathname+location.search+(S.space?"#space="+encodeURIComponent(S.space):""));
+var $=function(id){return document.getElementById(id)};
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]})}
+function api(method,path,body){
+  var h={"Content-Type":"application/json"};if(TOKEN)h["X-LPC-Token"]=TOKEN;
+  return fetch("api/"+path,{method:method,headers:h,body:body?JSON.stringify(body):undefined,credentials:"same-origin"})
+    .then(function(r){return r.json().then(function(j){if(!r.ok||j.ok===false)throw new Error(j.error||("HTTP "+r.status));return j})});
+}
+function qs(o){return Object.keys(o).filter(function(k){return o[k]!=null&&o[k]!==""}).map(function(k){return k+"="+encodeURIComponent(o[k])}).join("&")}
+function md(src){
+  var out=[],lines=src.replace(/^---\n[\s\S]*?\n---\n?/,"").split("\n"),inCode=false,buf=[],list=null;
+  function inline(t){t=esc(t);
+    t=t.replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>").replace(/(^|\W)\*([^*\n]+)\*(?=\W|$)/g,"$1<i>$2</i>");
+    t=t.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    t=t.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g,'$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+    return t}
+  function endList(){if(list){out.push("</"+list+">");list=null}}
+  lines.forEach(function(l){
+    if(/^```/.test(l)){if(inCode){out.push("<pre><code>"+esc(buf.join("\n"))+"</code></pre>");buf=[];inCode=false}else{endList();inCode=true}return}
+    if(inCode){buf.push(l);return}
+    var m;
+    if((m=/^(#{1,4})\s+(.*)$/.exec(l))){endList();out.push("<h"+m[1].length+">"+inline(m[2])+"</h"+m[1].length+">");return}
+    if((m=/^\s*[-*]\s+(.*)$/.exec(l))){if(list!=="ul"){endList();out.push("<ul>");list="ul"}out.push("<li>"+inline(m[1])+"</li>");return}
+    if((m=/^\s*\d+\.\s+(.*)$/.exec(l))){if(list!=="ol"){endList();out.push("<ol>");list="ol"}out.push("<li>"+inline(m[1])+"</li>");return}
+    endList();
+    if(!l.trim()){out.push("");return}
+    out.push("<p>"+inline(l)+"</p>");
+  });
+  if(inCode)out.push("<pre><code>"+esc(buf.join("\n"))+"</code></pre>");
+  endList();return out.join("\n");
+}
+function when(t){if(!t)return"";var d=new Date(t*1000);return d.toLocaleDateString()+" "+d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}
+function fail(where,e){$(where).innerHTML='<div class="err">'+esc(e.message||e)+'</div>'}
+
+function loadSpaces(){
+  return api("GET","spaces").then(function(r){
+    S.spaces=r.spaces;
+    if(!S.space&&r.spaces.length)S.space=r.spaces[0].id;
+    $("spaces").innerHTML=r.spaces.map(function(v){
+      return '<div class="item'+(v.id===S.space?' on':'')+'" data-space="'+esc(v.id)+'"><div class="t">'+esc(v.slug==="main"&&v.group==="own"?"main":v.title||v.id)+
+        (v.removed?'<span class="tag">removed</span>':'')+'</div><small>'+esc(v.id)+' · '+(v.notes||0)+' notes · '+(v.local?'local':'synced')+'</small></div>'}).join("")||
+      '<div class="empty">No spaces yet. Press + to make one.</div>';
+    $("apiState").textContent=r.api==="offline"?"LogicPacks API offline: shared spaces show their local copies.":(!r.signed_in?"Local spaces (not signed in).":"");
+  }).catch(function(e){fail("spaces",e)});
+}
+function loadNotes(){
+  if(S.q)return search();
+  if(!S.space){$("notes").innerHTML='<div class="empty">No space.</div>';return Promise.resolve()}
+  return api("GET","space?"+qs({space:S.space,limit:500})).then(function(r){
+    $("notes").innerHTML=r.notes.map(noteItem).join("")||'<div class="empty">No notes in '+esc(r.space)+' yet. Press + to add one.</div>';
+  }).catch(function(e){fail("notes",e)});
+}
+function noteItem(n){
+  var ref=(n.ref||(S.space+":"+n.note));
+  return '<div class="item'+(S.note===ref?' on':'')+'" data-ref="'+esc(ref)+'"><div class="t">'+esc(n.title)+'</div><small>'+
+    esc(n.snippet?(n.space+" · "+n.snippet):((n.category||"")+" · "+when(n.mtime)))+'</small></div>';
+}
+var tSearch=null;
+function search(){
+  return api("GET","search?"+qs({q:S.q,limit:50})).then(function(r){
+    $("notes").innerHTML=r.results.map(noteItem).join("")||'<div class="empty">Nothing matches.</div>';
+  }).catch(function(e){fail("notes",e)});
+}
+function openNote(ref){
+  S.note=ref;
+  [].forEach.call(document.querySelectorAll("#notes .item"),function(x){x.classList.toggle("on",x.getAttribute("data-ref")===ref)});
+  return api("GET","note?"+qs({ref:ref})).then(function(n){
+    S.cur=n;
+    $("view").innerHTML='<div class="row" style="justify-content:space-between;margin:0 0 8px"><div class="meta">'+esc(n.ref)+' · '+esc(n.category||"")+' · '+esc(n.author||"")+
+      (n.offline?' · offline copy':'')+'</div><button class="btn" id="bEdit">Edit</button></div><div class="doc">'+md(n.text)+'</div>'+
+      '<div class="cm"><b>Comments</b>'+(n.comments||[]).map(function(c){return '<div class="c"><small>'+esc(c.kind||"comment")+' · '+esc(c.author||"")+' · '+esc(c.created||"")+'</small><div>'+esc(c.body)+'</div></div>'}).join("")+
+      '<div class="row"><input id="cText" placeholder="Add a comment"><button class="btn" id="bComment">Comment</button></div></div>';
+    $("bEdit").onclick=edit;
+    $("bComment").onclick=function(){var t=$("cText").value.trim();if(!t)return;
+      api("POST","comment",{ref:n.ref,body:t}).then(function(){openNote(n.ref)}).catch(function(e){alert(e.message)})};
+  }).catch(function(e){fail("view",e)});
+}
+function edit(){
+  var n=S.cur;
+  $("view").innerHTML='<div class="meta">Editing '+esc(n.ref)+'</div><textarea class="ed" id="edText"></textarea>'+
+    '<div class="row"><button class="btn go" id="bSave">Save</button><button class="btn" id="bCancel">Cancel</button><span class="err" id="edErr"></span></div>';
+  $("edText").value=n.text;
+  $("bCancel").onclick=function(){openNote(n.ref)};
+  $("bSave").onclick=function(){
+    api("PUT","note",{ref:n.ref,body:$("edText").value}).then(function(){loadNotes();openNote(n.ref)}).catch(function(e){$("edErr").textContent=e.message});
+  };
+}
+function dialog(html,onOk){
+  $("dlgForm").innerHTML=html+'<div class="row" style="justify-content:flex-end"><button class="btn" value="cancel">Cancel</button><button class="btn go" value="ok">Save</button></div><div class="err" id="dlgErr"></div>';
+  $("dlg").showModal();
+  $("dlg").onclose=function(){if($("dlg").returnValue==="ok")onOk()};
+}
+$("bNewSpace").onclick=function(){
+  dialog('<b>New space</b><input name="n" id="nsName" placeholder="name (a-z 0-9 -)" required pattern="[a-z0-9][a-z0-9-]{0,39}">',function(){
+    api("POST","spaces",{name:$("nsName").value.trim()}).then(function(r){S.space=r.space;S.q="";$("q").value="";loadSpaces();loadNotes()}).catch(function(e){alert(e.message)});
+  });
+};
+$("bNewNote").onclick=function(){
+  dialog('<b>New note in '+esc(S.space||"main")+'</b><input id="nnTitle" placeholder="Title" required><textarea id="nnBody" rows="8" placeholder="Text (markdown)"></textarea><input id="nnCat" placeholder="Category (optional)">',function(){
+    api("POST","notes",{space:S.space,title:$("nnTitle").value,body:$("nnBody").value,category:$("nnCat").value}).then(function(r){
+      S.q="";$("q").value="";loadSpaces();loadNotes().then(function(){openNote(r.ref)})}).catch(function(e){alert(e.message)});
+  });
+};
+$("spaces").onclick=function(e){var it=e.target.closest(".item");if(!it)return;S.space=it.getAttribute("data-space");S.q="";$("q").value="";
+  history.replaceState(null,"","#space="+encodeURIComponent(S.space));loadSpaces();loadNotes()};
+$("notes").onclick=function(e){var it=e.target.closest(".item");if(it)openNote(it.getAttribute("data-ref"))};
+$("q").oninput=function(){clearTimeout(tSearch);S.q=this.value.trim();tSearch=setTimeout(function(){S.q?search():loadNotes()},120)};
+loadSpaces().then(loadNotes);
+})();
+</script>
+</body>
+</html>

@@ -5,12 +5,13 @@ Three ways to get a GPU:
      key in your local LogicPacks vault (VAST_API_KEY; it never leaves this machine and is never sent to LogicPacks).
      Spend cap (--max-credits), a credits-per-hour ceiling, auto-stop at the hour limit (lp machine guard + reaper).
   2. Apply for a GPU grant: `logicpacks gpu grant apply --idea ... --github ...`. We aim to review within 24 hours. An
-     approved grant adds GPU credits (default 60 = about 1 hour of a mid GPU) and
+     approved grant adds GPU credits (default 60: a bit over an hour on an RTX 4090, longer on smaller cards) and
      `logicpacks gpu launch --grant <id> --gpu 3090` runs a box on our account through our server
-     (our provider key stays on our server). Credits are used per started minute; the box stops at zero or the limit.
+     (our provider key stays on our server). Credits are used per started minute, rounded up to a whole credit at the end
+     (at least 1 credit a run); the box stops at zero or the limit.
   3. No GPU needed: LogicPacks Deploy (CPU backends).
 
-Accounts: grants use your LogicPacks Deploy account (`logicpacks gpu login --email you@example.com`, worldwide).
+Accounts: grants use your LogicPacks account: sign in with `lp login` (no account yet: `logicpacks gpu login --email you@example.com` makes one).
 Status of a grant: https://logicpacks.io/gpu/status?id=<id> and `logicpacks gpu grant status`; we also answer by email.
 
 SSH key: `logicpacks gpu launch` gives the GPU one public key and prints which (key: ... SHA256:...). It takes --key FILE, else
@@ -29,6 +30,12 @@ from . import deploy as D
 from . import money
 from .util import LpError
 
+
+def _cr(n):
+    """1 credit, 2 credits (a GPU run costs at least 1 credit: per started minute, rounded up to a whole credit at the end)."""
+    return "%s credit%s" % (n, "" if n == 1 else "s")
+
+
 IMAGES = {
     "pytorch": {"image": "pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime", "recipe": "gpu"},
     "cuda": {"image": "nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04", "recipe": "gpu"},
@@ -38,10 +45,14 @@ IMAGES = {
 NAMES = {"3060": "RTX 3060", "3090": "RTX 3090", "4090": "RTX 4090", "a4000": "RTX A4000", "4060 ti": "RTX 4060 Ti", "4060ti": "RTX 4060 Ti",
          "a6000": "RTX A6000", "l40s": "L40S"}
 TERMS = "https://logicpacks.io/gpu/terms"
+DEFAULT_GPU = "3060"     # one default on our credits for run, price and launch, the cheapest card (as the server and the web's GPU tab)
 # Same wording as logicpacks.io/gpu (landing src/gpu.js GPU_FREE_NOTICE); printed once, on the first launch on our account.
 GPU_NOTICE = ("Grant GPUs run on independent GPU cloud hosts. Free compute comes with free risks: a host can "
               "fail to start or drop mid-run, and a box keeps nothing after it stops, so copy your results off as you go. "
               "Status: https://status.logicpacks.io")
+# On a launch from paid GPU credits no grant and no free compute is used: the same risks, without those words (r3-gpu-credits-launch-grant-notice).
+CREDITS_NOTICE = ("GPUs run on independent GPU cloud hosts: a host can fail to start or drop mid-run, and a box keeps nothing after it "
+                  "stops, so copy your results off as you go. Status: https://status.logicpacks.io")
 PAGE = "https://logicpacks.io/gpu"
 CREDITS_NOTE = "GPU credits are GPU time: a bigger card uses them faster."
 
@@ -64,7 +75,12 @@ def _noted(obj):
     return dict(obj, ssh_note=n) if n else obj
 
 
+_SAID = [False]      # an error was already given as JSON (run(): not a second line)
+
+
 def _out(obj, text=None):
+    if isinstance(obj, dict) and obj.get("error") and D.OUT["json"]:
+        _SAID[0] = True
     return D._out(money.scrub(_noted(obj)), text)   # --json: dollar fields become credit fields (lp/money.py)
 
 
@@ -85,18 +101,38 @@ def api(method, path, body=None, auth=True):
     h = {"Authorization": "Bearer " + t} if t else {}
     code, d = D.http(method, D.API + "/v1/gpu" + path, body, h, timeout=120)
     if code >= 300:
-        raise LpError("LogicPacks GPU: %s" % (d.get("error") or d), code=2)
+        why = D.offline_text(d) if d.get("error") == "origin_offline" else (d.get("error") or d)
+        e = LpError("LogicPacks GPU: %s" % why, code=2)
+        e.http, e.kind = code, d.get("kind")
+        raise e
     return d
 
 
 # ------------------------------------------------------------------ prices / config
+VRAM_SIZES = (4, 6, 8, 10, 11, 12, 16, 20, 24, 32, 40, 48, 80, 94, 96, 141, 180, 192)
+
+
+def vram_label(gb):
+    """The card's marketed memory: hosts report what is usable (an L40S says 45, a 48 GB card), so a figure just under a known size
+    (within 12%) is shown as that size."""
+    try:
+        gb = float(gb or 0)
+    except (TypeError, ValueError):
+        return 0
+    for size in VRAM_SIZES:
+        if gb <= size <= gb * 1.12:
+            return size
+    return int(round(gb))
+
+
 def cmd_prices(a):
     d = api("GET", "/prices", auth=False)
     if D.OUT["json"]:
         return _out(d)
     u = money.usd()
     print("GPU prices: what hosts ask for one GPU now, updated %s, in %s per hour. A launch on our credits is billed at the host it gets,\n"
-          "rounded up to whole credits an hour: `logicpacks gpu price --gpu 3060` gives that figure before anything starts."
+          "per started minute, rounded up to a whole credit at the end (at least 1 credit a run): `logicpacks gpu price --gpu 3060` "
+          "gives the most it can cost before anything starts."
           % (d.get("updated_iso") or "-", "dollars" if u else "credits"))
     print("%-11s %5s %10s %10s %6s  %s" % ("GPU", "VRAM", "LOWEST/H", "MEDIAN/H", "AVAIL", "GRANT"))
 
@@ -107,7 +143,7 @@ def cmd_prices(a):
         if not r.get("available"):
             print("%-11s %5s %10s %10s %6s" % (r["gpu"], "-", "-", "-", 0))
             continue
-        print("%-11s %4dG %10s %10s %6d  %s" % (r["gpu"], r.get("vram_gb") or 0, h(r, "lowest"), h(r, "median"),
+        print("%-11s %4dG %10s %10s %6d  %s" % (r["gpu"], vram_label(r.get("vram_gb")), h(r, "lowest"), h(r, "median"),
                                                 r["available"], "yes" if r.get("grant_ok") else ""))
     print("(%s)" % d.get("filter", ""))
     return 0
@@ -158,13 +194,30 @@ def cmd_credits(a):
         return _out(d)
     print("@%s: %d GPU credits" % (d["handle"], d["balance"]))
     print("  " + CREDITS_NOTE)
-    for g, m in sorted((d.get("minutes_at_median") or {}).items()):
-        print("  about %d min on %s at today's median price" % (m, g))
-    for r in (d.get("ledger") or [])[:8]:
+    if d["balance"]:              # with 0 credits, seven lines of "about 0 min" said nothing (r2-gpu-credits-burn-rows-confusing)
+        for g, m in sorted((d.get("minutes_at_median") or {}).items()):
+            print("  about %d min on %s at today's median price" % (m, g))
+    for r in _ledger_rows(d.get("ledger") or [])[:8]:
         print("  %s %+5d %-7s %s" % (time.strftime("%m-%d %H:%M", time.gmtime(r["ts"])), r["delta"], r["kind"], r.get("note") or r.get("ref") or ""))
     if not d["balance"]:
         print("No credits: apply for a grant (logicpacks gpu grant apply) or bring your own Vast account (logicpacks gpu launch --gpu 4090).")
     return 0
+
+
+def _ledger_rows(rows):
+    """The ledger as a person reads it: the burns of one GPU run (one row per started minute that crossed a credit) are one row with the run's
+    total, "RTX A6000, 6 min  -5", not four rows where "6 min  -1" read as 6 minutes for 1 credit (r2-gpu-credits-burn-rows-confusing)."""
+    out, at = [], {}
+    for r in rows:
+        ref = r.get("ref")
+        if r.get("kind") == "burn" and ref and ref in at:
+            t = out[at[ref]]
+            t["delta"] += r["delta"]
+            continue
+        out.append(dict(r))
+        if r.get("kind") == "burn" and ref:
+            at[ref] = len(out) - 1           # newest first: the first row of a run has its latest minutes in its note
+    return out
 
 
 # ------------------------------------------------------------------ grants
@@ -178,11 +231,14 @@ def cmd_grant(a):
         if not idea or not a.github:
             raise LpError("--idea (or --idea-file) and --github are needed")
         body = {"idea": idea, "github": a.github, "sdg": a.sdg, "gpu": a.gpu or "any", "minutes": a.minutes}
+        if getattr(a, "email", None):         # as the web form: our answer by mail too, once confirmed (r2-gpu-grant-apply-cli-fields)
+            body["email"] = a.email
         d = api("POST", "/grants", body, auth=False)
         return _out(d, "Applied: %s (status: %s)\n%s\nStatus: logicpacks gpu grant status %s   or  %s" % (
             d["id"], d["status"], d.get("message", ""), d["id"], d["status_url"]))
     if g == "status":
         if a.id:
+            a.id = _grant_id(a.id)
             d = api("GET", "/grants/" + a.id, auth=False)
             return _out(d, _grant_line(d))
         d = _for_keys("/grants", "Your grants: https://logicpacks.io/gpu (signed in), or `logicpacks gpu grant status <id>` with a grant's id.")("GET")
@@ -194,9 +250,22 @@ def cmd_grant(a):
             print(_grant_line(x))
         return 0
     if g == "claim":
+        a.id = _grant_id(a.id)
         d = _for_keys("/grants/%s/claim" % a.id, "Claim it on https://logicpacks.io/gpu/status?id=%s, signed in." % a.id)("POST")
         return _out(d, "%s\nBalance: %d GPU credits." % (_grant_line(d), d.get("balance", 0)))
     raise LpError("usage: logicpacks gpu grant apply|status|claim")
+
+
+def _grant_id(v):
+    """A grant's id as given, or taken out of the status link that the help and the site tell people to copy
+    (https://logicpacks.io/gpu/status?id=gg_...; it was sent as the id and came back "not found": r2-gpu-grant-status-url-not-found)."""
+    v = str(v or "").strip()
+    m = re.search(r"[?&#]id=(gg_[A-Za-z0-9_-]+)", v) or re.search(r"/(gg_[A-Za-z0-9_-]+)/?$", v)
+    if m:
+        return m.group(1)
+    if "://" in v or "/" in v:
+        raise LpError("give the grant's id (gg_...) or its status link https://logicpacks.io/gpu/status?id=gg_...", code=2)
+    return v
 
 
 def _grant_line(d):
@@ -213,7 +282,7 @@ def _grant_line(d):
 
 
 # ------------------------------------------------------------------ launch
-def pick_key(path=None):
+def pick_key(path=None, make=True):
     """(private key file or None, public key) a GPU is started with: --key FILE (the private key or its .pub), else LP_GPU_KEY, else the
     first of ~/.ssh/id_ed25519, id_ecdsa, id_rsa that has its .pub, else lp's own key for GPUs (made once). One rule for launch, exec, put,
     get, the printed ssh line and gpu doctor (28 Dec: they could pick different files, and the login failed)."""
@@ -236,10 +305,20 @@ def pick_key(path=None):
             except LpError:
                 continue
     from . import gpu_session
+    if not make:                 # gpu doctor writes nothing: lp's own key is made at the first launch (r2-gpu-cli-small-inconsistencies)
+        k = os.path.join(util_home(), "gpu", "id_ed25519")
+        if os.path.isfile(k) and os.path.isfile(k + ".pub"):
+            return k, _read_pub(k + ".pub")
+        return None, None
     try:
         return gpu_session._key()
     except gpu_session.GpuError as e:
         raise LpError(str(e), code=2)
+
+
+def util_home():
+    from . import util
+    return util.home()
 
 
 def _read_pub(p):
@@ -278,10 +357,29 @@ def _price_key(path):
     return _ssh_key(path)
 
 
+MIN_MINUTES, MAX_MINUTES = 5, 120       # the server's limits for a GPU on our credits (deployd/gpu.py: minutes must be 5-120)
+
+
+def _minutes(v):
+    """--minutes: whole minutes (7.5 was an argparse 'invalid int value'; 0 and -5 a different message from 3: r4-gpu-minutes-limits-mismatch)."""
+    try:
+        f = float(v)
+    except ValueError:
+        raise argparse.ArgumentTypeError("--minutes is a number of minutes (%d-%d on GPU credits), not %r" % (MIN_MINUTES, MAX_MINUTES, v))
+    if f != int(f):      # 0, -5 and 3 all get the one 5-120 sentence from _credit_minutes
+        raise argparse.ArgumentTypeError("--minutes is whole minutes, %d-%d on GPU credits (got %s)" % (MIN_MINUTES, MAX_MINUTES, v))
+    return int(f)
+
+
+def _credit_minutes(m):
+    """A launch or price on our credits: the server's 5-120 minutes, said before anything is sent (--hours 3 came back as 'minutes must be 5-120')."""
+    if not MIN_MINUTES <= m <= MAX_MINUTES:
+        raise LpError("a GPU on credits runs %d-%d minutes (2 hours at most); %d minutes was asked for. Nothing was started." % (MIN_MINUTES, MAX_MINUTES, m), code=2)
+    return m
+
+
 def cmd_launch(a):
     if getattr(a, "minutes", None) is not None:
-        if a.minutes < 1:
-            raise LpError("--minutes must be at least 1", code=2)
         a.hours = a.minutes / 60.0
     if a.image and a.image not in IMAGES:
         raise LpError("--image must be one of: %s" % ", ".join(IMAGES))
@@ -290,12 +388,12 @@ def cmd_launch(a):
     return launch_byo(a)
 
 
-def _notice_once():
+def _notice_once(grant=True):
     from . import util
     mark = os.path.join(util.home(), "gpu-notice-seen")
     if os.path.exists(mark):
         return
-    sys.stderr.write("Note: %s\n" % GPU_NOTICE)
+    sys.stderr.write("Note: %s\n" % (GPU_NOTICE if grant else CREDITS_NOTICE))
     try:
         os.makedirs(os.path.dirname(mark), exist_ok=True)
         open(mark, "w").close()
@@ -353,8 +451,8 @@ def send_launch(body, say, call=None, over=None):
         left = YES_MAX_S
     end = time.time() + left
     # the link stands alone on its line: notebooks and the workspace turn exactly that into a button
-    say("The owner has to say yes to this GPU: %s, %s min, at most %s credits. Waiting until %s.\n%s"
-        % (d.get("gpu"), d.get("minutes"), d.get("max_credits"), time.strftime("%H:%M UTC", time.gmtime(until or end)), url))
+    say("The owner has to say yes to this GPU: %s, %s min, at most %s. Waiting until %s.\n%s"
+        % (d.get("gpu"), d.get("minutes"), _cr(d.get("max_credits")), time.strftime("%H:%M UTC", time.gmtime(until or end)), url))
     open_yes(url)
     path = "/launch-request/" + rid
     try:
@@ -442,6 +540,7 @@ def cmd_price(a):
         raise LpError("--image must be one of: %s" % ", ".join(IMAGES))
     if getattr(a, "hours", None) is not None:
         a.minutes = int(round(a.hours * 60))
+    _credit_minutes(a.minutes)
     _server_asks_first()
     body = {"gpu": a.gpu, "minutes": a.minutes, "ssh_key": _price_key(a.ssh_key), "preview": True}
     if a.image:
@@ -449,8 +548,13 @@ def cmd_price(a):
     d = api("POST", "/launch", body)
     if d.get("preview") is not True:
         raise LpError("Starting GPUs is briefly unavailable. Please try again later.", code=2)
-    return _out(d, "%s\nYou have %s credits. Nothing was started. When the person has agreed to this price, start it with:\n  logicpacks gpu launch --credits --gpu %s --hours %g%s --yes --max-credits %s"
-                % ((d.get("message") or "").strip(), d.get("balance"), shlex.quote(a.gpu), round(a.minutes / 60.0, 4), " --image " + a.image if a.image else "", d.get("max_credits")))
+    # the command carries the minutes that were priced (the credits may pay for fewer than asked: r2-gpu-price-cmd-hours-mismatch), in minutes
+    # (--hours 0.0833 for 5 minutes: r4-gpu-minutes-limits-mismatch); words for whoever reads it, the person too (r4-gpu-price-text-agent-voice-grammar)
+    m = d.get("minutes")
+    mins = m if isinstance(m, int) and not isinstance(m, bool) and 0 < m < a.minutes else a.minutes
+    said = re.sub(r"\b1 credits\b", "1 credit", (d.get("message") or "").strip())
+    return _out(d, "%s\nYou have %s. Nothing was started. After a yes to this price, start it with:\n  logicpacks gpu launch --credits --gpu %s --minutes %d%s --yes --max-credits %s"
+                % (said, D._cr(d.get("balance")), shlex.quote(a.gpu), mins, " --image " + a.image if a.image else "", d.get("max_credits")))
 
 
 def _launch_sponsored(a, body):
@@ -587,10 +691,26 @@ def _wait_result(d, polls, err):
 
 
 def launch_credits(a):
-    _notice_once()
-    minutes = int(round(float(a.hours) * 60)) if a.hours else 60
+    minutes = _credit_minutes(int(round(float(a.hours) * 60)) if a.hours else 60)
+    # Before any note, key or "see the price": signed out, the person was told to see a price that then said "not signed in", and a grant that
+    # does not exist got the same text (r5-gpu-launch-signed-out-message).
+    if not _signed_in():
+        raise LpError("not signed in to LogicPacks on this computer: run `logicpacks login` (opens the browser), or set LOGICPACKS_API_KEY to a key "
+                      "that can use GPUs. Nothing was started.", code=2)
+    if a.grant:
+        a.grant = _grant_id(a.grant)
+        try:
+            g = api("GET", "/grants/" + a.grant, auth=False)
+        except LpError as e:
+            if getattr(e, "http", None) != 404:
+                g = {}       # not readable now: the launch itself says what the server thinks
+            else:
+                raise LpError("there is no grant %s (logicpacks gpu grant status %s). Nothing was started." % (a.grant, a.grant), code=2)
+        if g.get("status") not in (None, "approved"):
+            raise LpError("grant %s is %s, not approved: nothing was started (logicpacks gpu grant status %s)" % (a.grant, g.get("status"), a.grant), code=2)
+    _notice_once(grant=bool(a.grant))
     priv, pub = pick_key(a.ssh_key)
-    body = {"gpu": a.gpu or "3090", "minutes": minutes, "ssh_key": pub, "grant": a.grant}
+    body = {"gpu": a.gpu or DEFAULT_GPU, "minutes": minutes, "ssh_key": pub, "grant": a.grant}
     if a.image:                 # without a choice the server takes its standard setup, so a better one reaches people without a new version
         body["image"] = a.image
     if not D.OUT["json"]:
@@ -655,8 +775,8 @@ def cmd_status(a):
         return _out({k: st.get(k) for k in SAFE}, str(st))
     if a.id and a.id.startswith("gl_"):
         d = api("GET", "/launch/" + a.id)
-        return _out(d, "%s %s %s %s, %s min, billed %s credits%s%s" % (
-            d["id"], d["state"], d["gpu"], _rate(d), d.get("minutes"), d.get("billed"),
+        return _out(d, "%s %s %s %s, %s min, billed %s%s%s" % (
+            d["id"], d["state"], d["gpu"], _rate(d), d.get("minutes"), _cr(d.get("billed")),
             _way_in(d), (("\n  ended: " + d["end_reason"]) if d.get("end_reason") else "") + "".join("\n  " + t for t in _progress(d)) + _keep(d) + _traffic(d)))
     out = {"grant_launches": [], "own_account": []}
     try:
@@ -763,6 +883,11 @@ def cmd_get(a):
 SIGN_IN = "sign in with `lp login`, or set LOGICPACKS_API_KEY to a key that can use GPUs (logicpacks.io/access?tab=keys)"
 
 
+def _one_way(why):
+    """A server reason without its own '(logicpacks gpu login)' hint: the doctor names one way to sign in (lp login), not two."""
+    return re.sub(r"\s*\((?:logicpacks|lp) gpu login[^)]*\)", "", why)
+
+
 def _signed_in_check():
     """(ok, text) of the doctor's sign-in step. /credits refuses LogicPacks keys (403 not_for_keys) although they start GPUs: for a key
     the list of its own GPUs is asked instead, a route keys may use and that only reads. Not a price: an older server rents on one."""
@@ -770,14 +895,18 @@ def _signed_in_check():
         c = api("GET", "/credits")
         return True, "signed in; %s GPU credits" % c.get("balance", c.get("gpu", "?"))
     except LpError as e:
-        why = str(e).splitlines()[0]
+        why = _one_way(str(e).splitlines()[0])
         if getattr(e, "kind", None) != "not_for_keys":
-            return False, why if "lp login" in why else "%s (%s)" % (why, SIGN_IN)
+            return False, why if "login" in why else "%s (%s)" % (why, SIGN_IN)       # one way to sign in per line (r4-gpu-bad-token-deploy-message)
     try:
         api("GET", "/launch")
         return True, "signed in with a LogicPacks key that can use GPUs (`logicpacks gpu price` shows its credits)"
     except LpError as e:
         return False, "%s (%s)" % (str(e).splitlines()[0], SIGN_IN)
+
+
+class _NoKeyYet(Exception):
+    pass
 
 
 def cmd_doctor(a):
@@ -809,12 +938,17 @@ def cmd_doctor(a):
         step(t, shutil.which(t), "%s is %s" % (t, shutil.which(t) or "missing: install the OpenSSH client"))
     key = getattr(a, "key", None)
     try:
-        priv, pub = pick_key(key)
+        priv, pub = pick_key(key, make=False)
+        if pub is None:
+            raise _NoKeyYet()
         fp = fingerprint(pub)
         mine = _derive_pub(priv) if priv and shutil.which("ssh-keygen") else None
         step("key", priv and (mine is None or mine.split()[:2] == pub.split()[:2]),
              "a new GPU takes %s (%s)%s" % (priv or "a public key without its private key here", fp,
                                             "" if priv and (mine is None or mine.split()[:2] == pub.split()[:2]) else ": its private key is missing or does not belong to it"))
+    except _NoKeyYet:
+        priv, fp = None, None
+        step("key", True, "no ssh key here yet: the first launch makes lp's own (%s), your ~/.ssh is not changed" % os.path.join(util_home(), "gpu", "id_ed25519"))
     except LpError as e:
         priv, fp = None, None
         step("key", False, str(e))
@@ -853,8 +987,15 @@ def cmd_doctor(a):
 def cmd_stop(a):
     if a.id.startswith("gl_"):
         d = api("POST", "/launch/%s/stop" % a.id)
-        return _out(d, "%s %s (billed %s credits)%s" % (d["id"], d["state"], d.get("billed"), _gone(d)))
+        return _out(d, "%s %s (billed %s)%s" % (d["id"], d["state"], _cr(d.get("billed")), _gone(d)))
     from .machine import core
+    from .machine import store
+    try:
+        mine = {r["id"] for r in store.live_records()}
+    except Exception:
+        mine = None
+    if mine is not None and a.id not in mine:      # 'gpu stop banana' said "no machine banana (lp machine ls)" (r2-gpu-cli-small-inconsistencies)
+        raise LpError("no GPU %s: a GPU on our credits is gl_..., one on your own account is listed by logicpacks gpu status" % a.id, code=2)
     core.down(a.id, reason="logicpacks gpu stop")
     return _out({"id": a.id, "state": "destroyed"}, "%s destroyed" % a.id)
 
@@ -895,8 +1036,22 @@ def cmd_admin(a):
 
 def run(a):
     D.OUT["json"] = bool(getattr(a, "json", False))
+    fn = _cmd(a)
+    if not D.OUT["json"]:
+        return fn(a)
+    _SAID[0] = False
+    try:
+        return fn(a)
+    except LpError as e:     # --json: the error is a JSON line on stdout too (r3-gpu-json-errors-run-key-403-rights); the text still goes to stderr
+        if not _SAID[0]:
+            sys.stdout.write(json.dumps({"ok": False, "error": str(e), "code": getattr(e, "gpu_code", None) or getattr(e, "kind", None)}) + "\n")
+            sys.stdout.flush()
+        raise
+
+
+def _cmd(a):
     return {"prices": cmd_prices, "login": cmd_login, "credits": cmd_credits, "grant": cmd_grant, "launch": cmd_launch, "price": cmd_price, "exec": cmd_exec, "put": cmd_put, "get": cmd_get,
-            "status": cmd_status, "stop": cmd_stop, "run": cmd_run, "job": cmd_job, "admin": cmd_admin, "doctor": cmd_doctor}.get(a.gcmd0 or "prices")(a)
+            "status": cmd_status, "stop": cmd_stop, "run": cmd_run, "job": cmd_job, "admin": cmd_admin, "doctor": cmd_doctor}.get(a.gcmd0 or "prices")
 
 
 def cmd_run(a):
@@ -921,7 +1076,7 @@ def ready_made():
 def add_job_parsers(s, common):
     """gpu run and gpu job; their code (gpurun) is loaded only when one of them is used."""
     y = s.add_parser("run", parents=[common], help="a whole job on a new GPU: price, start, run, results, stop")
-    y.add_argument("--gpu", default="4090", help="3060, 4060 ti, a4000, 3090, 4090, a6000, l40s (default 4090)")
+    y.add_argument("--gpu", default=DEFAULT_GPU, help="3060, 4060 ti, a4000, 3090, 4090, a6000, l40s (default %s, as gpu price and gpu launch)" % DEFAULT_GPU)
     y.add_argument("--tools", help="ready-made tools the job needs, with commas: blender, splat (gsplat, COLMAP), ml (transformers, diffusers, peft), comfyui")
     y.add_argument("--image", help="pytorch, cuda, comfyui, ollama (default: the standard PyTorch machine)")
     y.add_argument("--minutes", type=int, default=30, help="the GPU stops after this many minutes at the latest (5-120)")
@@ -941,7 +1096,7 @@ def add_job_parsers(s, common):
 
 
 def add_parsers(sub):
-    x = sub.add_parser("gpu", help="GPU prices, grants and launches: bring your own Vast account or apply for a GPU grant",
+    x = sub.add_parser("gpu", help="GPUs on your GPU credits or a grant (prices, launches, whole jobs with gpu run), or your own Vast account",
                        description=ready_made() + __doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     x.add_argument("--json", action="store_true")
     x.set_defaults(fn=run, gcmd0=None)
@@ -958,21 +1113,22 @@ def add_parsers(sub):
     y = s.add_parser("grant", parents=[c], help="grant apply | status [id] | claim <id>")
     gs = y.add_subparsers(dest="gcmd")
     z = gs.add_parser("apply", parents=[c], help="apply for a GPU grant (we aim to review within 24 hours)")
-    z.add_argument("--idea", help="what you will build (30-2000 chars)")
+    z.add_argument("--idea", help="what you will build (30-2000 chars); a link to your LinkedIn profile in it helps, as on the web form")
     z.add_argument("--idea-file")
     z.add_argument("--github", help="https://github.com/<you>[/<repo>]")
     z.add_argument("--sdg", help="optional UN SDG number 1-17")
     z.add_argument("--gpu", help="RTX 3090, RTX 4090, ... or any")
     z.add_argument("--minutes", type=int, default=60, help="15-60 (default 60)")
+    z.add_argument("--email", help="optional: we also mail you our answer, once you confirm this email (requests with an email have a better chance)")
     z = gs.add_parser("status", parents=[c], help="status of one grant (id) or all of yours")
     z.add_argument("id", nargs="?")
     z = gs.add_parser("claim", parents=[c], help="attach a grant you applied for on the web to this account")
     z.add_argument("id")
     y = s.add_parser("launch", parents=[c], help="start a GPU: your own Vast account (default) or --grant <id> / --credits")
-    y.add_argument("--gpu", help="4090, 3090, a6000, l40s ... (default 4090 on your own account, 3090 with a grant or credits)")
+    y.add_argument("--gpu", help="3060, 3090, 4090, a6000, l40s ... (default %s with a grant or credits, as gpu run and gpu price; 4090 on your own account)" % DEFAULT_GPU)
     t = y.add_mutually_exclusive_group()
-    t.add_argument("--hours", type=float, default=1.0, help="auto-stop after this many hours (default 1)")
-    t.add_argument("--minutes", type=int, help="the same in minutes")
+    t.add_argument("--hours", type=float, default=1.0, help="auto-stop after this many hours (default 1; on credits or a grant at most 2)")
+    t.add_argument("--minutes", type=_minutes, help="the same in minutes (on credits or a grant 5-120)")
     y.add_argument("--image", help="pytorch, cuda, comfyui or ollama (ollama: with a grant or credits only); without it: the standard setup with PyTorch")
     y.add_argument("--grant", help="run on our account, paid from your grant's GPU credits")
     y.add_argument("--credits", action="store_true", help="run on our account from your GPU credit balance")
@@ -986,10 +1142,10 @@ def add_parsers(sub):
     y.add_argument("--wait", type=int, default=0, metavar="N", help="with a grant or credits: wait up to N x 10 s until it is ready. Exit code 0: ready; "
                    "1: it ended before that; 3: still starting (it may still come up and be billed)")
     y = s.add_parser("price", parents=[c], help="what a launch on our credits would cost at most and include; never starts anything")
-    y.add_argument("--gpu", default="3090", help="3060, 3090, 4090 ... (default 3090, as gpu launch)")
+    y.add_argument("--gpu", default=DEFAULT_GPU, help="3060, 3090, 4090 ... (default %s, as gpu launch and gpu run)" % DEFAULT_GPU)
     t = y.add_mutually_exclusive_group()
-    t.add_argument("--minutes", type=int, default=60, help="default 60")
-    t.add_argument("--hours", type=float, help="the same in hours")
+    t.add_argument("--minutes", type=_minutes, default=60, help="5-120, default 60")
+    t.add_argument("--hours", type=float, help="the same in hours (at most 2)")
     y.add_argument("--image", help="as for gpu launch")
     y.add_argument("--key", "--ssh-key", dest="ssh_key", metavar="FILE", help="as for gpu launch")
     y = s.add_parser("status", parents=[c], help="your GPUs (through LogicPacks and on your own account) or one launch")
@@ -1039,7 +1195,7 @@ MCP_TOOLS = [
                     "and how many are available.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "gpu_grant_apply", "annotations": dict(_ACT, title="Apply for a GPU grant"),
-     "description": "Apply for a LogicPacks GPU grant (GPU credits, default about 1 hour of a mid GPU). Ask the user for the project "
+     "description": "Apply for a LogicPacks GPU grant (default 60 GPU credits: a bit over an hour on an RTX 4090, longer on smaller cards). Ask the user for the project "
                     "idea and their GitHub link; do not invent them. We aim to review within 24 hours; nobody is emailed; the "
                     "status link is returned.",
      "inputSchema": {"type": "object", "required": ["idea", "github"], "properties": {"idea": _S, "github": _S, "sdg": _S, "gpu": _S,
@@ -1073,6 +1229,13 @@ MCP_TOOLS = [
      "inputSchema": {"type": "object", "required": ["id", "path", "to"], "properties": {"id": _S, "path": _S, "to": _S, "overwrite": _B}}},
     {"name": "gpu_status", "annotations": dict(_RO, title="GPU status"),
      "description": "One GPU of the user: state, credits used and time left. Without an id: their GPUs.",
+     "inputSchema": {"type": "object", "properties": {"id": _S}}},
+    {"name": "gpu_doctor", "annotations": dict(_RO, title="Check the way to a GPU"),
+     "description": "Checks DNS, the API, the sign-in, ssh and the key without renting anything (with id: also the network path and the login "
+                    "to that running GPU). Nothing is started or charged.",
+     "inputSchema": {"type": "object", "properties": {"id": _S}}},
+    {"name": "gpu_job", "annotations": dict(_RO, title="GPU job progress"),
+     "description": "A GPU job started with `logicpacks gpu run` (gr_... id): its stage, credits used and the last log lines. Without an id: the jobs.",
      "inputSchema": {"type": "object", "properties": {"id": _S}}},
     {"name": "gpu_stop", "annotations": dict(_ACT, destructiveHint=True, title="Stop a GPU"),
      "description": "Stops a GPU now and ends its cost. Files that are only there are deleted: use gpu_get first.",
@@ -1123,6 +1286,17 @@ def mcp_handlers(M):
     def stop_(a):
         return M._json(["gpu", "stop", gid(a)])
 
+    def doctor_(a):
+        return answer(*M._lp(["gpu", "doctor", "--json"] + ([gid(a)] if a.get("id") else [])))     # exit 1: a step failed, still an answer
+
+    def job_(a):
+        if a.get("id") and not re.match(r"^gr_[A-Za-z0-9]+$", str(a["id"])):
+            raise M.ToolError("id is the gr_... id that gpu run printed")
+        rc, out, err = M._lp(["gpu", "job"] + ([a["id"]] if a.get("id") else []))
+        if rc:
+            raise M.ToolError((err or out).strip()[-2000:] or "exit code %d" % rc)
+        return {"text": out.strip()[-6000:]}
+
     def _int(a, k):
         v = a.get(k)
         if isinstance(v, bool) or not isinstance(v, int) or v < 1:
@@ -1141,8 +1315,11 @@ def mcp_handlers(M):
 
     def answer(rc, out, err):
         try:
-            return json.loads(out)
+            d = json.loads(out.strip().splitlines()[-1] if out.strip() else out)
         except ValueError:
             raise M.ToolError((err or out).strip()[-2000:] or "exit code %d" % rc)
+        if rc and isinstance(d, dict) and d.get("ok") is False and d.get("error"):     # lp's own refusal (--json error line), not the GPU's answer
+            raise M.ToolError((err or d["error"]).strip()[-2000:])
+        return d
     return {"gpu_prices": prices, "gpu_grant_apply": apply_, "gpu_grant_status": status, "gpu_credits": credits, "gpu_price": price, "gpu_launch": launch,
-            "gpu_run": run_, "gpu_put": put_, "gpu_get": get_, "gpu_status": status_, "gpu_stop": stop_}
+            "gpu_run": run_, "gpu_put": put_, "gpu_get": get_, "gpu_status": status_, "gpu_stop": stop_, "gpu_doctor": doctor_, "gpu_job": job_}

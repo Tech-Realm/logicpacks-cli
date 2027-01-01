@@ -46,6 +46,8 @@ def current_pyz():
     f = getattr(main, "__file__", "") or ""
     if ".pyz" in f:
         return f.split(".pyz")[0] + ".pyz"
+    if os.path.basename(f) == "lp-boot.py":      # the boot script beside lp.pyz: that lp.pyz is the one to update
+        return os.environ.get("LP_PYZ") or os.path.join(os.path.dirname(os.path.abspath(f)), "lp.pyz")
     return None
 
 

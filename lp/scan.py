@@ -66,9 +66,10 @@ def entropy(s):
 
 
 def mask(value):
-    """First 2-3 chars + '…' + last 3 (the only form a key value may be shown in)."""
+    """First 2-3 chars + '…' + last 3 (the only form a key value may be shown in). Below 16 characters nothing of it: 5 of 8 characters
+    were shown (r2-keys-short-secret-mask)."""
     v = str(value)
-    if len(v) < 8:
+    if len(v) < 16:
         return "…" + ("*" * 3)
     head = 3 if len(v) >= 16 else 2
     return v[:head] + "…" + v[-3:]
@@ -110,6 +111,49 @@ def find_secrets(text):
                 findings.append({"rule": rid, "line": ln, "col": span[0] + 1,
                                  "masked": mask(val) if rid != "private-key" else "-----BEGIN…KEY-----"})
     return findings
+
+
+def redact(text, secrets=(), repl="[hidden]", min_piece=8):
+    """text with the given secrets (whole, and any run of min_piece+ of their characters) and anything the RULES match replaced
+    by repl: for provider / error texts shown to a person or an agent (a provider that echoes the credential back)."""
+    t = "" if text is None else str(text)
+    for key in secrets or ():
+        key = str(key or "").strip()
+        if len(key) < min_piece:
+            continue
+        t = t.replace(key, repl)
+        for w in range(len(key) - 1, min_piece - 1, -1):
+            for i in range(0, len(key) - w + 1):
+                piece = key[i:i + w]
+                if piece in t:
+                    t = t.replace(piece, repl)
+    out, pos = [], 0
+    spans = []
+    for rid, rx in COMPILED:
+        if rid == "private-key":
+            continue
+        for m in rx.finditer(t):
+            val = m.group(1) if m.groups() and m.group(1) else m.group(0)
+            if rid in ("generic-assignment", "bearer-header", "url-credentials"):
+                if not _looks_generic_secret(val):
+                    continue
+            elif ALLOW_VALUE.match(val):
+                continue
+            spans.append(m.span(1) if m.groups() and m.group(1) else m.span(0))
+    for a, b in sorted(spans):
+        if a < pos:
+            a = pos
+        if a >= b:
+            continue
+        out.append(t[pos:a])
+        out.append(repl)
+        pos = b
+    out.append(t[pos:])
+    t = "".join(out)
+    return _PRIVATE_BLOCK.sub("-----BEGIN PRIVATE" + " KEY----- " + repl + " -----END PRIVATE KEY-----", t)  # lp-scan: allow
+
+
+_PRIVATE_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)", re.S)
 
 
 def contains_secret(text):

@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import sys
+import time
 
 from . import scan, util
 from .util import LpError
@@ -21,6 +22,8 @@ PROVIDER_HOSTS = {
     "gemini": ["generativelanguage.googleapis.com"], "google": ["*.googleapis.com"],
     "discord": ["discord.com", "discordapp.com"], "slack": ["hooks.slack.com", "slack.com"],
     "telegram": ["api.telegram.org"], "nylas": ["api.us.nylas.com"],
+    # the providers of the web's own-keys lists too (r2-keys-provider-no-hosts)
+    "mistral": ["api.mistral.ai"], "together": ["api.together.xyz", "api.together.ai"], "xai": ["api.x.ai"],
 }
 
 
@@ -93,6 +96,13 @@ def scope_packs(s):
                 raise LpError("--packs %s: no pack of that name on this computer; name it as space/pack "
                               "(e.g. @handle/pack or <space>/%s)" % (x, r))
             pid = r   # a space/pack not fetched here yet: kept as named
+        if "/" not in pid:
+            # a folder outside any space (the pack's source folder in the cwd): the scope is its pushed copy, space/pack
+            hits = sorted({p["space"] for p in packs.local_packs() if p["name"] == pid and p.get("space")})
+            if len(hits) == 1:
+                pid = "%s/%s" % (hits[0], pid)
+            elif len(hits) > 1:
+                raise LpError("--packs %s: pack %s is in several spaces: %s (name it as space/pack)" % (x, pid, ", ".join(hits)))
         if pid not in out:
             out.append(pid)
     return out
@@ -133,6 +143,9 @@ def sync_key(name, m):
 
 def key_add(a):
     name = a.name
+    if getattr(a, "value", None) is not None:      # never echoed back: argparse printed "unrecognized arguments: <the secret>" (r5-keys-keys-help-stdin-echo)
+        raise LpError("a key's value is never taken on the command line (it stays in your shell history). Nothing was stored. "
+                      "Pipe it in: printf %%s \"$VALUE\" | lp key add %s --stdin, or run lp key add %s for a hidden prompt" % (name, name), code=2)
     if not NAME.match(name):
         raise LpError("key names are env-style UPPER_SNAKE (e.g. OPENAI_API_KEY)")
     v = _vault()
@@ -144,6 +157,11 @@ def key_add(a):
     scope = scope_packs(a.packs)
     value = read_value(name)
     provider = (a.provider or "").lower() or None
+    if provider and provider not in PROVIDER_HOSTS and not a.hosts:
+        sys.stderr.write("lp: lp does not know where %s keys go: give the hosts with --hosts (lp key policy %s --hosts ...). Known providers: %s\n"
+                         % (provider, name, ", ".join(sorted(PROVIDER_HOSTS))))
+    if len(value) < 8:
+        sys.stderr.write("lp: that value is only %d characters long: is it the whole key?\n" % len(value))
     hosts = hosts or PROVIDER_HOSTS.get(provider or "", [])
     m = {"placeholder": (meta.get(name) or {}).get("placeholder") or "lp_sealed_" + secrets.token_hex(10),
          "hint": scan.mask(value), "provider": provider, "hosts": hosts, "packs": scope, "rate": a.rate,
@@ -172,14 +190,20 @@ def key_ls(a):
         g = [x for x in grants.values() if x["key"] == n and not x.get("revoked") and x["exp"] > util.now()]
         rows.append({"name": n, "masked": m["hint"], "provider": m.get("provider"), "hosts": m.get("hosts"),
                      "packs": m.get("packs"), "rate": m.get("rate"), "grants": len(g), "placeholder": m["placeholder"]})
+    got = [dict(v, placeholder=k) for k, v in sorted((util.load_json(util.path("remote.json"), {}) or {}).items())
+           if isinstance(v, dict) and grant_state(dict(v, status="active")) == "active"]
     if a.json:
-        print(json.dumps({"keys": rows}, indent=2))
+        print(json.dumps({"keys": rows, "received": [{k: g.get(k) for k in ("name", "owner", "exp", "hosts", "space", "pack")}
+                                                     for g in got]}, indent=2))
         return 0
-    if not rows:
+    if not rows and not got:
         print("no keys (lp key add NAME)")
     for r in rows:
         print("%-28s %-10s %-12s hosts=%s%s" % (r["name"], r["masked"], r["provider"] or "-", ",".join(r["hosts"] or []) or "NONE",
                                                 "  grants=%d" % r["grants"] if r["grants"] else ""))
+    for g in got:     # keys shared with you (use only, the value stays with the owner): `lp keys` has their state
+        print("%-28s shared by @%s%s" % (g.get("name"), g.get("owner"), ", until %s" % time.strftime("%Y-%m-%d %H:%M", time.localtime(g["exp"]))
+                                         if isinstance(g.get("exp"), (int, float)) else ""))
     return 0
 
 
@@ -294,6 +318,13 @@ def key_kill(a):
 HANDLE_RE = re.compile(r"^[a-z][a-z0-9_]{2,29}$")
 
 
+def handle_like(text):
+    """The nearest valid handle to what was typed ('UPPER--bad!!' -> 'upper_bad'), or None when nothing is left of it."""
+    h = re.sub(r"_+", "_", re.sub(r"[^a-z0-9_]", "_", str(text or "").lower().lstrip("@"))).strip("_")
+    h = re.sub(r"^[^a-z]+", "", h)[:30].rstrip("_")
+    return h if HANDLE_RE.match(h) else None
+
+
 def suggest_handle():
     import getpass as gp
     base = re.sub(r"[^a-z0-9_]", "", (os.environ.get("LP_SUGGEST") or gp.getuser() or "me").lower())
@@ -318,8 +349,10 @@ def login(a):
         c["registry"] = a.registry.rstrip("/")
         util.save_config(c)
     handle = (a.handle or c.get("handle") or "").lstrip("@")
-    if handle != handle.lower():
-        raise LpError("handles are lowercase: lp login --handle %s" % handle.lower())
+    if handle and not HANDLE_RE.match(handle):
+        fix = handle_like(handle)
+        raise LpError("'%s' is not a handle: handles are 3-30 characters, a-z first, then a-z 0-9 _%s" % (
+            handle, (". Try: lp login --handle %s" % fix) if fix else ""))
     if not handle:
         sug = suggest_handle()
         if sys.stdin is not None and sys.stdin.isatty():
@@ -346,7 +379,15 @@ def login(a):
 def device_approve(a):
     from . import client
     client.no_account_key_here()         # it would give one more signing key to the account
-    r = client.Registry().post("/v1/device/approve", {"code": a.code})
+    try:
+        r = client.Registry().post("/v1/device/approve", {"code": a.code})
+    except LpError as e:
+        if " 404 " not in str(e) + " ":
+            raise
+        # two sign-ins use XXXX-XXXX codes: this one (another machine's pack-registry signing key) and `lp login` (the browser)
+        raise LpError("no machine is waiting with code %s for your pack-registry key. A code from `lp login` (the browser "
+                      "sign-in) is not approved here: open the link that `lp login` printed, or enter the code at "
+                      "https://logicpacks.io/access/device" % a.code)
     print("Approved device %s: that machine can now run lp login --handle %s" % (r["approved"], util.config().get("handle")))
     return 0
 
@@ -398,6 +439,30 @@ def whoami(a):
 
 
 # ------------------------------------------------------------------ remote grants (teammate side)
+def grant_state(r, now=None):
+    """active / expired / revoked for a received grant. A grant past its end is 'expired' (nobody revoked it), unless its owner
+    revoked it before then."""
+    now = util.now() if now is None else now
+    exp, st = r.get("exp"), r.get("status")
+    rev = r.get("revoked_at") or r.get("revoked")
+    if isinstance(exp, (int, float)) and exp and exp <= now and not (isinstance(rev, (int, float)) and rev and rev < exp):
+        return "expired"
+    return st or "active"
+
+
+def received_current(rows):
+    """One row per key and owner: the active grant when there is one, else the newest (an old revoked grant is no news once a
+    new one is accepted)."""
+    best = {}
+    for r in rows:
+        k = (r.get("name"), r.get("owner"))
+        cur = best.get(k)
+        rank = (grant_state(r) == "active", r.get("exp") or 0)
+        if cur is None or rank > (grant_state(cur) == "active", cur.get("exp") or 0):
+            best[k] = r
+    return [r for r in rows if best.get((r.get("name"), r.get("owner"))) is r]
+
+
 def refresh_remote():
     """Pull received grants from the registry into remote.json (placeholder -> owner/key/host). Values never involved."""
     from . import client
@@ -427,10 +492,11 @@ def overlay_data(pack=None):
     except Exception as e:
         err = str(e)
     if remote_ov:
-        for r in remote_ov.get("received", []):
+        for r in received_current(remote_ov.get("received", [])):
+            st = grant_state(r)
             keys.append({"name": r["name"], "masked": r.get("hint"), "via": "grant:%s" % r["owner"],
-                         "usable": r["status"] == "active" and bool(r.get("host_url")), "hosts": r.get("hosts"),
-                         "status": r["status"] if r.get("host_url") or r["status"] != "active" else "owner-offline",
+                         "usable": st == "active" and bool(r.get("host_url")), "hosts": r.get("hosts"),
+                         "status": st if r.get("host_url") or st != "active" else "owner-offline",
                          "exp": r.get("exp"), "space": r.get("space"), "pack": r.get("pack"),
                          "rules": r.get("overlay_rules") or []})
     have = {k["name"] for k in keys if k["usable"]}
@@ -470,6 +536,8 @@ def keys_overlay(a):
     if a.json:
         print(json.dumps(d, indent=2))
         return 0
+    if not d["keys"] and not d["packs"]:
+        print("no keys and no downloaded packs yet (lp key add NAME; lp pack find <topic>)")
     for k in d["keys"]:
         print("%-28s %-10s %-18s %s" % (k["name"], k["masked"] or "", k["via"], k["status"]))
     for p in d["packs"]:
@@ -506,8 +574,11 @@ def revoke(a):
             print("registry not updated (%s)%s" % (reg_err, "; %d invite(s) closed on this computer: keyd will not honour them"
                                                     % len(closed) if closed else ""), file=sys.stderr)
         return 1
-    msg = "revoked %d grant(s) for %s%s locally%s" % (len(ids), a.name, who, " (effective now)" if ids else "")
-    msg += ("; registry revoked %d (no new tickets)" % reg_n) if reg_n is not None else (("; registry not updated (%s)" % reg_err) if reg_err else "")
+    n = max(len(ids), reg_n or 0)    # one grant is one grant, whether this computer or the registry (or both) held it
+    msg = "Revoked %d grant%s for %s%s (effective now: no new calls)" % (n, "" if n == 1 else "s", a.name, who) if n else \
+        "No grant of %s%s to revoke" % (a.name, who)
+    if reg_err:
+        msg += "; registry not updated (%s): only this computer stopped it" % reg_err
     if cancelled:
         msg += "; cancelled %d pending invite(s) (%s): they can no longer be accepted" % (len(cancelled), ", ".join(cancelled))
     print(msg)

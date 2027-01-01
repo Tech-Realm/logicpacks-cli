@@ -38,10 +38,15 @@ def fetch(lesson, name):
     return body
 
 
-def lesson_dir(lesson):
+def lesson_dir(lesson, make=True):
     d = os.path.join(os.path.expanduser("~"), "labs", lesson)
-    os.makedirs(d, exist_ok=True)
+    if make:
+        os.makedirs(d, exist_ok=True)
     return d
+
+
+def no_lesson(lesson):
+    return "no lesson called %s at %s (check the name your course gives; nothing was set up)" % (lesson, base())
 
 
 def run_script(body, d, name):
@@ -56,7 +61,7 @@ def cmd(a):
     if not LESSON_RE.match(lesson or ""):
         print("lp: lesson names are lowercase letters, digits and dashes", file=sys.stderr)
         return 2
-    d = lesson_dir(lesson)
+    d = lesson_dir(lesson, make=False)       # made only for a lesson that exists (a typo leaves no folder behind)
     out = {"lesson": lesson, "dir": d}
     if a.lcmd == "setup":
         done = os.path.join(d, ".lp-setup-done")
@@ -64,10 +69,13 @@ def cmd(a):
             out.update(ok=True, note="already set up")
         else:
             body = fetch(lesson, "setup.sh")
-            if body is None:
+            if body is None and fetch(lesson, "check.sh") is None:     # neither script: there is no such lesson
+                out.update(ok=False, result="NO SUCH LESSON", error=no_lesson(lesson))
+            elif body is None:
+                lesson_dir(lesson)
                 out.update(ok=True, note="this lesson has no setup")
             else:
-                r = run_script(body, d, ".lp-setup.sh")
+                r = run_script(body, lesson_dir(lesson), ".lp-setup.sh")
                 out.update(ok=r.returncode == 0, output=(r.stdout + r.stderr)[-4000:])
             if out["ok"]:
                 open(done, "w").close()
@@ -76,7 +84,7 @@ def cmd(a):
         if body is None:
             out.update(ok=False, result="NO CHECK", output="no check published for %s at %s" % (lesson, base()))
         else:
-            r = run_script(body, d, ".lp-check.sh")
+            r = run_script(body, lesson_dir(lesson), ".lp-check.sh")
             out.update(ok=r.returncode == 0, result="PASS" if r.returncode == 0 else "FAIL",
                        output=(r.stdout + r.stderr)[-4000:])
     if a.json:
@@ -84,6 +92,8 @@ def cmd(a):
     else:
         if out.get("output"):
             print(out["output"].rstrip())
+        if out.get("error"):
+            print("lp: " + out["error"], file=sys.stderr)
         print(out.get("result") or ("ok: %s" % (out.get("note") or "set up in " + d) if out["ok"] else "setup failed"))
     return 0 if out["ok"] else 1
 

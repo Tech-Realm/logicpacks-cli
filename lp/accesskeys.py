@@ -29,7 +29,38 @@ def _reg():
 
 
 def call(act, body=None):
-    return _reg().post(BASE + act, body or {}, auth=True)
+    """Signed with this computer's pack-registry key when it has one, else sent with its `lp login` key (the registry takes a
+    browser-approved key with the account service on these routes)."""
+    from . import client
+    try:
+        client.identity()            # this computer's signing key (lp login --handle)
+        return _reg().post(BASE + act, body or {}, auth=True)
+    except LpError as e:
+        if "no identity" not in str(e) and "not logged in" not in str(e):
+            raise
+    from . import lplogin
+    key = lplogin.api_key()
+    if not key:
+        raise LpError("not signed in: run `lp login` (your managed keys are also on https://logicpacks.io/access?tab=keys)")
+    return _reg().request("POST", BASE + act, body or {}, bearer=key)
+
+
+_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def _name(s, width=30):
+    """A key name as printed: no control or bidi characters (an RTL override would flip the line), cut with … at `width`."""
+    s = _UNSAFE.sub("", str(s or ""))
+    return s if len(s) <= width else s[:width - 1] + "\u2026"
+
+
+def _state(k, now=None):
+    if k.get("revoked"):
+        return "revoked"
+    exp = (k.get("limits") or {}).get("expires") or k.get("expires")
+    if isinstance(exp, (int, float)) and exp and exp <= (time.time() if now is None else now):
+        return "expired"
+    return "active"
 
 
 def parse_services(s):
@@ -137,13 +168,19 @@ def cmd(a):
         keys = d.get("keys") or []
         if not keys:
             print("no keys yet: lp access-keys create <name> --services models")
+        from . import money
+        if keys:
+            print("%-16s %-30s %-26s %-22s %-22s %-10s %s" % ("ID", "NAME", "SERVICES", "TODAY (USED/LIMIT)", "TOTAL (USED/LIMIT)",
+                                                           "EXPIRES", "STATE"))
         for k in keys:
             lim, used = k.get("limits") or {}, k.get("used") or {}
-            from . import money
-            print("%-14s %-22s %-18s day %s/%s  expires %s%s" % (
-                k.get("id"), (k.get("name") or "")[:22], ",".join(k.get("services") or []), money.money(used.get("day_usd", 0)),
-                money.money(lim["day_usd"]) if lim.get("day_usd") is not None else "-", _when(lim.get("expires") or k.get("expires")),
-                "  revoked" if k.get("revoked") else ""))
+
+            def pair(u, l):
+                return "%s/%s" % (money.money(used.get(u, 0)) if used.get(u) is not None else "-",
+                                  money.money(lim[l]) if lim.get(l) is not None else "no limit")
+            print("%-16s %-30s %-26s %-22s %-22s %-10s %s" % (
+                k.get("id"), _name(k.get("name")), ",".join(k.get("services") or []), pair("day_usd", "day_usd"),
+                pair("total_usd", "total_usd"), _when(lim.get("expires") or k.get("expires")), _state(k)))
         off = [s for s in d.get("services") or [] if not s.get("ready")]
         for s in off:
             print("not on your account: %s (%s)" % (s.get("name"), s.get("why")))
@@ -175,6 +212,18 @@ def cmd(a):
     raise LpError("ls, create, update, rotate or revoke")
 
 
+def _cmd(a):
+    """cmd, with the registry's own sentence: "registry POST /v1/web/access/keys/create: 403" was printed in front of it
+    (r3-keys-keys-help-own-exit-codes)."""
+    try:
+        return cmd(a)
+    except LpError as e:
+        said = re.sub(r"^registry (GET|POST|PUT|DELETE) /v1/web/access/keys/\w+: (\d{3}:? )?", "", str(e))
+        if said != str(e):
+            e.args = (said,) + e.args[1:]
+        raise
+
+
 def add_parsers(sub):
     x = sub.add_parser("access-keys", help="your managed LogicPacks keys (logicpacks.io/access): ls | create <name> --services "
                                            "models,gpu --day-credits N --expires 30d | update | rotate | revoke")
@@ -189,4 +238,4 @@ def add_parsers(sub):
     x.add_argument("--name", help="update: a new name")
     x.add_argument("--show", action="store_true", help="print a new secret even when not at a terminal")
     x.add_argument("--json", action="store_true")
-    x.set_defaults(fn=cmd)
+    x.set_defaults(fn=_cmd)

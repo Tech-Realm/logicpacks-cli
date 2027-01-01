@@ -734,6 +734,13 @@ def _since(a):
     return int(time.time()) - 86400
 
 
+def _who_col(r):
+    """Who made the call: on a key someone shared with you, 'you' plus whose key it is, never 'self' (that is the owner's word)."""
+    if r.get("who") == "self" and r.get("via"):
+        return "you(%s key)" % r["via"]
+    return r.get("who") or ""
+
+
 def cmd_calls(a):
     rows = calllog.read(since_ts=_since(a), who=a.who, key=a.key, denied=a.denied, limit=a.limit)
     obj = {"calls": rows, "who": a.who, "key": a.key, "since": _since(a), "count": len(rows),
@@ -741,7 +748,7 @@ def cmd_calls(a):
     lines = []
     for r in rows:
         lines.append("%s %-12s %-22s %-6s %-40s %3s %-7s %s" % (
-            time.strftime("%m-%d %H:%M:%S", time.localtime(r["ts"])), r.get("who") or "", r.get("key") or "",
+            time.strftime("%m-%d %H:%M:%S", time.localtime(r["ts"])), _who_col(r), r.get("key") or "",
             r.get("method") or "", (r.get("path_tpl") or "?")[:40], r.get("status") or "", r.get("decision") or "",
             r.get("rule") or ""))
     lines.append("%d call(s), %d refused" % (obj["count"], obj["denied"]))

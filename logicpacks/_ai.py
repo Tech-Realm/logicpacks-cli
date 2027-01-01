@@ -205,7 +205,7 @@ def estimate(messages, model=None, max_tokens=1000, images=None, files=None):
 
 
 def chat(messages, model=None, stream=True, images=None, files=None, tools=None, system=None, max_tokens=None, temperature=None,
-         dry_run=False, on_text=None, show=True, max_tool_rounds=8, **opts):
+         dry_run=False, on_text=None, show=True, max_tool_rounds=8, _backend=None, **opts):
     """Ask a model. messages: a prompt string, a message dict or a list of them (OpenAI format).
 
     model: "smarter", "default", or any id from lpc.models("chat"). None: lpc.use_model's, else "auto": Smarter, else Default,
@@ -221,6 +221,7 @@ def chat(messages, model=None, stream=True, images=None, files=None, tools=None,
     if dry_run:
         return estimate(msgs, model, max_tokens or 1000)
     a = _api()
+    call = _backend or a.chat       # lpc.ai routes own-key and local models here (same tool loop and streaming)
     fns = {}
     schemas = None
     if tools:
@@ -234,7 +235,7 @@ def chat(messages, model=None, stream=True, images=None, files=None, tools=None,
     spent, usage, calls_made = 0.0, {}, []
     for _ in range(max_tool_rounds + 1):
         sink = _Stream(on_text, show) if stream else None
-        r = lp_call(a.chat, msgs, model=model, on_text=sink, tools=schemas, **opts)
+        r = lp_call(call, msgs, model=model, on_text=sink, tools=schemas, **opts)
         if sink:
             sink.end()
         if r.get("note") and show:

@@ -14,7 +14,26 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 
+_GIVEN = set()
+
+
 def free_port():
+    """A free local port, never the same one twice in a run, below the kernel's ephemeral range (32768+): a port the kernel hands out
+    with bind(0) can be taken by an outgoing connection before the test's server binds it (x86: keyd 'port ... is taken')."""
+    import random
+    for _ in range(200):
+        p = random.randrange(20000, 32000)
+        if p in _GIVEN:
+            continue
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", p))
+        except OSError:
+            continue
+        finally:
+            s.close()
+        _GIVEN.add(p)
+        return p
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     p = s.getsockname()[1]

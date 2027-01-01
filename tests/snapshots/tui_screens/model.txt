@@ -1,0 +1,23 @@
+ Model ─────────────────────────────────────────────────────────────────────────────────────────────
+ ▸ ● Default   gpt-oss-20b    [Default] [PAYG]  17 / 36 credits per 1M
+     Smarter   mistral-5-nano [Smarter] [PAYG]  10.5 / 30 credits per 1M
+
+   ● this session   prices are LogicPacks credits (1 credit = 0.01)
+   no default picked: new sessions take Smarter, else Default, whichever your account has
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑↓ move · enter use now · d default for you · f default for this folder · esc close

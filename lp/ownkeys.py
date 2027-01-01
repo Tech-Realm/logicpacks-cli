@@ -26,10 +26,12 @@ test(kind), test_slot(name), pays(who, kind), providers(); server_body(...) is t
 import argparse
 import getpass
 import json
+import os
+import re
 import sys
 
 from . import ownproviders as op
-from .util import LpError
+from .util import LpError, term_safe
 
 VAULT_NAME = dict({p: x["vault"] for p, x in op.PROVIDERS.items()},
                   **{a: op.PROVIDERS[p]["vault"] for a, p in op.ALIASES.items() if p in op.PROVIDERS})
@@ -230,6 +232,12 @@ def add(provider, value, kind=None, vault=True, local=False, workspaces=False):
         raise LpError("image and video keys work through LogicPacks only: lp keys own add %s --media" % provider)
     if local and not vault:
         raise LpError("--local keeps the key in this computer's vault; leave out --no-vault")
+    if workspaces and kind == "coding" and provider not in WORKSPACE_PROVIDERS:
+        # the web refuses these for the workspaces' coding key; lp stored them here as if that worked (r5-keys-cli-web-own-key-check-parity)
+        raise LpError("the key that pays in workspaces can be from: %s. Nothing was saved. For lp ask and agent here: lp keys own add %s"
+                      % (", ".join(WORKSPACE_PROVIDERS), provider))
+    if local and kind == "coding" and provider in op.PROVIDERS:     # kept here only, so LogicPacks never checks it: this computer does
+        _refused_here(provider, value)
     saved = {"provider": provider, "kind": "ring" if ring else kind, "vault": None, "local": bool(local), "registered": False}
     if vault and vname:
         try:
@@ -246,6 +254,20 @@ def add(provider, value, kind=None, vault=True, local=False, workspaces=False):
         v = _register(saved, server_body("save", kind, provider=provider, key=value), saved["vault"])
     del value
     return dict(v, saved=saved, local=globals()["local"]())
+
+
+WORKSPACE_PROVIDERS = ("openrouter", "openai", "deepseek", "google", "groq", "mistral", "together")   # the launcher's coding-key list (gemini = google)
+
+
+def _refused_here(provider, value):
+    """Before anything is kept: the provider's own free check (/models). A key it refuses is not stored, as the web refuses it; a check
+    that can't be made (network) decides nothing."""
+    base, auth, _ = op._where(provider)
+    try:
+        op.list_remote(base, auth, value, timeout=15)
+    except LpError as e:
+        if re.search(r" answered (401|403)\b", str(e)):
+            raise LpError("%s refused this key (%s). Nothing was saved." % (provider, str(e).split(": ", 1)[-1] if ": " in str(e) else "not valid"), code=2)
 
 
 def add_custom(name, base_url, value, local=False):
@@ -306,8 +328,23 @@ def rm_slot(name, local_only=False):
             out["server_error"] = str(e)
     if not (gone_key or gone_ep or out["removed"]["server"]):
         raise LpError("no own key named %s here%s (lp keys own ls)" % (name, ": " + out["server_error"] if out.get("server_error") else ""))
+    out["default_cleared"] = _drop_default(prov)
     out["local"] = local()
     return out
+
+
+def _drop_default(prov):
+    """The default model of this computer was own:<prov>/...: with its key gone it only failed ("no own key for ...") until someone noticed.
+    Back to the account's default (r3-keys-own-rm-stale-default-model). The model that was dropped, else None."""
+    from . import settings
+    try:
+        m = settings.computer().get("model") or ""
+        if m.startswith("own:%s/" % prov):
+            os.remove(settings._computer_file())
+            return m
+    except (OSError, LpError, AttributeError):
+        pass
+    return None
 
 
 def test(kind="coding"):
@@ -318,9 +355,20 @@ def test_local(name):
     """One free call (its /models) straight from this computer with the copy here."""
     prov = op.canon(name)
     base, auth, vname = op._where(prov)
-    ids = op.list_remote(base, auth, op._key(vname), timeout=20)
+    key = op._key(vname)
+    ids = op.list_remote(base, auth, key, timeout=20)
     op.remember_models(prov, ids)
-    return {"provider": prov, "ok": True, "where": "this computer", "models": len(ids)}
+    out = {"provider": prov, "ok": True, "where": "this computer", "models": len(ids)}
+    if prov not in op.PROVIDERS and ids:
+        # An endpoint of one's own: a /models that answers says little (r4-keys-key-tests-dont-test: "works" while every chat got 400).
+        # One chat of one token to the first model; a provider's key keeps the free /models check.
+        try:
+            op._req("POST", base, "/chat/completions", auth, key, {"model": ids[0], "max_tokens": 1,
+                                                                   "messages": [{"role": "user", "content": "hi"}]}, timeout=30).close()
+            out["chat"] = ids[0]
+        except LpError as e:
+            out.update(ok=False, error="it lists %d models, but a chat with %s failed: %s" % (len(ids), ids[0], e))
+    return out
 
 
 def test_slot(name, local_only=False):
@@ -370,7 +418,7 @@ def read_secret(provider, use_stdin=False):
 def _text(v):
     lines = []
     if v.get("server_error"):
-        lines.append("LogicPacks: %s" % v["server_error"])
+        lines.append("LogicPacks: %s" % op._redact(v["server_error"], None))
     elif v.get("open") is False:
         lines.append(v.get("note") or "not open")
     if v.get("ring_note"):
@@ -401,7 +449,7 @@ def _text(v):
     for n, e in eps.items():
         if not e.get("key_here"):
             lines.append("on this computer  %-14s %s  (no key here: lp keys own add custom --name %s --base-url ...)" % (n, e["base_url"], n))
-    return "\n".join(lines) or "no own keys yet (lp keys own add openai)"
+    return term_safe("\n".join(lines), lines=True) or "no own keys yet (lp keys own add openai)"
 
 
 def main(argv):
@@ -461,9 +509,10 @@ def main(argv):
         if len(a.args) != 2 or a.args[1] not in ("on", "off"):
             raise LpError("lp keys own workspace <workspace> on|off")
         v = workspace(a.args[0], a.args[1] == "on", kind)
+    bad = 2 if a.action == "ls" and v.get("server_error") else 0      # a refusal is not exit 0 (r3-keys-keys-help-own-exit-codes)
     if a.json:
         print(json.dumps(v, indent=2))
-        return 0
+        return bad
     if a.action == "providers":
         for r in v["providers"]:
             print("%-12s %-28s %-7s %s" % (r["name"], r["label"], r["kind"], r["base_url"] or "--name NAME --base-url URL (models from <base>/models)"))
@@ -477,10 +526,11 @@ def main(argv):
             where.append("on this computer (%s)" % s["vault"])
         print("saved your %s key %s" % (s["provider"], " and ".join(where) or ""))
         if s.get("custom"):
-            print("%s: %d models from %s/models, e.g. own:%s/%s" % (s["provider"], len(s["models"]), s["base_url"], s["provider"],
-                                                                   s["models"][0] if s["models"] else "MODEL"))
+            ids = op.good_ids(s["models"])
+            print(term_safe("%s: %d models from %s/models, e.g. own:%s/%s" % (s["provider"], len(ids), s["base_url"], s["provider"],
+                                                                             ids[0] if ids else "MODEL")))
         if s.get("server_error"):
-            print("LogicPacks did not take it (kept on this computer): %s" % s["server_error"])
+            print("LogicPacks did not take it (kept on this computer): %s" % op._redact(s["server_error"], None))
         if s.get("vault_error"):
             print("note: %s" % s["vault_error"])
         v = {k: x for k, x in v.items() if k != "server_error"} if s.get("server_error") else v
@@ -488,11 +538,13 @@ def main(argv):
         r = v["removed"]
         where = (["with LogicPacks"] if r["server"] else []) + (["on this computer"] if r["key_here"] or r["endpoint"] else [])
         print("removed %s %s" % (r["provider"], " and ".join(where)))
+        if v.get("default_cleared"):
+            print("your default model was %s: back to your account's default (lp models use NAME picks another)" % v["default_cleared"])
     elif a.action == "test" and (v.get("where") or v.get("test")):
         t = v.get("test") or v
-        print("%s: %s (%s%s)" % (t["provider"], "works" if t.get("ok", True) else "failed: %s" % t.get("error"), t["where"],
+        print("%s: %s (%s%s)" % (t["provider"], "works" if t.get("ok", True) else "failed: %s" % op._redact(t.get("error"), None), t["where"],
                                  ", %s models" % t["models"] if isinstance(t.get("models"), int) else ""))
         if not v.get("parts"):
             return 0 if t.get("ok", True) else 2
     print(_text(v))
-    return 0
+    return bad

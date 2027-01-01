@@ -5,14 +5,58 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.1.0 (2027-01-01)
+
+- New: `lpc`, LogicPacks on your own computer. `lpc .` opens a folder's workspace in your browser, with your own AI keys or local models (Ollama, LM Studio). `pipx install logicpacks` gives you `lpc` next to `lp`; LogicPacks credits turn on by themselves when you sign in.
+- `lpc .` opens the LogicPacks page for a folder in your browser: coding, Creative Studio, terminal, Jupyter, Python, Spaces, Email and your running GPUs, served from this computer. The first open sets the folder up for agents (`.logicpacks/` and an AGENTS.md block, no network) and shows what it wrote. Opening the same folder again reuses the running server.
+- `lpc code .` opens the coding workspace (editor, terminal, agent) straight away. `lpc creative .` opens Creative Studio for pictures and video, and `lpc gen image|video "..."` makes one from the terminal, on your own provider key or LogicPacks credits.
+- `lpc gpu RTX4090` rents a GPU with your own provider key (or credits), shows the price per hour first and opens a terminal on it. When you leave, it asks to stop the GPU and shows the cost so far; stopping is the default. Also `lpc gpu ls`, `stop`, `ssh` and `prices`.
+- `lpc deploy` puts a folder on your own Cloudflare (Pages for a site, Workers for a worker), `--domain` adds a host on your zone, and it checks the live URL answers. `lpc push` puts a folder on GitHub, makes the repo when it is missing (private unless you say public) and refuses when it finds a secret. `lpc connect cloudflare|github` signs in once (`lpc connect github` signs in with a code you approve on github.com); tokens stay in the local key store and are never printed.
+- `lpc share` gives a friend a link to your workspace on a LogicPacks domain, served from your computer, as viewer, developer or full access; a developer's shell waits until you let them in. When the LogicPacks link service does not answer, `lpc share` uses a temporary Cloudflare link instead and says so. `--domain app.example.com` uses a domain on your own Cloudflare.
+- `lpc mail .` is an email workspace: sign in with IMAP/SMTP (app password) or OAuth, then read, search, reply and write. Every send asks first.
+- `lpc spaces` and `lpc note` list, open, search and write your spaces and notes on this computer, the same ones as `lp`.
+- `lpc login` connects your LogicPacks account through the browser; `lpc whoami`, `lpc logout` and `lpc init` too.
+- `lpc` never repeats a key back: a key pasted into a wrong argument, or echoed by Cloudflare, GitHub or Vast in an error, is shown as `[hidden]`.
+- Made for agents: `--json` on every command (one JSON object on stdout), `--yes`, `--no-input` and `--no-open`, documented exit codes, `lpc agent-help` and an `llms.txt` in the package.
+- The Python SDK (`import logicpacks`) does the same locally: `open(".")` for a workspace, `gen.image` / `gen.video`, `gpu.rent`, `deploy`, `push`, `share` and `ai.chat` with your own keys or local models.
+- One-line installers: `curl -fsSL https://logicpacks.io/install.sh | sh` on macOS and Linux, `irm https://logicpacks.io/install.ps1 | iex` on Windows, or `brew install tech-realm/tap/lpc`.
+- Windows x64 is supported, next to macOS (Apple silicon and Intel) and Linux. `lpc` downloads its native parts on first run (each checked against its SHA-256); `lpc doctor`, `lpc update` and `lpc stop` look after them.
+
+### Also in this release for `lp`
+
+- Cloudflare deploys now use this computer's wrangler sign-in only after you allow it: run `lp cloudflare login` once (instant if wrangler is already signed in).
+- `lp agent --tui`: a full-screen agent, a new way to run `lp agent` (the classic one stays the default). It has:
+  - multi-line input with history;
+  - answers drawn as markdown while they stream;
+  - each turn's tool steps folded into one line (Ctrl-O opens them);
+  - file edits shown as coloured diffs, each allowed or denied on the spot (y / n / a always / Esc stop);
+  - ask, auto and plan modes (Shift-Tab);
+  - `@file` with fuzzy search;
+  - slash commands `/model`, `/keys`, `/settings`, `/resume`, `/undo`, `/cost`, `/clear` and `/help`;
+  - a status line with the mode, model, folder, branch, time and tokens.
+  
+  `/undo` puts a file back from lp's own copy taken before the edit, and refuses if the file changed since. Esc stops an answer or a command at once. `--continue` and `--resume ID` reopen a session. `-p`, pipes and `TERM=dumb` use the classic agent.
+- `lp agent --tui` draws its first screen before anything else loads, so it starts about as fast as Python itself. Next to `lp.pyz`, the build now also writes `lp-boot.py`: `python3 -S lp-boot.py ...` runs the `lp.pyz` beside it and starts faster, also for other commands.
+- `/model` lists the same models as `lp models`, with prices and Default/Smarter/Priority badges. `d` saves the choice as your default and `f` as this folder's default. `/keys` shows your own keys (masked, with a test) and your access keys; key values are never shown. `/settings` covers the default model, approvals, theme, notifications, telemetry and a daily credits limit, the same settings as the web.
+- `lp agent`: if a model answers an ordinary task with only a one-line refusal, lp asks it once more.
+- `lp deploy` follows a backend deploy for up to 50 minutes (or the server's own wait, or `LP_DEPLOY_WAIT_SECS`), and keeps following through a slow or restarting edge for about 2 minutes, instead of stopping with "still running" or "slow" while the build goes on.
+- `lp deploy stop` without `--branch` also stops the app's previews and lists them; `--branch` stops only that one.
+- `lp login --handle` on a computer that was signed out on every device no longer says "Signed in": it shows the server's message with a code to approve in the browser, exits 1 and keeps no handle.
+- `lp keys own` and `lp models` never show a piece of your key, or the provider's mask of it, in an error, and server and provider text is printed without terminal escape, control or bidi characters.
+- `lp gpu run`: the figure you agree to is the server's own price for the minutes, as `lp gpu price` says it, never above your balance or `--max-credits`; the start command it prints carries those minutes and credits.
+- `lp gpu` help, prices and docs say how GPU time is billed: per started minute, rounded up to a whole credit at the end (at least 1 credit a run).
+- `lp ledger share` without `--role` invites as read. Edits that a read or comment member may not send stay in `.ledger/drafts/`, the shared version comes back, and they are not published later when the member is upgraded to write. Pack and space share say viewer/editor.
+- A downloaded pack you no longer have access to (unshared, or you left the space) is no longer found by `lp pack find`, MCP search, `lp keys` or run; `lp pack use` says "removed: you no longer have access" and where the copy is. Shared again, it comes back.
+- `lp agent` and `lp ask` refuse before anything is charged: a whitespace-only task, a `--cwd` folder that does not exist, a file that is not text, PDF or a picture. `lp agent -p` exits 4 when steps it needed were not run without `--auto`, and says how to allow them.
+
 ## 1.0.46 (2026-12-29)
 
+- keyd refuses to put a key into a plain `http://` request to another machine (403 https-only, nothing is sent), so an own-provider key with an `http://` base URL on your network stops working: use https or a localhost tunnel. Only `localhost`, `127.0.0.1` and `::1` may still use `http://`. keyd also never lets a sealed key out through a match-everything host pattern, even one stored earlier.
 - `lp deploy` finds Go, Rust, Rails (and Ruby with a Procfile), Deno, Bun and Django backends; the server builds them from a generated Dockerfile. The plan line says so, errors name the build files found with a one-line fix, and Rust's `target/` stays out of the upload.
 - `lp deploy settings`, `lp deploy ls` (now also `lp deploy list`) and `lp deploy credits` show the server's note when your plan's included always-on app is bigger than small, for example "Free only at small size; this size uses your hours".
 - `lp key add` and `lp key policy` refuse `--hosts` values that would match every host (`*`, `*.com`, `*.co.uk`), URLs, paths and other non-host names, and a negative `--rate`, and say why. Plain hosts, `host:port` and `*.example.com` work as before.
 - `lp deploy ci` workflows pass the branch name through an environment variable, so a branch name can no longer run commands in the workflow. `lp deploy` warns when a repo still has the older workflow: run `lp deploy ci` again to update it.
 - `lp pack new` and `lp push` refuse a pack name that is not a slug, before any folder is made or anything is sent.
-- keyd never lets a sealed key out through a match-everything host pattern, even one stored earlier, and never puts a sealed key into a plain `http://` request (only https, or this computer). Update to get this protection.
 
 ## 1.0.45 (2026-12-29)
 

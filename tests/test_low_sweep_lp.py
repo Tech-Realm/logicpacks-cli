@@ -228,7 +228,8 @@ class LogoutSwitchesKeyOff(unittest.TestCase):
         cfg = {"handle": handle, "login": {"handle": "lpqa98", "key_id": "mfl7bpira3rhx1ps", "key_name": "lp login: box (darwin)"}}
         with mock.patch.object(lplogin, "_vault", return_value=V()), mock.patch.object(util, "config", return_value=cfg), \
                 mock.patch.object(util, "save_config"), mock.patch.object(client, "have_identity", return_value=have_identity), \
-                mock.patch.object(credits, "call", return_value={"ok": True}) as call, contextlib.redirect_stdout(io.StringIO()) as out:
+                mock.patch.object(credits, "call", return_value={"ok": True}) as call, contextlib.redirect_stdout(io.StringIO()) as out, \
+                mock.patch.object(lplogin, "_revoke_self", return_value=None):      # the self-revoke route not live: the signing-key way
             lplogin.logout(argparse.Namespace())
         return call, out.getvalue()
 

@@ -275,6 +275,9 @@ def cell(ns, cap, jid, code):
 
 
 def kernel():
+    # the pid first: to_kernel copies kernel.pid into the job as soon as it can connect, and the job's tail calls the Python
+    # "gone" when that pid is not alive (pid after listen() lost that race on a slow machine: the first cell said "gone")
+    put(os.path.join(ROOT, "kernel.pid"), str(os.getpid()))
     s = socket.socket(socket.AF_UNIX)
     try:
         os.unlink(SOCK)
@@ -282,7 +285,6 @@ def kernel():
         pass
     s.bind(SOCK)
     s.listen(16)
-    put(os.path.join(ROOT, "kernel.pid"), str(os.getpid()))
     os.chdir(WORK)
     sys.path.insert(0, "")
     os.environ.setdefault("MPLBACKEND", "Agg")

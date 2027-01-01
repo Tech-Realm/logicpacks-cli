@@ -96,6 +96,7 @@ TOOLS = [
                     "with the user, the NAMES of the owner's rules that apply to them (`rules`). Never values. "
                     "Read-only.", "inputSchema": _s({})},
 ]
+CORE_NAMES = [t["name"] for t in TOOLS]
 from .ledger import LEDGER_TOOLS  # noqa: E402
 from .prefs import LEARN_TOOL, ME_TOOL  # noqa: E402
 from .skills import SKILL_TOOLS  # noqa: E402
@@ -130,6 +131,55 @@ from .machine.t3 import MCP_TOOLS as T3_TOOLS  # noqa: E402  (workspaces, invite
 TOOLS += [t for t in T3_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
 from .actions import MCP_TOOLS as PRODUCT_TOOLS  # noqa: E402  (Studio, ask, models, billing, settings, bell, sharing, zones, codes, own keys)
 TOOLS += [t for t in PRODUCT_TOOLS if t["name"] not in {x["name"] for x in TOOLS}]
+TOOLS.append({"name": "unshare", "annotations": {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True,
+                                                  "title": "Unshare"},
+              "description": "TAKES BACK @someone's access to a pack, space or key the user shared (`lp unshare`): effective at "
+                             "once, a key's grant is revoked. Confirm with the user first.",
+              "inputSchema": _s({"thing": dict(STR, description="pack (name or space/pack), space id, or KEY_NAME"),
+                                 "user": dict(STR, description="@handle or ~device")}, ["thing", "user"])})
+# Tools that take something away (access, a copy, a running state): clients ask before calling them.
+for _t in TOOLS:
+    _t.setdefault("annotations", {"readOnlyHint": _t["name"].startswith(("get_", "list_")), "destructiveHint": False,
+                                  "openWorldHint": False, "title": _t["name"].replace("_", " ").capitalize()})
+    if _t["name"] in ("machine_restore", "leave_space", "remove_member"):
+        _t["annotations"] = dict(_t["annotations"], destructiveHint=True, readOnlyHint=False)
+
+# Tool groups. Some clients take only so many tools (the OpenAI tools API: 128; Cursor fewer), so `lp mcp --tools` /
+# LP_MCP_TOOLS picks groups, and a client known to have a cap gets the core groups unless told otherwise.
+TOOL_CAP = 100
+_GROUP_OF = {"repo": REPO_TOOLS, "remix": REMIX_TOOLS, "deploy": DEPLOY_TOOLS, "keys": KEYHOST_TOOLS, "stats": STATS_TOOLS,
+             "gpu": GPU_TOOLS, "workspace": MACHINE_TOOLS + T3_TOOLS, "product": PRODUCT_TOOLS, "overlay": OVERLAY_TOOLS,
+             "ledger": LEDGER_TOOLS + [NOTE_DELETE_TOOL], "me": [ME_TOOL, LEARN_TOOL] + SKILL_TOOLS,
+             "sharing": IDENTITY_TOOLS + RECIPIENT_TOOLS + INVITE_TOOLS}
+GROUPS = {"packs": set(CORE_NAMES) | {"unshare"}}
+for _g, _ts in _GROUP_OF.items():
+    GROUPS[_g] = {t["name"] for t in _ts} - set().union(*GROUPS.values())
+CORE_GROUPS = ("packs", "sharing", "ledger", "me", "keys", "repo")
+CAPPED_CLIENTS = re.compile(r"(?i)codex|cursor|openai|chatgpt|gpt")
+
+
+def tool_list(spec=None, client=None):
+    """The tools tools/list offers: spec = 'all', 'core' or groups ('packs,ledger,gpu'); default LP_MCP_TOOLS, else all tools,
+    or the core groups for a client with a tool cap."""
+    spec = (spec if spec is not None else os.environ.get("LP_MCP_TOOLS") or "").strip().lower()
+    client = CLIENT["name"] if client is None else client
+    if not spec:
+        spec = "core" if client and CAPPED_CLIENTS.search(client) and len(TOOLS) > TOOL_CAP else "all"
+    if spec == "all":
+        return TOOLS
+    want = set()
+    for g in re.split(r"[,\s]+", spec):
+        if not g:
+            continue
+        if g == "core":
+            want.update(*(GROUPS[x] for x in CORE_GROUPS))
+        elif g in GROUPS:
+            want.update(GROUPS[g])
+        else:
+            raise util.LpError("unknown tool group %r: use all, core or %s" % (g, ", ".join(sorted(GROUPS))))
+    return [t for t in TOOLS if t["name"] in want]
+
+
 CLIENT = {"name": ""}
 
 
@@ -345,6 +395,7 @@ HANDLERS = {
     "check_pack": lambda a: check_pack(a["pack"], a.get("route"), a.get("inputs")),
     "push_pack": lambda a: push_pack(a["path"], bool(a.get("public")), a.get("space")),
     "share": lambda a: share(a["thing"], a["user"], a.get("role"), a.get("ttl")),
+    "unshare": lambda a: _simple(["unshare", a["thing"], a["user"] if a["user"].startswith("~") else "@" + a["user"].lstrip("@")]),
     "list_invites": lambda a: _json(["invites"]),
     "accept_invite": lambda a: _simple(["invite", "accept", a["id"]]),
     "reject_invite": lambda a: _simple(["invite", "reject", a["id"]]),
@@ -482,6 +533,29 @@ def _audit(name, args):
         pass
 
 
+_JSON_TYPES = {"string": str, "boolean": bool, "object": dict, "array": list}
+
+
+def _bad_args(name, args):
+    """A sentence when an argument breaks the tool's inputSchema (wrong type, a value not in its enum), else None."""
+    if not isinstance(args, dict):
+        return "arguments must be an object"
+    tool = next((t for t in TOOLS if t["name"] == name), None)
+    props = ((tool or {}).get("inputSchema") or {}).get("properties") or {}
+    for k, v in args.items():
+        sch = props.get(k)
+        if not isinstance(sch, dict) or v is None:
+            continue
+        typ = sch.get("type")
+        if typ in _JSON_TYPES and not isinstance(v, _JSON_TYPES[typ]):
+            return "argument %s must be a %s, got %s" % (k, typ, type(v).__name__)
+        if typ in ("integer", "number") and (isinstance(v, bool) or not isinstance(v, (int, float))):
+            return "argument %s must be a number, got %s" % (k, type(v).__name__)
+        if sch.get("enum") and v not in sch["enum"]:
+            return "argument %s must be one of %s, got %r" % (k, ", ".join(map(str, sch["enum"])), v)
+    return None
+
+
 def handle(msg):
     """One JSON-RPC message -> response dict (or None for notifications)."""
     mid = msg.get("id")
@@ -500,13 +574,16 @@ def handle(msg):
         elif method == "ping":
             res = {}
         elif method == "tools/list":
-            res = {"tools": TOOLS}
+            res = {"tools": tool_list()}
         elif method == "tools/call":
             name = params.get("name")
             if name not in HANDLERS:
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool %s" % name}}
             _audit(name, params.get("arguments") or {})
             try:
+                bad = _bad_args(name, params.get("arguments") or {})
+                if bad:
+                    raise ToolError(bad)
                 data = HANDLERS[name](params.get("arguments") or {})
                 res = {"content": [{"type": "text", "text": json.dumps(data, indent=1)}], "structuredContent": data,
                        "isError": bool(isinstance(data, dict) and data.get("exit_code"))}
@@ -707,6 +784,9 @@ def cmd_mcp(a):
         cfg = client_config(a.client)
         print(cfg if isinstance(cfg, str) else json.dumps(cfg, indent=2))
         return 0
+    if getattr(a, "tools", None):
+        tool_list(a.tools, client="")          # an unknown group stops here, before any client connects
+        os.environ["LP_MCP_TOOLS"] = a.tools
     if a.http:
         token = os.environ.get("LP_MCP_TOKEN")
         if a.token_file:
@@ -731,6 +811,8 @@ def add_parser(sub):
     x.add_argument("--host", default="127.0.0.1")
     x.add_argument("--port", type=int, default=7490)
     x.add_argument("--token-file", help="file holding the bearer token HTTP clients must send")
+    x.add_argument("--tools", help="tool groups to offer: all, core, or a list like packs,ledger,gpu (default $LP_MCP_TOOLS, "
+                                   "else all; core for clients with a tool cap such as Codex and Cursor)")
     s = x.add_subparsers(dest="mcp_cmd")
     i = s.add_parser("install", help="print (or --apply) the config that adds lp mcp to a client")
     i.add_argument("client", choices=["claude", "codex", "opencode", "cursor", "gemini"])

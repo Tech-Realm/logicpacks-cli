@@ -2,6 +2,10 @@
 
 **Skills, tools and compute for AI agents.** Packs your agent can run, keys it can use but never see, and a machine to run on.
 
+**New in 1.1.0: `lpc`**, LogicPacks on your own computer. `lpc .` opens a folder's workspace in your browser (code, Creative Studio,
+terminal, agent), with your own AI keys or local models; `lpc gpu`, `lpc deploy`, `lpc push`, `lpc share` and `lpc mail` too.
+`pipx install logicpacks` gives you both `logicpacks` and `lpc`. Every command takes `--json`; `lpc agent-help` lists them.
+
 A digest tells an agent what the code is. A pack also gives it the keys, the rules and the purpose to work on it safely.
 
 - **Any public repo, no account:** swap `github.com` for `logicpacks.io` in the URL (`logicpacks.io/<owner>/<repo>`), or run

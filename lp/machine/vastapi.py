@@ -63,6 +63,12 @@ class Vast:
         if self._close:
             self._close()
 
+    def _scrub(self, text):
+        """Vast's text without the key (an API that echoes the credential back: vast-error-echoes-key) or anything lp.scan
+        calls a secret."""
+        from .. import scan
+        return scan.redact(text, [self._key] if self._key else [], repl="[your key]")
+
     def req(self, method, path, body=None, timeout=60, retries=2):
         url = self.base + path
         data = json.dumps(body).encode() if body is not None else None
@@ -86,14 +92,14 @@ class Vast:
                     time.sleep(2 + attempt * 3)
                     continue
             except urllib.error.HTTPError as e:
-                msg = e.read().decode("utf-8", "replace")[:500]
+                msg = self._scrub(e.read().decode("utf-8", "replace"))[:500]
                 if e.code == 429 or e.code >= 500:
                     last = VastError("vast %s %s: HTTP %d %s" % (method, path, e.code, msg))
                     time.sleep(2 + attempt * 3)
                     continue
                 raise VastError("vast %s %s: HTTP %d %s" % (method, path, e.code, msg))
             except (urllib.error.URLError, OSError) as e:
-                last = VastError("vast %s %s: %s" % (method, path, e))
+                last = VastError("vast %s %s: %s" % (method, path, self._scrub(e)))
                 if not safe:
                     raise last
                 time.sleep(2 + attempt * 3)

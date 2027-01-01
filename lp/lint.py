@@ -349,6 +349,29 @@ def lint_routes(routes, py, rep, pack_env, space_env, name):
     return ids
 
 
+SKELETON = ("What this pack finishes, in one or two lines.",)    # the Goal line `lp pack new` writes in spec/SPEC.md
+
+
+def placeholders(pack_dir, d=None):
+    """Skeleton text `lp pack new` wrote that is still there (a TODO summary, the SPEC.md template): never published as a pack."""
+    if d is None:
+        try:
+            d = yamlish.load_file(os.path.join(pack_dir, "pack.yaml")) or {}
+        except Exception:
+            d = {}
+    out = []
+    if str(d.get("summary") or "").strip().upper().startswith("TODO"):
+        out.append("pack.yaml summary is still '%s'" % str(d.get("summary")).strip())
+    try:
+        with open(os.path.join(pack_dir, "spec", "SPEC.md"), encoding="utf-8") as f:
+            spec = f.read()
+    except OSError:
+        spec = ""
+    if any(t in spec for t in SKELETON):
+        out.append("spec/SPEC.md still has the template's placeholder Goal")
+    return out
+
+
 def lint_pack(pack_dir, rep, space_env=None, local_lookup=None):
     """Lint one pack folder. space_env = {NAME: set(pack names)} from space.yaml, or None (standalone)."""
     py = os.path.join(pack_dir, "pack.yaml")
@@ -370,6 +393,8 @@ def lint_pack(pack_dir, rep, space_env=None, local_lookup=None):
     if cat and not SLUG.match(cat):
         rep.err(py, "'category' must be a lowercase slug")
     _str(d, "summary", py, rep, maxlen=280)
+    for ph in placeholders(pack_dir, d):          # fine while you write it; `lp push` refuses it
+        rep.warn(py, "skeleton text left: %s (lp push refuses it until it is filled in)" % ph)
     needs = d.get("needs")
     env = []
     if not isinstance(needs, dict):

@@ -1,89 +1,201 @@
-# LogicPacks in one line on Windows, no licence, no account, no API key, no admin (PowerShell 5.1 or 7):
-#   irm https://logicpacks.io/install.ps1 | iex
-# 1. installs OpenCode (open source coding agent, https://opencode.ai) if it is missing: the official
-#    release zip from GitHub into %USERPROFILE%\.opencode\bin (added to the user PATH)
-# 2. runs OpenCode once, non-interactively, on its default free model: read https://logicpacks.io/setup.md
-#    and follow it (install lp + the keyd task; there is no Windows app), then run lp doctor and report.
-# The one run may use the shell, edit files, fetch web pages and write outside the current folder; that
-# permission is passed for this run only and is not saved.
-# Options: $env:LOGICPACKS_NO_AGENT=1 (install lp directly), $env:LOGICPACKS_MODEL, $env:LOGICPACKS_SITE, $env:SETUP_URL
+# lpc installer for Windows (PowerShell 5.1 or 7). No admin, no account, no API key.
+#   irm https://logicpacks.io/install.ps1 | iex                         install or update lpc
+#   $env:LPC_UNINSTALL=1; irm https://logicpacks.io/install.ps1 | iex   remove it again
+#   & ([scriptblock]::Create((irm https://logicpacks.io/install.ps1))) -Uninstall   (same, as an argument)
+#
+# What it does (re-running it is safe: it skips what is already there and updates the rest):
+#   1. uv: uses the uv already on your PATH. If there is none it downloads uv (astral.sh, pinned version below)
+#      from its GitHub release, checks the SHA-256 written in this file and puts it in %USERPROFILE%\.logicpacks\uv.
+#   2. `uv tool install logicpacks==<pinned version>`: the logicpacks package from PyPI in its own environment, on a
+#      Python 3.12 that uv manages (no system Python needed). uv checks every file against the hashes PyPI lists.
+#      This gives you `lpc` (and `logicpacks`).
+#   3. puts uv's tool folder (`uv tool dir --bin`, usually %USERPROFILE%\.local\bin) on your user PATH.
+#   4. `lpc doctor --fetch`: downloads the native parts lpc runs (the workspace server and Creative Studio) for this
+#      computer from the LogicPacks GitHub releases, each checked against its SHA-256, into %USERPROFILE%\.logicpacks\bin.
+#   5. prints the next step: `lpc .` in your project folder (and `lpc login`, optional).
+#
+# Options (environment, or as arguments through the scriptblock form): LPC_VERSION=X.Y.Z (-Version),
+#   LPC_UNINSTALL=1 (-Uninstall), LPC_NO_FETCH=1 (-NoFetch), LPC_NO_MODIFY_PATH=1 (-NoModifyPath),
+#   LPC_SPEC=<requirement or wheel path> (advanced/testing), LPC_PYTHON=<version or path> (default 3.12).
+# Undo by hand: uv tool uninstall logicpacks; remove the uv tool folder from your user PATH if this script added it;
+#   Remove-Item -Recurse $HOME\.logicpacks\uv (only if this script put uv there). Your keys and settings in
+#   %USERPROFILE%\.logicpacks stay until you delete that folder yourself.
+# The older `lp` start flow is still here: with $env:LOGICPACKS_REPO (or LOGICPACKS_START=1) set, it runs https://logicpacks.io/lp.ps1.
 & {
+param([string]$Version, [switch]$Uninstall, [switch]$NoFetch, [switch]$NoModifyPath)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-function Say($t) { Write-Host $t -ForegroundColor Cyan }
-function Fail($t) { throw "LogicPacks install: $t" }
 
+$LpcVersionPin = '1.1.0'   # the logicpacks release this installer installs (bumped at each release)
+$UvVersion = '0.14.0'      # uv used when none is installed; SHA-256 from its GitHub release
+$UvSums = @{
+  'x86_64-pc-windows-msvc'  = '4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f'
+  'aarch64-pc-windows-msvc' = '8499027486706f43a068b484e8ff22cc2eafe84d9207da46de848832544ff404'
+}
 $Site = if ($env:LOGICPACKS_SITE) { $env:LOGICPACKS_SITE } else { 'https://logicpacks.io' }
-$SetupUrl = if ($env:SETUP_URL) { $env:SETUP_URL } else { "$Site/setup.md" }
-$Lp = Join-Path $env:USERPROFILE '.logicpacks\bin\lp.cmd'
 
-if ($env:LOGICPACKS_NO_AGENT -eq '1') {
-  Say 'LogicPacks: installing lp directly (LOGICPACKS_NO_AGENT=1)'
-  Invoke-RestMethod -UseBasicParsing -Uri "$Site/lp.ps1" | Invoke-Expression
+function Say([string]$t) { Write-Host $t }
+function Warn([string]$t) { Write-Host "lpc install: $t" -ForegroundColor Yellow }
+function Fail([string]$t) { throw "lpc install: $t" }
+function Invoke-Native([scriptblock]$b) {
+  # run a native command without PowerShell turning its stderr into errors; return its exit code
   $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  & $Lp doctor
-  $ErrorActionPreference = $old
+  try { & $b | Out-Host; return $LASTEXITCODE } finally { $ErrorActionPreference = $old }
+}
+function Read-Native([scriptblock]$b) {
+  # a native command's stdout lines (stderr dropped), without PowerShell 5.1 turning stderr into errors
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { return @(& $b 2>$null) } finally { $ErrorActionPreference = $old }
+}
+
+if (-not $Version) { $Version = if ($env:LPC_VERSION) { $env:LPC_VERSION } else { $LpcVersionPin } }
+if ($Version -notmatch '^[0-9A-Za-z.+-]+$') { Fail "not a version: $Version" }
+if ($env:LPC_UNINSTALL -eq '1') { $Uninstall = $true }
+if ($env:LPC_NO_FETCH -eq '1') { $NoFetch = $true }
+if ($env:LPC_NO_MODIFY_PATH -eq '1') { $NoModifyPath = $true }
+if ($env:OS -ne 'Windows_NT') { Fail "this installer is for Windows. On macOS and Linux: curl -fsSL $Site/install.sh | sh" }
+if ($env:LOGICPACKS_REPO -or $env:LOGICPACKS_START -eq '1') {
+  # the lp start flow (repo + AI agent) lives in lp.ps1: hand over to it
+  Say "Starting the lp start flow ($Site/lp.ps1)..."
+  Invoke-RestMethod -UseBasicParsing -Uri "$Site/lp.ps1" | Invoke-Expression
   return
 }
 
-# ---------------------------------------------------------------- OpenCode
-$Oc = $null
-$c = Get-Command opencode.exe, opencode.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($c) { $Oc = $c.Source }
-$OcDir = Join-Path $env:USERPROFILE '.opencode\bin'
-if (-not $Oc -and (Test-Path (Join-Path $OcDir 'opencode.exe'))) { $Oc = Join-Path $OcDir 'opencode.exe' }
-if (-not $Oc) {
-  if (-not [Environment]::Is64BitOperatingSystem) { Fail 'OpenCode needs 64-bit Windows.' }
-  $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
-  # OpenCode 1.x is what its official installer installs (the npm package opencode-ai tracks it).
-  $ver = (Invoke-RestMethod -UseBasicParsing -Uri 'https://registry.npmjs.org/opencode-ai/latest').version
-  $zipUrl = "https://github.com/anomalyco/opencode/releases/download/v$ver/opencode-windows-$arch.zip"
-  Say "LogicPacks: installing OpenCode $ver (open source agent) from $zipUrl ..."
-  $Work = Join-Path ([IO.Path]::GetTempPath()) ('oc-' + [guid]::NewGuid().ToString('N'))
-  New-Item -ItemType Directory -Force -Path $Work | Out-Null
-  try {
-    $zip = Join-Path $Work 'opencode.zip'
-    $Curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($Curl) {
-      $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-      & $Curl.Source -fsSL --retry 3 -o $zip $zipUrl
-      $ErrorActionPreference = $old
-      if ($LASTEXITCODE -ne 0) { Fail "OpenCode download failed ($zipUrl)." }
-    } else { Invoke-WebRequest -UseBasicParsing -Uri $zipUrl -OutFile $zip }
-    Expand-Archive -Force -LiteralPath $zip -DestinationPath $Work
-    $exe = Get-ChildItem -Path $Work -Filter opencode.exe -Recurse | Select-Object -First 1
-    if (-not $exe) { Fail 'the OpenCode zip has no opencode.exe.' }
-    New-Item -ItemType Directory -Force -Path $OcDir | Out-Null
-    Copy-Item -Force -LiteralPath $exe.FullName -Destination (Join-Path $OcDir 'opencode.exe')
-  } finally { Remove-Item -Recurse -Force -LiteralPath $Work -ErrorAction SilentlyContinue }
-  $Oc = Join-Path $OcDir 'opencode.exe'
-  $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-  if (($UserPath -split ';') -notcontains $OcDir) { [Environment]::SetEnvironmentVariable('Path', "$UserPath;$OcDir".Trim(';'), 'User') }
-  $env:Path = "$env:Path;$OcDir"
-}
-$old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-Say "LogicPacks: OpenCode $((& $Oc --version 2>$null | Out-String).Trim()) at $Oc"
-$ErrorActionPreference = $old
+$LpDir = Join-Path $env:USERPROFILE '.logicpacks'
+$UvDir = Join-Path $LpDir 'uv'
+$OwnUv = Join-Path $UvDir 'uv.exe'
+$Marker = Join-Path $UvDir '.installed-by-lpc'
+$PathMarker = Join-Path $LpDir 'lpc-path-added.txt'
 
-# ---------------------------------------------------------------- bootstrap run
-$Prompt = "Set up LogicPacks on this computer (Windows, user $env:USERNAME, home $env:USERPROFILE). Fetch $SetupUrl and follow every step in it yourself, running the commands with your shell tool (PowerShell commands: run them with powershell -NoProfile -ExecutionPolicy Bypass -Command). The site for the scripts it names is $Site. There is no LogicPacks app for Windows: install lp and keyd only. Do not ask me questions: this is a non-interactive install. Only change files under $env:USERPROFILE\.logicpacks and the user PATH; never read or print key values, the vault, or keyd.json. When done, run $Lp doctor and report its full output, what you installed and where, and anything that failed."
-Say "LogicPacks: OpenCode is now following $SetupUrl (a few minutes; free model, no key)..."
-$env:OPENCODE_CONFIG_CONTENT = '{"permission":{"bash":"allow","edit":"allow","webfetch":"allow","external_directory":"allow"}}'
-$env:LOGICPACKS_SITE = $Site
-$args2 = @('run')
-if ($env:LOGICPACKS_MODEL) { $args2 += @('-m', $env:LOGICPACKS_MODEL) }
-Push-Location $env:USERPROFILE
-try {
-  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  & $Oc @args2 $Prompt
-  $code = $LASTEXITCODE
-  $ErrorActionPreference = $old
-} finally {
-  Pop-Location
-  Remove-Item Env:\OPENCODE_CONFIG_CONTENT -ErrorAction SilentlyContinue
+function Find-Uv {
+  if (Test-Path -LiteralPath $OwnUv) { return $OwnUv }
+  $c = Get-Command uv -ErrorAction SilentlyContinue
+  if ($c) { return $c.Source }
+  return $null
 }
-if ($code -ne 0) { Fail 'the OpenCode run failed. Rerun, or set $env:LOGICPACKS_NO_AGENT=1 to install without an agent.' }
-if (-not (Test-Path -LiteralPath $Lp)) { Fail "the agent finished but $Lp is not there. Rerun with `$env:LOGICPACKS_NO_AGENT=1." }
-Say "LogicPacks: done. lp is $Lp (in Windows PowerShell 5.1 type lp.cmd; open a new window so PATH has it)."
+# SHA-256 and unzip through .NET, not Get-FileHash / Expand-Archive: Windows PowerShell 5.1 started from PowerShell 7 inherits
+# PS7's PSModulePath and then cannot load those script-module commands ("Get-FileHash is not recognized").
+function Get-Sha256([string]$path) {
+  $s = [IO.File]::OpenRead($path)
+  try { $h = [Security.Cryptography.SHA256]::Create(); try { return (-join ($h.ComputeHash($s) | ForEach-Object { $_.ToString('x2') })) } finally { $h.Dispose() } }
+  finally { $s.Dispose() }
 }
+function Expand-Zip([string]$zip, [string]$dest) {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dest)
+}
+function Get-UserPath { $p = [Environment]::GetEnvironmentVariable('Path', 'User'); if ($p) { return $p } else { return '' } }
+function Test-InPath([string]$list, [string]$dir) {
+  $d = $dir.TrimEnd('\')
+  foreach ($e in ($list -split ';')) { if ($e -and ($e.TrimEnd('\') -ieq $d)) { return $true } }
+  return $false
+}
+
+# ---------------------------------------------------------------- uninstall
+if ($Uninstall) {
+  $Uv = Find-Uv
+  if ($Uv -and ((Read-Native { & $Uv tool list }) -match '^logicpacks ')) {
+    if ((Invoke-Native { & $Uv tool uninstall logicpacks }) -eq 0) { Say 'Removed the logicpacks tool (lpc, logicpacks).' }
+  } else { Say 'lpc is not installed with uv: nothing to remove there.' }
+  if (Test-Path -LiteralPath $PathMarker) {
+    $dir = (Get-Content -Raw -LiteralPath $PathMarker).Trim()
+    $kept = ((Get-UserPath) -split ';' | Where-Object { $_ -and ($_.TrimEnd('\') -ine $dir.TrimEnd('\')) }) -join ';'
+    [Environment]::SetEnvironmentVariable('Path', $kept, 'User')
+    Remove-Item -Force -LiteralPath $PathMarker
+    Say "Removed $dir from your user PATH."
+  }
+  if (Test-Path -LiteralPath $Marker) {
+    foreach ($f in 'uv.exe', 'uvx.exe', 'uvw.exe', '.installed-by-lpc') { Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath (Join-Path $UvDir $f) }
+    if (-not (Get-ChildItem -Force -LiteralPath $UvDir -ErrorAction SilentlyContinue)) { Remove-Item -Force -LiteralPath $UvDir }
+    Say "Removed the uv this installer put in $UvDir"
+  }
+  Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath (Join-Path $LpDir 'lpc-install.json')
+  Say "Done. Kept: $LpDir (your keys, settings and the downloaded native parts in $LpDir\bin). Delete that folder to remove them too."
+  return
+}
+
+# ---------------------------------------------------------------- 1. uv
+$Uv = Find-Uv
+if ($Uv) {
+  Say "uv: $Uv ($(Read-Native { & $Uv --version }))"
+} else {
+  $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+  $target = switch ($arch) { 'ARM64' { 'aarch64-pc-windows-msvc' } 'AMD64' { 'x86_64-pc-windows-msvc' } default { Fail "unsupported CPU: $arch (lpc runs on x64 and ARM64)" } }
+  $base = if ($env:LPC_UV_BASE) { $env:LPC_UV_BASE } else { 'https://github.com/astral-sh/uv/releases/download' }
+  $url = "$base/$UvVersion/uv-$target.zip"
+  Say "Installing uv $UvVersion into $UvDir (from $url)..."
+  $work = Join-Path ([IO.Path]::GetTempPath()) ('lpc-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Force -Path $work | Out-Null
+  try {
+    $zip = Join-Path $work 'uv.zip'
+    try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip } catch { Fail "could not download uv ($url): $($_.Exception.Message)" }
+    $got = Get-Sha256 $zip
+    if ($got -ne $UvSums[$target]) { Fail "uv checksum mismatch (expected $($UvSums[$target]), got $got). Nothing was installed." }
+    Say 'uv checksum OK.'
+    Expand-Zip $zip (Join-Path $work 'x')
+    New-Item -ItemType Directory -Force -Path $UvDir | Out-Null
+    foreach ($f in 'uv.exe', 'uvx.exe', 'uvw.exe') {
+      $src = Get-ChildItem -Recurse -Filter $f -LiteralPath (Join-Path $work 'x') | Select-Object -First 1
+      if ($src) { Copy-Item -Force -LiteralPath $src.FullName -Destination (Join-Path $UvDir $f) }
+    }
+    if (-not (Test-Path -LiteralPath $OwnUv)) { Fail 'the uv archive has no uv.exe.' }
+    Set-Content -LiteralPath $Marker -Value 'installed by the lpc installer'
+  } finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $work }
+  $Uv = $OwnUv
+}
+
+# ---------------------------------------------------------------- 2. logicpacks (lpc)
+$Spec = if ($env:LPC_SPEC) { $env:LPC_SPEC } else { "logicpacks==$Version" }
+$Py = if ($env:LPC_PYTHON) { $env:LPC_PYTHON } else { '3.12' }
+Say "Installing $Spec with uv (Python $Py)..."
+$oldPref = $env:UV_PYTHON_PREFERENCE
+$env:UV_PYTHON_PREFERENCE = 'only-managed'   # uv's own Python build (checked by uv), never the Microsoft Store stub
+try { $rc = Invoke-Native { & $Uv tool install --python $Py $Spec } } finally { $env:UV_PYTHON_PREFERENCE = $oldPref }
+if ($rc -ne 0) { Fail "uv could not install $Spec (see above). If another logicpacks or lpc is in the way, remove it (pipx uninstall logicpacks) and run this again." }
+$Bin = (Read-Native { & $Uv tool dir --bin }) | Select-Object -First 1
+if (-not $Bin) { Fail 'uv tool dir --bin failed.' }
+$Bin = $Bin.Trim()
+$Lpc = Join-Path $Bin 'lpc.exe'
+if (-not (Test-Path -LiteralPath $Lpc)) { Fail "$Spec was installed but has no lpc command ($Lpc). Pick a newer version: `$env:LPC_VERSION='X.Y.Z'" }
+$LpcV = (Read-Native { & $Lpc --version }) | Select-Object -First 1
+if (-not $LpcV) { Fail "lpc was installed but does not run: $Lpc --version" }
+Say "Installed: $LpcV at $Lpc"
+
+# ---------------------------------------------------------------- 3. PATH
+$newShell = $false
+if (-not (Test-InPath (Get-UserPath) $Bin)) {
+  if ($NoModifyPath) {
+    Say "Not changing your user PATH (LPC_NO_MODIFY_PATH). Add $Bin to it yourself."
+  } else {
+    $up = Get-UserPath
+    $joined = if ($up) { "$Bin;$up" } else { $Bin }
+    [Environment]::SetEnvironmentVariable('Path', $joined, 'User')
+    New-Item -ItemType Directory -Force -Path $LpDir | Out-Null
+    Set-Content -LiteralPath $PathMarker -Value $Bin
+    Say "Added $Bin to your user PATH."
+    $newShell = $true
+  }
+}
+if (-not (Test-InPath $env:Path $Bin)) { $env:Path = "$Bin;$env:Path" }   # this window too
+
+New-Item -ItemType Directory -Force -Path $LpDir | Out-Null
+(@{ method = 'install.ps1'; uv = $Uv; spec = $Spec; bin = $Bin } | ConvertTo-Json -Compress) | Set-Content -LiteralPath (Join-Path $LpDir 'lpc-install.json')
+
+# ---------------------------------------------------------------- 4. native parts
+if ($NoFetch) {
+  Say 'Skipped the native download (LPC_NO_FETCH): lpc gets it on first run.'
+} elseif ((Invoke-Native { & $Lpc doctor --fetch }) -eq 0) {
+  Say 'Native parts ready.'
+} else {
+  Warn 'could not download the native parts now (see above). lpc tries again on first run; or run: lpc doctor --fetch'
+}
+
+# ---------------------------------------------------------------- 5. next step
+Say ''
+Say 'lpc is ready.'
+if ($newShell) { Say 'New terminal windows find lpc; this one already does.' }
+Say 'Next: cd into your project and run   lpc .'
+Say 'Optional: lpc login (LogicPacks credits; your own AI keys work without it)'
+Say "Uninstall: `$env:LPC_UNINSTALL=1; irm $Site/install.ps1 | iex"
+} @args

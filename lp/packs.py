@@ -38,9 +38,15 @@ def local_spaces():
                 yield c, d
 
 
-def local_packs():
+def local_packs(removed=False):
+    """Packs on this computer. A downloaded space or pack that is no longer shared with us (simple.access_removed) is left out
+    unless removed=True: it is never found, listed or run (r2-packs-revoked-packs-still-searchable)."""
+    from .simple import _state, access_removed
     for root, sd in local_spaces():
+        st = _state(root) if os.path.isfile(os.path.join(root, ".lp-bundle.json")) else {}
         for p in lint.find_packs(root):
+            if access_removed(root, os.path.basename(p), st) != removed:
+                continue
             try:
                 d = yamlish.load_file(os.path.join(p, "pack.yaml")) or {}
             except Exception:
@@ -49,6 +55,16 @@ def local_packs():
             yield {"space": sd.get("id") or os.path.basename(root), "name": d.get("name") or os.path.basename(p),
                    "category": d.get("category"), "summary": d.get("summary"), "version": str(d.get("version")),
                    "env": needs.get("env") or [], "tools": needs.get("tools") or [], "path": p, "source": "local"}
+
+
+def offline_reason(e):
+    """Why the registry part is missing, in words: this computer's own vault/keychain is not a network problem."""
+    t = str(e)
+    low = t.lower()
+    if any(w in low for w in ("master key", "vault", "keychain", "integrity check", "no identity")):
+        return ("this computer's signing key could not be opened (%s). Your vault's key is not in this keychain: a moved or "
+                "restored LP_HOME? Run lp doctor" % t)
+    return "registry not reachable (%s)" % t
 
 
 def handle_space(h):
@@ -68,20 +84,31 @@ def norm_ref(ref):
     return r
 
 
+def _gone(space, name):
+    """The local copy of a pack whose access was removed: never run, and the person is told why."""
+    for p in local_packs(removed=True):
+        if p["name"] == name and p["space"] == space:
+            raise LpError("%s/%s: removed: you no longer have access, so it is not run. A local copy is still at %s "
+                          "(delete it when you are done)." % (space, name, p["path"]))
+
+
 def _find_in(space, name, fetch=True):
     hits = [p for p in local_packs() if p["name"] == name and p["space"] == space]
     if hits or not fetch or os.environ.get("LP_NO_FETCH"):
+        if not hits:
+            _gone(space, name)
         return hits[0]["path"] if hits else None
     try:
         from . import simple
-        d, got, _ = simple.fetch_space(space, only_pack=name)
-        if os.path.isfile(os.path.join(d, name, "pack.yaml")):
+        d, got, _ = simple.fetch_space(space, only_pack=name)      # shared again: the fetch makes it ours again
+        if os.path.isfile(os.path.join(d, name, "pack.yaml")) and not simple.access_removed(d, name):
             return os.path.join(d, name)
         got = _clone_repo(space)   # spaces published as git repos (no uploaded bundles)
         if got and os.path.isfile(os.path.join(got, name, "pack.yaml")):
             return os.path.join(got, name)
     except Exception:
         pass
+    _gone(space, name)
     return None
 
 
@@ -90,7 +117,7 @@ def resolve_pack(ref, fetch=True):
     fetch=False looks only at this computer (no registry, no clone)."""
     if os.path.isfile(os.path.join(ref, "pack.yaml")):
         return os.path.abspath(ref)
-    ref = norm_ref(ref)
+    asked, ref = ref, norm_ref(ref)
     if "/" in ref:
         space, name = ref.split("/", 1)
         got = _find_in(space, name, fetch)
@@ -108,8 +135,8 @@ def resolve_pack(ref, fetch=True):
             raise LpError("no pack %s/%s: your space %s has no pack named %s (`lp packs` lists yours; push it with "
                           "`lp push <folder>`)." % (space, name, space, name))
         # asked the registry too: it isn't listed (removed, never public, or not shared with this account)
-        raise LpError("no pack %s/%s: it isn't listed, or isn't shared with you. Search with `lp pack find <words>`, "
-                      "or pass the path of a pack folder." % (space, name))
+        raise LpError("no pack %s%s: it isn't listed, or isn't shared with you. Search with `lp pack find <words>`, "
+                      "or pass the path of a pack folder." % (asked, "" if asked == "%s/%s" % (space, name) else " (%s/%s)" % (space, name)))
     hits = [p for p in local_packs() if p["name"] == ref]
     if not hits:
         raise LpError("no pack named %r on this computer. Name it as space/pack, or pass the path of a pack folder." % ref)
@@ -221,7 +248,7 @@ def find(a):
                 r["source"] = "registry"
                 res.append(r)
     except Exception as e:
-        sys.stderr.write("lp: registry not reachable (%s); local results only\n" % e)
+        sys.stderr.write("lp: %s; local results only\n" % offline_reason(e))
     def env_of(p):
         n = p.get("needs")
         return (n.get("env") if isinstance(n, dict) else None) or p.get("env") or []
@@ -237,12 +264,24 @@ def find(a):
     for p in res:
         print("%-40s %-18s %-14s %s%s" % ("%s/%s" % (p.get("space"), p.get("name")), p.get("category") or "",
                                           "no keys needed" if p["no_keys"] else "needs keys", p.get("summary") or "",
-                                    "" if p.get("source") == "local" else "  [registry: lp space clone %s]" % p.get("space")))
+                                    # `space clone` works only for spaces published as git repos; `pack use` downloads any it may read
+                                    "" if p.get("source") == "local" else "  [not on this computer: lp pack use %s/%s]" % (p.get("space"), p.get("name"))))
     return 0
 
 
 def use(a):
-    path = resolve_pack(a.pack)
+    try:
+        path = resolve_pack(a.pack)
+    except LpError as e:
+        if not getattr(a, "json", False):
+            raise
+        print(json.dumps({"ok": False, "error": str(e), "pack": a.pack}))
+        return 1
+    fresh = None
+    if not os.environ.get("LP_NO_FETCH"):
+        fresh = __import__("lp.simple", fromlist=["x"]).freshen(path)   # a viewer gets the owner's new version, or is told
+        if fresh and not getattr(a, "json", False):
+            sys.stderr.write("lp: %s\n" % fresh)
     d = yamlish.load_file(os.path.join(path, "pack.yaml"))
     env = (d.get("needs") or {}).get("env") or []
     status = {}
@@ -275,14 +314,17 @@ def use(a):
         print(json.dumps({"path": path, "pack": d, "env": status, "routes": sts, "route": chosen and chosen["id"],
                           "route_summary": routemod.describe(d, chosen, sts), "spec": spec, "inputs": ins, "run_command": cmd,
                           "after_run": "Report the OUTPUTS / RESULT lines to the user (links, file paths): they are the result.",
-                          "user_preferences": prefs.safe_compact(2400)}, indent=2, default=str))
+                          "user_preferences": prefs.safe_compact(2400), "update": fresh}, indent=2, default=str))
         return 0
     print("pack: %s %s  (%s)\npath: %s" % (d.get("name"), d.get("version"), d.get("category"), path))
     print("summary: %s" % d.get("summary"))
     print("tools: %s" % ", ".join((d.get("needs") or {}).get("tools") or []) or "-")
+    own = util.config().get("handle")
+    mine = bool(own) and pack_id(path).split("/")[0] == handle_space(own)     # the person is the owner: nobody to ask
     for e, s in status.items():
         print("env %-28s %s" % (e, ("ready (%s, %s)" % (s.get("masked"), s.get("via"))) if s.get("available")
-                                  else "MISSING: ask the owner to `lp key add %s` or `lp share %s --to <you>`" % (e, e)))
+                                  else ("MISSING: add it: `lp key add %s`" % e) if mine else
+                                  "MISSING: ask the owner to `lp key add %s` and `lp share %s @you`" % (e, e)))
     for st in sts:
         print("route %-12s %-12s %s%s" % (st["id"], st["cost"] or "-", "READY" if st["ready"] else "needs " + ", ".join(st["missing"]),
                                          "  <- will be used" if chosen and st["id"] == chosen["id"] else ""))
@@ -470,9 +512,9 @@ def spaces_search(a):
         print(json.dumps({"spaces": res, "registry_error": err}, indent=2))
         return 0
     if err:
-        sys.stderr.write("lp: registry not reachable (%s); local results only\n" % err)
+        sys.stderr.write("lp: %s; local results only\n" % offline_reason(err))
     if not res:
-        print("no spaces found")
+        print("no spaces found%s" % (" in category %s (`lp spaces categories` lists them)" % a.category if a.category else ""))
     for s in res:
         print("%-28s %-20s %-16s %s" % (s.get("id"), s.get("category"), s.get("visibility"), s.get("title")))
     return 0

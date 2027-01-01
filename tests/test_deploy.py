@@ -354,7 +354,7 @@ class AppsTest(unittest.TestCase):
         with mock.patch("builtins.input", side_effect=AssertionError("asked")):
             out = self.lp("--path", self.proj)[1]
         self.assertIn('creates "fresh"', out)
-        self.assertIn("2 of 3 apps used now", out)
+        self.assertIn("3 of 3 apps used after it", out)     # the count after this deploy (r2-deploy-cli-text-nits 4)
         self.assertIn("--app NAME (api, web)", out)
         self.assertLess(out.index("New app"), out.index("Live:"))
         self.calls.clear()

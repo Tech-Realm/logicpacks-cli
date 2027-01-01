@@ -72,16 +72,27 @@ def ssh_key():
 def estimate(api, gpu, minutes):
     """(about, at most) in credits. The server never bills above 'at most': it is sent along as max_credits."""
     from . import money
-    med = next((money.per_hour(r, "median") for r in api("GET", "/prices", auth=False).get("models") or [] if r.get("gpu") == gpu), None)
+    rows = api("GET", "/prices", auth=False).get("models") or []
+    # "5090" is the card the price list calls "RTX 5090": it was not found, and run said it was busy (r2-gpu-run-5090-says-not-free).
+    # A card that is not on credits for everyone is still priced here: the server says whether this account may have it.
+    row = next((r for r in rows if _card(r.get("gpu")) == _card(gpu)), None)
+    if row is None and rows:
+        raise LpError("there is no GPU called %s; logicpacks gpu prices lists them (or ask for one: https://logicpacks.io/gpu#apply). Nothing was rented." % gpu)
+    med = money.per_hour(row, "median") if row else None
     if not med:
         return None, None
     about = med / 60.0 * minutes
     return max(1, int(about + 0.999)), max(1, int(about * 1.3 + 0.999))
 
 
+def _card(name):
+    """RTX 5090, rtx5090 and 5090 are one card."""
+    return re.sub(r"\s+", "", str(name or "").lower()).replace("rtx", "")
+
+
 def request(gpu, minutes, most, image, tools):
     """What the server is asked for, the same for the price and for the launch."""
-    return dict({"gpu": gpu, "minutes": minutes, "max_credits": most, "ssh_key": ssh_key()[1]},
+    return dict({"gpu": gpu, "minutes": minutes, "ssh_key": ssh_key()[1]}, **({"max_credits": most} if most is not None else {}),
                 **({"image": image} if image else {}), **({"tools": tools} if tools else {}))
 
 
@@ -184,6 +195,11 @@ def verdict(st, code):
     return "The command ended with an error%s; the last lines are in the log.%s" % ("" if full and code == 137 else " (exit %s)" % code, why)
 
 
+def credits_n(n, kind=""):
+    """1 credit, 2 credits (also '1 GPU credit')."""
+    return "%s %scredit%s" % (n, kind, "" if n == 1 else "s")
+
+
 def again(a, cmd, most):
     """The same command with the agreed credits in it."""
     v = ["logicpacks", "gpu", "run", "--gpu", str(a.gpu), "--minutes", str(a.minutes)]
@@ -221,25 +237,32 @@ def cmd_run(a, api, names):
     if a.yes and a.max_credits is None:
         raise LpError("--yes needs --max-credits N, the most credits the person agreed to. Nothing was rented. Run the command without --yes: "
                       "it shows the price and the whole command to start it.")
-    about, most = estimate(api, gpu, a.minutes)
+    about, _ = estimate(api, gpu, a.minutes)
     if about is None:
         raise LpError("no %s is free right now; try another GPU (logicpacks gpu prices)" % gpu)
-    most = a.max_credits or most
     tools = tools_for(a.tools, line)
-    p = included(api, request(gpu, a.minutes, most, a.image, tools))
+    # The one figure to agree to is the server's own price for these minutes (the same as `gpu price`): never a local estimate,
+    # never more than the account can pay, and with --max-credits never more than that (r2-gpu-run-consent-over-balance).
+    p = included(api, request(gpu, a.minutes, a.max_credits, a.image, tools))
     bal = int(p.get("balance") or 0)             # from here and not from /credits, which an lp login key may not read
     if bal < 1:
         raise LpError("no GPU credits left. Ask for a grant or use Rebalance: https://logicpacks.io/access")
-    top = p.get("max_credits")                   # what these minutes on the machines free now really cost at most; the owner's question shows it too
-    top = top if isinstance(top, int) and 0 < top < most else None
-    say = "%s for up to %d minutes: about %d GPU credits, at most %s. You have %d." % (
-        gpu, a.minutes, min(about, top or about), "%d, within your limit of %d" % (top, most) if top else most, bal)
-    if bal < about:
-        say += " That pays for about %d minutes; the GPU stops when the credits are used up." % (bal * a.minutes // about)
-    gb, mins = p.get("limit_gb"), int(p.get("minutes") or a.minutes)
-    if mins < a.minutes and most <= bal:         # the price went up, or the limit is tight: never a job that is cut off without a word
-        raise LpError("%d credits pay for only %d of the %d minutes on the %s machines that are free now. Nothing was rented. Run it without "
-                      "--yes and --max-credits to see the price, or take fewer minutes." % (most, mins, a.minutes, gpu))
+    top, gb, mins = p.get("max_credits"), p.get("limit_gb"), int(p.get("minutes") or a.minutes)
+    if isinstance(top, bool) or not isinstance(top, int) or top < 1:
+        raise LpError("the price for this GPU did not come back. Nothing was rented. Try again in a minute (logicpacks gpu price --gpu %s)." % shlex.quote(str(a.gpu)))
+    if a.yes:
+        if mins < a.minutes:                     # the price went up, or the limit is tight: never a job that is cut off without a word
+            raise LpError("%s pay for only %d of the %d minutes on the %s machines that are free now. Nothing was rented. Run it without "
+                          "--yes and --max-credits to see the price, or take fewer minutes." % (credits_n(a.max_credits), mins, a.minutes, gpu))
+        most = a.max_credits                     # the yes: the server never bills above it
+    else:
+        most = top
+    say = "%s for up to %d minutes: at most %s. You have %d GPU credits." % (gpu, mins, credits_n(top, "GPU "), bal)
+    if top > bal:
+        say += " Pay as you go credits pay the rest."
+    if mins < a.minutes and not a.yes:
+        say += " Your credits pay for %d of the %d minutes asked for; the GPU stops after %d minutes." % (mins, a.minutes, mins)
+        a.minutes = mins                         # the command to start it asks for the minutes that were priced
     if gb:
         say += " %d GB of downloads and uploads are included; the GPU stops at that limit." % gb
     if not a.yes:
@@ -247,7 +270,7 @@ def cmd_run(a, api, names):
         if "gpu-jobs" not in " ".join(a.up or []):
             say += ("\n" + ready_made()).rstrip()
         print(say + "\nNothing is rented yet. Stop here: show the person this price and wait for the answer. That they asked for the job is not a yes "
-              "to the price, and a yes to an earlier try is none for this one.\nAfter a yes to at most %d credits, start it with:\n  %s" % (most, again(a, cmd, most)))
+              "to the price, and a yes to an earlier try is none for this one.\nAfter a yes to at most %s, start it with:\n  %s" % (credits_n(most), again(a, cmd, most)))
         return 0
     import secrets
     st = {"id": "gr_" + secrets.token_hex(4), "stage": "starting", "created": util.now(), "gpu": gpu, "image": a.image, "minutes": a.minutes,
@@ -659,7 +682,7 @@ def cmd_job(a, api):
         except Exception:
             pass
     mins = ((st["updated"] if st["stage"] in END else util.now()) - st["created"]) / 60.0
-    print("%s: %s, %s, %.0f min, %d GPU credits used (at most %d)" % (st["id"], st["stage"], st["gpu"], mins, st.get("billed", 0), st["max_credits"]))
+    print("%s: %s, %s, %.0f min, %s used (at most %d)" % (st["id"], st["stage"], st["gpu"], mins, credits_n(st.get("billed", 0), "GPU "), st["max_credits"]))
     if note:
         print(note)
     if st.get("say"):

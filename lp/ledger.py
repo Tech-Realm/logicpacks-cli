@@ -43,11 +43,18 @@ SKIP_DIRS = {".git", ".ledger", "node_modules", "__pycache__", ".obsidian", ".tr
 
 
 # ------------------------------------------------------------------------------------------------ basics
+DEFAULT_SHARE_ROLE = "read"     # ledger share without --role: read, the least access (pack share invites as read too)
+
+
 def me():
     h = util.config().get("handle")
     if not h:
         raise LpError("sign in first: logicpacks login (pick a @handle)")
     return h
+
+
+def _n_notes(n):
+    return "1 note" if n == 1 else "%d notes" % n
 
 
 def ref(name=None):
@@ -257,6 +264,7 @@ def sync(lid, quiet=False, timeout=None):
     shas = st.get("shas") or {}
     r = reg(timeout)
     got = r.request("GET", "/v1/ledgers/%s/files" % lid, params={"since": st.get("seq") or 0}, auth=_signed())
+    aside = _set_aside(lid, root, r, shas, got.get("role"), st.get("role"))
     pulled, conflicts = [], []
     for f in got.get("files") or []:
         p = os.path.join(root, *f["path"].split("/"))
@@ -308,16 +316,79 @@ def sync(lid, quiet=False, timeout=None):
             st["seq"] = max(st["seq"], res.get("seq") or 0)
     st["shas"] = shas
     st["id"] = lid
+    if role:
+        st["role"] = role
     _save_state(lid, st)
     if pulled or pushed:
         _git_commit(lid, "sync %s: %d in, %d out" % (lid, len(pulled), len(pushed)))
     if pulled:
         _rebuild(lid)
     out = {"ledger": lid, "pulled": pulled, "pushed": pushed, "conflicts": conflicts, "skipped_secrets": skipped, "role": role}
+    if aside:
+        out["set_aside"] = aside
     if not quiet:
         print("%s: %d in, %d out%s%s" % (lid, len(pulled), len(pushed),
                                          ("; CONFLICTS kept both: " + ", ".join(conflicts)) if conflicts else "",
                                          ("; NOT synced (secret-looking values, move them to the vault): " + ", ".join(skipped)) if skipped else ""))
+    return out
+
+
+def _blocked(rel, role):
+    """A local change this role may not send: read sends nothing, comment only comments/."""
+    return role == "read" or (role == "comment" and not rel.startswith("comments/"))
+
+
+def _set_aside(lid, root, r, shas, role, prev):
+    """Local edits that may not be sent never stay in the shared copy, and never go out later by surprise
+    (r2-packs-ledger-comment-edits-published-on-upgrade, r4-packs-readonly-ledger-edits-win). With read or comment access, a
+    changed, new or deleted note goes to .ledger/drafts/ and the shared version comes back. After an upgrade to write, the
+    edits made under the old role are set aside the same way instead of being published: copying a draft back is the publish.
+    -> [{"path", "draft"}] (draft None: a deleted note that came back)."""
+    g = role if role in ("read", "comment") else prev if prev in ("read", "comment") and role in ("owner", "write") else None
+    if not g:
+        return []
+    present = files(lid)
+    changed = []
+    for rel in present:
+        if ".theirs-" in rel or not _blocked(rel, g):
+            continue
+        text = _read(os.path.join(root, *rel.split("/")))
+        if text is not None and sha(text) != shas.get(rel):
+            changed.append(rel)
+    gone = [rel for rel in shas if rel not in set(present) and _blocked(rel, g)]
+    if not changed and not gone:
+        return []
+    theirs = {f["path"]: f["text"] for f in r.request("GET", "/v1/ledgers/%s/files" % lid, params={"since": 0}, auth=_signed()).get("files") or []
+              if not f.get("deleted")}
+    out, drafts = [], os.path.join(root, ".ledger", "drafts")
+    for rel in changed:
+        src = os.path.join(root, *rel.split("/"))
+        dst = os.path.join(drafts, *rel.split("/"))
+        n = 1
+        while os.path.exists(dst):
+            n += 1
+            dst = os.path.join(drafts, *rel.split("/")) + ".%d" % n
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.move(src, dst)
+        if rel in theirs:
+            _write(src, theirs[rel])
+            shas[rel] = sha(theirs[rel])
+        else:
+            shas.pop(rel, None)
+        out.append({"path": rel, "draft": dst})
+    for rel in gone:
+        if rel in theirs:
+            _write(os.path.join(root, *rel.split("/")), theirs[rel])
+            shas[rel] = sha(theirs[rel])
+        else:
+            shas.pop(rel, None)
+        out.append({"path": rel, "draft": None})
+    why = ("you have %s access, so local edits are not sent" % g if g == role else
+           "they were made while you had %s access, so they were not published now that you have %s" % (g, role))
+    sys.stderr.write("%s: %s. Set aside, the shared version is back: %s.%s\n" % (
+        lid, why, ", ".join(x["path"] + ("" if x["draft"] else " (deleted here, back now)") for x in out),
+        " Your text is kept in %s; copy back what you want to publish%s." % (drafts, "" if g != role else " once you have write access")
+        if any(x["draft"] for x in out) else ""))
     return out
 
 
@@ -490,7 +561,7 @@ def cmd_ledger(a):
         if a.json:
             print(json.dumps(res, indent=2, default=str))
         else:
-            print("ledger %s at %s (%d notes)%s" % (lid, root, res["notes"],
+            print("ledger %s at %s (%s)%s" % (lid, root, _n_notes(res["notes"]),
                                                      "; local only (never uploaded)" if local else "; synced with the registry"))
         return 0
     if act == "share":
@@ -508,7 +579,8 @@ def cmd_ledger(a):
         to = (a.to or "").lstrip("@").lower()
         if not to:
             raise LpError("usage: logicpacks ledger share <ledger> --to @handle [--role read|comment|write]")
-        r = reg().post("/v1/invites", {"to": to, "kind": "ledger", "target": lid, "role": a.role or "write"})
+        # the least access unless the owner says more, as pack share (r4-packs-ledger-share-default-write)
+        r = reg().post("/v1/invites", {"to": to, "kind": "ledger", "target": lid, "role": a.role or DEFAULT_SHARE_ROLE})
         print(json.dumps(r) if a.json else "Invited @%s to ledger %s (%s). Nothing is shared until they accept." % (to, lid, r.get("role")))
         return 0
     if act == "unshare":
@@ -559,8 +631,8 @@ def cmd_ledger(a):
         simple._cache_count(None)      # the "N invites" line before each command: asked again, not shown from the old count
         if act == "accept" and r.get("kind") == "ledger":
             res = sync(r["target"], quiet=True)
-            print(json.dumps(dict(r, sync=res)) if a.json else "Joined ledger %s (%s). %d notes at %s" % (
-                r["target"], r["role"], len(notes(r["target"])), ldir(r["target"])))
+            print(json.dumps(dict(r, sync=res)) if a.json else "Joined ledger %s (%s). %s at %s" % (
+                r["target"], r["role"], _n_notes(len(notes(r["target"]))), ldir(r["target"])))
         else:
             print(json.dumps(r) if a.json else "Invite %s %sed." % (a.name, act))
         return 0
@@ -721,13 +793,17 @@ def cmd_note(a):
                                            "  [removed: local copy only]" if h.get("removed") else "", h["snippet"][:160]))
         return 0
     if act == "read":
+        what = " ".join(a.args)
+        if ":" in what and "/" in what.split(":", 1)[0]:     # 'owner/slug:note', as note add and note search print it
+            lname, what = what.split(":", 1)
+            lid = ref(lname)
         if not is_local(lid):
             try:
                 sync(lid, quiet=True)
             except LpError as e:
                 if (" 404 " in str(e) or " 403 " in str(e)) and lid.split("/")[0] != me():
                     sys.stderr.write("lp: " + REMOVED % lid + "\n")
-        n = find_note(lid, " ".join(a.args))
+        n = find_note(lid, what)
         cs = comments_of(lid, n["note"])
         if a.json:
             print(json.dumps({"ledger": lid, "note": n["note"], "title": n["title"], "category": n["category"], "text": n["_text"],
@@ -979,7 +1055,7 @@ def add_parsers(sub):
     x.add_argument("name", nargs="?", help="ledger (main | core | @owner/slug) or invite id")
     x.add_argument("--to", help="share: @handle")
     x.add_argument("--from", dest="frm", help="unshare: @handle")
-    x.add_argument("--role", choices=["read", "comment", "write"], help="share: what they (and their agents) may do (default write)")
+    x.add_argument("--role", choices=["read", "comment", "write"], help="share: what they (and their agents) may do (default read)")
     x.add_argument("--title")
     x.add_argument("--path", help="new: adopt an existing notes folder as this ledger's local copy")
     x.add_argument("--local", action="store_true", help="new: never upload (the default for main)")
@@ -988,6 +1064,9 @@ def add_parsers(sub):
     x.add_argument("--all", action="store_true")
     x.add_argument("--yes", action="store_true", help="delete: yes, delete this ledger of yours and its notes")
     x.add_argument("--json", action="store_true")
+    for act in x._actions:       # cherry-alias still works, but the public help does not list a personal helper
+        if act.dest == "action" and act.choices:
+            act.metavar = "{%s}" % ",".join(c for c in act.choices if c != "cherry-alias")
     x.set_defaults(fn=cmd_ledger)
     x = sub.add_parser("note", help="notes in a ledger: add | edit | read | search | dump | ls | rm")
     x.add_argument("action", nargs="?", choices=["add", "edit", "read", "search", "dump", "ls", "rm"])
@@ -1064,7 +1143,7 @@ LEDGER_TOOLS = [
      "description": "New comments, issues, fixes, notes and invites for the user ('any new comments for me?'). Read-only.",
      "inputSchema": {"type": "object", "properties": {"all": {"type": "boolean", "description": "include ones already read"}}}},
     {"name": "ledger_share", "annotations": dict(_WR, title="Share ledger"),
-     "description": "INVITES @someone (and their agents) to one of the user's ledgers with read | comment | write access. Nothing is "
+     "description": "INVITES @someone (and their agents) to one of the user's ledgers with read | comment | write access (default read). Nothing is "
                     "shared until they accept. Refused while the ledger holds secret-looking values. Confirm with the user first.",
      "inputSchema": {"type": "object", "properties": {"ledger": _LED, "user": _S, "role": {"type": "string", "enum": ["read", "comment", "write"]}},
                      "required": ["ledger", "user"]}},

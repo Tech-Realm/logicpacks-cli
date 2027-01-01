@@ -98,9 +98,10 @@ def missing_reason(name):
         if client.have_identity():
             got = [r for r in client.Registry(timeout=10).get("/v1/me/keys", auth=True).get("received", [])
                    if r.get("name") == name]
-            if got and not any(r.get("status") == "active" for r in got):
+            from .keycmds import grant_state
+            if got and not any(grant_state(r) == "active" for r in got):
                 r = got[0]
-                if r.get("status") == "revoked":
+                if grant_state(r) == "revoked":       # one past its --ttl is 'expired', not revoked
                     return "access to %s was revoked by its owner @%s" % (name, r.get("owner"))
                 return "your access to %s from @%s has expired" % (name, r.get("owner"))
     except Exception:
@@ -198,7 +199,14 @@ def cmd_run(a):
         if found:
             argv = [found] + argv[1:]
     try:
-        return subprocess.call(argv, env=env, cwd=cwd)
+        try:
+            return subprocess.call(argv, env=env, cwd=cwd)
+        except FileNotFoundError:          # a typo after --: the shell's answer, not a traceback
+            sys.stderr.write("lp: command not found: %s\n" % argv[0])
+            return 127
+        except PermissionError:
+            sys.stderr.write("lp: permission denied: %s (not executable)\n" % argv[0])
+            return 126
     finally:
         if sess:
             try:

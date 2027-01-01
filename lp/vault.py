@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -84,7 +85,28 @@ def open_sealed(master, path):
 
 # ------------------------------------------------------------------ master key stores
 def _account():
+    """The OS secret store's name for this home's master key. Made from the home's path once, then kept in its config: a home that was
+    moved or copied to another path kept its vault but found no master key, and was signed out (r5-deploy-lp-home-move-signs-out)."""
+    try:
+        n = util.config().get("master_account")
+    except Exception:
+        n = None
+    if isinstance(n, str) and re.match(r"^master-[0-9a-f]{12}$", n):
+        return n
     return "master-" + hashlib.sha256(os.path.abspath(util.home()).encode()).hexdigest()[:12]
+
+
+def _keep_account(store):
+    """Write the name into the config, once, for the stores that are found by it (not the 0600 file, which moves with the home)."""
+    if store.name == "file":
+        return
+    try:
+        cfg = util.config()
+        if not cfg.get("master_account"):
+            cfg["master_account"] = _account()
+            util.save_config(cfg)
+    except Exception:
+        pass
 
 
 class FileStore:
@@ -114,21 +136,33 @@ class KeychainStore:
     """macOS login keychain via /usr/bin/security; the secret is passed on stdin to `security -i`."""
     name = "keychain"
 
+    TIMEOUT = 20     # a keychain that wants a password (SSH session, CI, no login keychain) must fail, not hang
+
+    def _run(self, argv, **kw):
+        try:
+            # subprocess.run kills `security` when it times out, so no `security -i` is left behind
+            return subprocess.run(argv, capture_output=True, text=True, timeout=self.TIMEOUT, **kw)
+        except subprocess.TimeoutExpired:
+            raise LpError("the macOS keychain did not answer within %ds (locked, or it wants a password no one can type here). "
+                          "Unlock it (security unlock-keychain), or use a file instead: LP_MASTER_BACKEND=file" % self.TIMEOUT)
+
     def get(self):
-        r = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-a", _account(), "-w"],
-                           capture_output=True, text=True)
+        r = self._run(["security", "find-generic-password", "-s", SERVICE, "-a", _account(), "-w"], stdin=subprocess.DEVNULL)
         if r.returncode != 0:
             return None
         return bytes.fromhex(r.stdout.strip())
 
     def put(self, key):
         cmd = 'add-generic-password -U -s %s -a %s -l "LogicPacks vault master key" -w %s\n' % (SERVICE, _account(), key.hex())
-        r = subprocess.run(["security", "-i"], input=cmd, capture_output=True, text=True)
+        r = self._run(["security", "-i"], input=cmd)
         if r.returncode != 0 or self.get() != key:
             raise LpError("could not store the master key in the macOS keychain: %s" % (r.stderr.strip() or r.stdout.strip()))
 
     def delete(self):
-        subprocess.run(["security", "delete-generic-password", "-s", SERVICE, "-a", _account()], capture_output=True)
+        try:
+            self._run(["security", "delete-generic-password", "-s", SERVICE, "-a", _account()], stdin=subprocess.DEVNULL)
+        except LpError:
+            pass
 
 
 class DpapiStore:
@@ -331,6 +365,7 @@ class Vault:
                 cfg = util.config()
                 cfg["master_backend"] = self.store.name
                 util.save_config(cfg)
+            _keep_account(self.store)
             self._master = k
             _MASTERS[ck] = k
         return self._master

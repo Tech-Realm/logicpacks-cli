@@ -44,6 +44,11 @@ jobs:
       - name: crypto dependency
         run: python -m pip install "cryptography>=41"
       - name: tests
+        env:
+          # tests/test_tui_startup.py: the first frame of `lp agent --tui` within 150 ms x this (shared runners are slower than a
+          # quiet machine; the strict 150 ms is the release gate's, perf/gate.py). macOS 2: the Intel runners vary about 2x
+          # between runs (ci-1.1.0: the same tree took 300 s and 650 s, first frame 81 ms against 75)
+          LP_TUI_SLACK: ${{ runner.os == 'Windows' && '3' || runner.os == 'macOS' && '2' || '1.5' }}
         run: python -m unittest discover -s tests -v
       - name: package
         shell: bash
@@ -52,6 +57,7 @@ jobs:
           python -m build
           python -m pip install dist/*.whl
           logicpacks --version
+          lpc --version
           python scripts/build_pyz.py
           python dist/lp.pyz --version
       # macOS runs the flows job's smoke flows here, on the wheel just built (see the matrix comment)
@@ -105,3 +111,31 @@ jobs:
           cd "$RUNNER_TEMP"
           if [ -n "$SPEC" ]; then SRC="--spec $SPEC"; else SRC="--wheel $GITHUB_WORKSPACE/$LPWHEEL"; fi
           "$LPPY" "$GITHUB_WORKSPACE/tests/smoke_flows.py" $SRC --service
+
+  # The one-line lpc installers (install/install.sh, install/install.ps1) on clean runners: the pinned uv download
+  # (SHA-256 checked), uv tool install of a stand-in logicpacks wheel (tests/installer_fixture.py), PATH, rerun,
+  # failed native fetch, uninstall. Windows runs the script through Invoke-Expression in PowerShell 5.1, reruns in 7.
+  installers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: PSScriptAnalyzer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $r = Invoke-ScriptAnalyzer -Path install/install.ps1 -Severity Error,Warning -ExcludeRule PSAvoidUsingWriteHost,PSUseShouldProcessForStateChangingFunctions,PSAvoidUsingInvokeExpression
+          $r | Format-Table -AutoSize
+          if ($r) { exit 1 }
+      - name: installer tests
+        env:
+          LPC_INSTALL_E2E: "1"
+        run: python -m unittest tests.test_installers -v

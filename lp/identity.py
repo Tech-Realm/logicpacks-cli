@@ -123,17 +123,25 @@ def cmd_whoami(a):
     elif acc.get("source"):
         line = "@%s (%s%s)" % (acc.get("handle") or acc.get("deploy_handle") or "?", acc["source"],
                                ", key \"%s\": %s" % (acc["key"], ", ".join(acc.get("services") or [])) if acc.get("key") else "")
+    elif os.environ.get("LP_SANDBOXED"):
+        # a sandboxed terminal has no network of its own: "lp login" and "lp join" can't work there (r3-share-lp-sandboxed-signin-hints)
+        line = "not signed in: this is a sandboxed terminal; it uses what the workspace owner allows through the workspace"
+    elif c.get("handle"):
+        # `lp login --handle` signs packs only: it read as "not signed in" with no word about it (r3-keys-cli-signin-credits-messages)
+        line = "not signed in for apps, GPUs and AI (run: lp login); packs are signed as @%s (below)" % c["handle"]
     else:
         line = "not signed in (run: lp login)"
     if acc.get("tier"):
         line += "\n  plan %s, %s compute credits, apps: %s" % (acc["tier"], acc.get("credits"), ", ".join(acc.get("apps") or []) or "-")
     if acc.get("check"):
         line += "\n  (could not check: %s)" % acc["check"]
+    sandboxed = bool(os.environ.get("LP_SANDBOXED"))
     txt = "logicpacks: %s\npack registry: %s\nregistry: %s\nsigning key: %s" % (line, kind, util.registry_url(),
-                                                        "yes" if client.have_identity() else "no (lp login --handle <name>, or lp join <link>)")
+                                                        "yes" if client.have_identity() else "no" if sandboxed else "no (lp login --handle <name>, or lp join <link>)")
     if me and me.get("renamed_from"):
         txt += "\nrenamed from: @%s" % me["renamed_from"]
-    return _out(a, data, txt)
+    _out(a, data, txt)
+    return 1 if acc.get("invalid") else 0       # a key that is not valid is an error for scripts too
 
 
 def cmd_device(a):
@@ -226,15 +234,21 @@ def cmd_space_new(a):
                 % (r["id"], r["visibility"], (" - " + r["note"]) if r.get("note") else "", r["id"]))
 
 
+def who_text(p):
+    """@handle for an account, ~id (device, no account) as it is: never '@~id'."""
+    p = str(p or "")
+    return p if p.startswith("~") or p == "anonymous" else "@" + p.lstrip("@")
+
+
 def cmd_space_members(a):
     r = _reg().get("/v1/spaces/%s/members" % _q(a.id), auth=True)
-    lines = ["%s (owner @%s)" % (a.id, r["owner"])]
+    lines = ["%s (owner %s)" % (a.id, who_text(r["owner"]))]
     for m in r["members"]:
-        lines.append("  @%s  %s" % (m["handle"], m["role"]) if isinstance(m, dict) else "  @%s" % m)
+        lines.append("  %s  %s" % (who_text(m["handle"]), m["role"]) if isinstance(m, dict) else "  %s" % who_text(m))
     for m in r.get("pack_members") or []:
-        lines.append("  @%s  %s of pack %s" % (m["handle"], m["role"], m["pack"]))
+        lines.append("  %s  %s of pack %s" % (who_text(m["handle"]), m["role"], m["pack"]))
     for i in r.get("pending_invites") or []:
-        lines.append("  @%s  invited (%s, %s)" % (i["recipient"], i["kind"], ROLE_OUT.get(i["role"], i["role"])))
+        lines.append("  %s  invited (%s, %s)" % (who_text(i["recipient"]), i["kind"], ROLE_OUT.get(i["role"], i["role"])))
     return _out(a, r, "\n".join(lines))
 
 
@@ -281,8 +295,11 @@ def _drop_local_copy(sid):
         return ""
     changed = [n for n, v in st.items() if n != "_meta" and isinstance(v, dict) and v.get("hash")
                and os.path.isdir(os.path.join(d, n)) and simple.files_hash(os.path.join(d, n)) != v["hash"]]
-    if changed:
-        return "Kept your local copy at %s because you changed %s; delete it when you are done." % (d, ", ".join(sorted(changed)))
+    if changed:                  # kept for the person, but no longer found, listed or run as a pack
+        st["_meta"] = dict(meta, removed=util.now())
+        simple._save_state(d, st)
+        return ("Kept your local copy at %s because you changed %s; it is no longer found or run as a pack. Delete it when you are "
+                "done." % (d, ", ".join(sorted(changed))))
     shutil.rmtree(d, ignore_errors=True)
     return "Removed the downloaded copy (%s)." % d
 
@@ -320,6 +337,9 @@ def cmd_space_web(a):
             raise LpError("You already sign in to LogicPacks on the web, so lp doesn't open the page for you.\n"
                           "Open your space page and sign in (Google, an emailed code or a passkey): %s/u/%s" % (SITE, h or ""))
         raise
+    if r.get("note"):
+        # "Spaces on the web are not open for @h yet": the text said "Your space: <link>" over it (r5-signin-small-wrong-text c)
+        return _out(a, r, "%s\nYour account page, signed in (the link signs this browser in; do not share it):\n  %s" % (r["note"], r["url"]))
     return _out(a, r, "Your space: %s/@%s\nOpen it signed in (the link signs this browser in; do not share it):\n  %s"
                 % (SITE, r["handle"], r["url"]))
 
@@ -404,15 +424,17 @@ def cmd_link(a):
         raise LpError("give a link id: lp link %s <id> (ids: lp link ls)" % a.action)
     if a.action == "log":
         r = _reg().get("/v1/links/%s/log" % _q(a.target), auth=True)
-        lines = ["%s  %s (%s, %s/%s used)" % (r["link"]["id"], r["link"]["target"], r["link"]["status"], r["link"]["uses"],
-                                             r["link"]["max_uses"] or "inf")]
+        lines = ["%s  %s (%s; %s of %s uses)" % (r["link"]["id"], r["link"]["target"], r["link"]["status"], r["link"]["uses"],
+                                                 r["link"]["max_uses"] or "unlimited")]
         for e in r["events"]:
             lines.append("  %s  %-9s %s%s" % (_when(e["at"]), e["action"], e["principal"] if e["principal"].startswith("~") or e["principal"] == "anonymous" else "@" + e["principal"],
                                              ("  (" + e["reason"] + ")") if e.get("reason") else ""))
         return _out(a, r, "\n".join(lines))
     if a.action == "revoke":
         r = _reg().delete("/v1/links/" + _q(a.target))
-        return _out(a, r, "Revoked %s: new joins get not-found. %s" % (r["revoked"], r["note"]))
+        note = re.sub(r"(?i)^\s*new (redeems|joins) get (404|not-found)[.;,]?\s*", "", str(r.get("note") or "")).strip()
+        return _out(a, r, "Revoked %s: the link no longer works for anyone new.%s" % (
+            r["revoked"], (" " + note[:1].upper() + note[1:]) if note else ""))
     raise LpError("lp link create | ls | log <id> | revoke <id>")
 
 
@@ -428,7 +450,12 @@ def join(code_or_url, fetch=True):
             raise LpError("that link is not valid: wrong, expired, used up or revoked. Ask whoever sent it for a new one.")
         raise
     who = ensure_device()
-    r = _reg().post("/v1/links/redeem", {"code": code})
+    try:
+        r = _reg().post("/v1/links/redeem", {"code": code})
+    except LpError as e:
+        if " 404 " in str(e):    # someone used a single-use link a moment before (or it was revoked since it resolved)
+            raise LpError("that link is not valid: wrong, expired, used up or revoked. Ask whoever sent it for a new one.")
+        raise
     out = dict(r, principal=who, title=info.get("title"))
     if r["kind"] in ("space", "pack", "bundle") and fetch:
         from . import simple

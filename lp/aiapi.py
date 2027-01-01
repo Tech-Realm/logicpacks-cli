@@ -12,6 +12,7 @@ import json
 import mimetypes
 import os
 import re
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -90,7 +91,8 @@ def models(kind=None, refresh=False):
                          "unit": m.get("unit"), "price_usd": m.get("price_usd") or {}, "payg_usd": m.get("payg_usd"),
                          "own_key": p[4:] if p.startswith("own:") else None, "pack_key": p[5:] if p.startswith("pack:") else None,
                          "default_resolution": m.get("default_resolution"), "available": m.get("available", True) is not False,
-                         "left_pct": m.get("left_pct"), "note": m.get("unavailable_reason")})
+                         "left_pct": m.get("left_pct"), "note": m.get("unavailable_reason"),
+                         "priority": bool(m.get("priority"))})
         _models.update(at=time.time(), rows=rows, key=id(g), why={k: v for k, v in d.items() if k not in ("object", "data")})
     rows = _models["rows"]
     return [dict(r) for r in rows if kind is None or r["kind"] == kind]
@@ -323,6 +325,18 @@ def sniff(b):
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 
 
+def is_binary(path, probe=8192):
+    """True for a program, an archive or other non-text file: a NUL byte, or more than 2% of the first bytes not UTF-8."""
+    with open(path, "rb") as f:
+        b = f.read(probe)
+    if b"\x00" in b:
+        return True
+    t = b.decode("utf-8", errors="replace")
+    if len(b) == probe:              # a character cut at the end of the probe is no sign of anything
+        t = t[:-1]
+    return bool(t) and t.count("\ufffd") > max(2, len(t) // 50)
+
+
 def file_part(path, max_chars=60000):
     """A text part for a document: PDF text (needs the pypdf package), or a text file. Pictures go through image_part."""
     p = os.path.expanduser(str(path))
@@ -339,9 +353,14 @@ def file_part(path, max_chars=60000):
         r = pypdf.PdfReader(p)
         text = "\n\n".join("[page %d]\n%s" % (i + 1, (pg.extract_text() or "").strip()) for i, pg in enumerate(r.pages))
     else:
+        if is_binary(p):                 # r3-cli-ask-binary-file-upload: refused before anything is sent or charged
+            raise LpError("%s is not a text file, a PDF or a picture, so it was not sent (nothing was charged). Ask about it in words, "
+                          "or send its text (for example: strings %s | head -200 | lp ask \"...\")" % (path, json.dumps(str(path))))
         with open(p, "r", encoding="utf-8", errors="replace") as f:
             text = f.read()
     cut = len(text) > max_chars
+    if cut:                      # the person is told too, not only the model
+        sys.stderr.write("lp: %s is %d characters; only the first %d were sent\n" % (name, len(text), max_chars))
     return {"type": "text", "text": "<file name=%s%s>\n%s\n</file>" % (json.dumps(name), " cut=\"first %d chars\"" % max_chars if cut else "",
                                                                     text[:max_chars])}
 

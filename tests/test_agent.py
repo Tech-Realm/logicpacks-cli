@@ -143,10 +143,24 @@ class AgentTest(unittest.TestCase):
         self.assertIn("tokens left", out)
         self.assertNotIn("$", out.split("Done")[1])
 
+    def test_a_bare_refusal_is_asked_once_more(self):
+        self.fake.script = [{"content": "I'm sorry, but I cannot assist with that request."}, {"content": "Here it is."}]
+        rc, out, _ = self.run_agent(prompt="fix calc.py", auto=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(self.fake.requests), 2)
+        sent = [m for m in self.fake.requests[1]["messages"] if m["role"] == "assistant"]
+        self.assertEqual(sent, [])                 # the refusal is not sent back
+        self.assertIn("Here it is.", out)
+        self.fake.script = [{"content": "I'm sorry, but I cannot assist with that request."}, {"content": "I'm sorry, but I cannot assist with that request."}]
+        rc, out, _ = self.run_agent(prompt="again", auto=True)
+        self.assertEqual(len(self.fake.requests), 4)      # only once per turn
+
     def test_dangerous_steps_need_approval(self):
         self.fake.script = [call("write_file", {"path": "x.txt", "content": "no"}), {"content": "I wanted to write x.txt."}]
-        rc, out, _ = self.run_agent(prompt="write x")
-        self.assertEqual(rc, 0)
+        rc, out, err = self.run_agent(prompt="write x")
+        self.assertEqual(rc, agent.DENIED_EXIT)            # r2-cli-agent-print-denied-exits-zero: a script notices nothing was done
+        self.assertIn("1 step was not run without --auto", err)
+        self.assertIn("--auto", err)
         self.assertFalse(os.path.exists(os.path.join(self.work, "x.txt")))
         tool = [m for m in self.fake.requests[-1]["messages"] if m["role"] == "tool"][0]
         self.assertTrue(tool["content"].startswith("denied"))
@@ -155,6 +169,26 @@ class AgentTest(unittest.TestCase):
         self.run_agent(prompt="look")
         tools = [m["content"] for m in self.fake.requests[-1]["messages"] if m["role"] == "tool"]
         self.assertFalse(any(t.startswith("denied") for t in tools[-2:]), tools)
+
+    def test_denied_steps_in_json(self):
+        self.fake.script = [call("write_file", {"path": "x.txt", "content": "no"}), {"content": "I wanted to write x.txt."}]
+        rc, out, _ = self.run_agent(prompt="write x", json=True)
+        d = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual((rc, d["ok"], len(d["denied"])), (agent.DENIED_EXIT, False, 1))
+        self.assertIn("--auto", d["error"])
+
+    def test_no_task_and_no_folder_are_refused_before_any_call(self):
+        """r3-cli-agent-whitespace-task-charged, r2-cli-agent-cwd-missing-folder-accepted: nothing is sent, nothing saved."""
+        for p in ("", "   ", "\n\t "):
+            with self.assertRaises(agent.LpError) as e:
+                self.run_agent(prompt=p)
+            self.assertIn("no task", str(e.exception))
+        missing = os.path.join(self.work, "nope", "dir")
+        with self.assertRaises(agent.LpError) as e:
+            agent.cmd_agent(ns(cwd=missing, prompt="run pwd", auto=True))
+        self.assertIn("no such folder", str(e.exception))
+        self.assertEqual(self.fake.requests, [])
+        self.assertFalse(os.path.exists(os.path.join(self.home, "agent")) and os.listdir(os.path.join(self.home, "agent")))
 
     def test_interactive_answers(self):
         ui = agent.UI(interactive=True)
@@ -190,6 +224,13 @@ class AgentTest(unittest.TestCase):
                          ["remember the word kiwi", "what word?", "again?"])
         rc, out, _ = self.run_agent(list=True)
         self.assertIn(sid, out)
+        if hasattr(os, "symlink"):              # the same folder through a symlink finds the same sessions (--continue)
+            link = os.path.join(tempfile.mkdtemp(), "link")
+            try:
+                os.symlink(self.work, link)
+            except OSError:
+                return
+            self.assertEqual([x["id"] for x in agent.list_sessions(link)], [sid])
 
     def test_interrupted_tool_round_is_repaired(self):
         s = {"id": "t", "cwd": self.work, "messages": [{"role": "user", "content": "x"}, dict({"role": "assistant"}, **call("bash", {"command": "ls"}))]}
@@ -207,7 +248,8 @@ class AgentTest(unittest.TestCase):
         self.assertIn("Used 2M of 2M tokens.", err)
         self.assertIn("Usage resets: ", err)
         self.assertIn("Apply for an AI grant: https://logicpacks.io/access#grant", err)
-        self.assertIn("Subscription: coming soon", err)
+        self.assertIn("More AI: the plan or pay-as-you-go at https://logicpacks.io/access", err)
+        self.assertNotIn("coming soon", err)
         self.assertNotIn("$", err)
 
     def test_no_tokens_todays_errors(self):
@@ -216,7 +258,8 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(rc, 3)
         self.assertIn("No AI tokens yet.", err)
         self.assertIn("Apply for an AI grant: https://logicpacks.io/access", err)
-        self.assertIn("Subscription: coming soon", err)
+        self.assertIn("More AI: the plan or pay-as-you-go at https://logicpacks.io/access", err)
+        self.assertNotIn("coming soon", err)
         self.fake.script = [(402, {"error": {"message": "out of credits", "code": "out_of_credits", "balance_usd": 0}})]
         rc, _, err = self.run_agent(prompt="hi")
         self.assertIn("No AI tokens left.", err)
@@ -236,7 +279,8 @@ class AgentTest(unittest.TestCase):
         self.assertIn("Today's AI tokens are used up.", err)
         self.assertIn("Usage resets: ", err)
         self.assertIn("Apply for an AI grant: https://logicpacks.io/access?request=ai", err)
-        self.assertIn("Subscription: coming soon", err)
+        self.assertIn("More AI: the plan or pay-as-you-go at https://logicpacks.io/access", err)
+        self.assertNotIn("coming soon", err)
         self.fake.script = [(403, {"error": {"message": "no grant", "code": "not_enabled", "limit": "no_grant", "resets_at": None,
                                              "request_grant_url": "https://logicpacks.io/access?request=ai", "subscription": "coming_soon"}})]
         rc, _, err = self.run_agent(prompt="hi")

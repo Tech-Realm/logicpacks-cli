@@ -1,6 +1,6 @@
 """lp deploy: your frontend and backend on LogicPacks, one URL per app (<app>-<you>.<apps domain>), previews per branch.
 
-Two steps: `lp login` (browser; this computer gets its own LogicPacks key) and `lp deploy`. Inside a LogicPacks machine
+Two steps: `lp login` (browser; this computer gets its own LogicPacks key) and `lp deploy`. Inside a LogicPacks workspace
 only the second. The frontend's build output is hosted by LogicPacks behind Cloudflare's cache (versioned, instant
 rollback); the backend runs on LogicPacks Deploy behind the same host. No Cloudflare account or token is needed.
 Bring your own Cloudflare Pages instead with --cloudflare (then your token stays on this computer, as before).
@@ -17,8 +17,9 @@ Bring your own Cloudflare Pages instead with --cloudflare (then your token stays
   logicpacks deploy settings --size small|medium|large [--always-on|--sleep-when-idle]
   logicpacks deploy stats [app] [--week|--month]   backend calls per day, status codes, latency, top paths, credits
 
-Backends run on compute credits (early access, no payments): 1 credit = 1 app-hour at the smallest size, metered per
-minute while awake; sleeping is free; always-on never sleeps. Free monthly credits for everyone, more for students.
+Backends run on compute credits: 1 credit = 1 app-hour at the smallest size, metered per minute while awake; sleeping is
+free; always-on never sleeps. Credits come with a plan, a grant or a credits code, or pay as you go:
+https://logicpacks.io/access (`logicpacks deploy credits` shows yours).
 """
 import argparse
 import io
@@ -51,8 +52,7 @@ SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "env", "__pycache__", ".py
              ".logicpacks", ".wrangler", ".idea", ".vscode", ".DS_Store"}
 OUT = {"json": False, "log": None}   # log: a function that also gets every progress line (the Python SDK shows them in a notebook)
 STATUS_URL = os.environ.get("LP_STATUS_URL") or "https://status.logicpacks.io/api.json"
-NOTICE = ("Runs on production-grade servers with redundancy: cloud servers take over if our main server goes down. Your data "
-          "is snapshotted; apps fall back to a cached copy. Status: https://status.logicpacks.io")
+NOTICE = "Your data is snapshotted; apps fall back to a cached copy. Status: https://status.logicpacks.io"
 PAID_NOTE = "Paid tier on global servers with priority and higher uptime: join the waitlist with `logicpacks deploy waitlist --paid --email you@x.com`."
 
 
@@ -251,12 +251,47 @@ def lpd(method, path, body=None, raw=None, token=None, timeout=120, auth=True):
             code, d = http(method, API + path, body, dict(h, Authorization="Bearer " + new), raw=raw, timeout=timeout)
     if code >= 300:
         why = d.get("error") or d
-        if d.get("error") == "origin_offline" and d.get("message"):   # our servers are restarting
-            why = "%s. Run the same command again." % str(d["message"]).rstrip(".")
-        e = LpError(str(why) if d.get("kind") in ("launcher_only", "needs_yes") else "LogicPacks Deploy: %s" % why, code=2)      # these are written for the person
+        if d.get("error") == "origin_offline":   # our servers are restarting
+            why = offline_text(d)
+        elif code == 401 and auth:
+            why = refused_text(why, token)
+        e = LpError(str(why) if d.get("kind") in ("launcher_only", "needs_yes") else "%s: %s" % (_service(path), why), code=2)      # these are written for the person
         e.http, e.kind, e.said, e.body = code, d.get("kind"), str(why), d if isinstance(d, dict) else {}
         raise e
     return d
+
+
+def _service(path):
+    """The name an error of the server starts with: GPUs and Deploy share the server, not the words (r2-gpu-cli-small-inconsistencies)."""
+    return "LogicPacks GPU" if str(path).startswith("/v1/gpu") else "LogicPacks Deploy"
+
+
+def offline_text(d):
+    """origin_offline, said for a person: the server's own sentence when it sends one, never the bare code (r5-gpu-origin-offline-raw-code)."""
+    d = d if isinstance(d, dict) else {}
+    if d.get("message"):
+        return "%s. Run the same command again." % str(d["message"]).rstrip(".")
+    s = d.get("retry_after")
+    when = "in about %d s" % s if isinstance(s, int) and not isinstance(s, bool) and 0 < s < 3600 else "in about a minute"
+    return "LogicPacks is being updated, back %s. Run the same command again. Status: https://status.logicpacks.io" % when
+
+
+def refused_text(why, token=None):
+    """A 401: the sign-in on this computer was refused (signed out, revoked, a typo in the env). One way back, the same for lp deploy and
+    lp gpu; never the server's older "deploy login ... a backend is still being built" (r4-gpu-bad-token-deploy-message,
+    r2-signin-whoami-revoked-key-exit-0)."""
+    said = str(why or "").strip()
+    if not said or said.startswith("missing or unknown deploy token") or said == "not allowed":
+        said = "this sign-in is not known (signed out, switched off, or mistyped)."
+    if os.environ.get("LP_MACHINE") and not token:
+        return "%s In a LogicPacks workspace: open a new terminal and run it again." % said
+    try:
+        src = signin_kind().get("from") or ""
+    except Exception:
+        src = ""
+    if src.startswith("env "):
+        return "%s It comes from %s: set a working key there (logicpacks.io/access?tab=keys), or unset it and run `logicpacks login`." % (said, src[4:])
+    return "%s Sign in again: `logicpacks login` (opens the browser)." % said
 
 
 def me(timeout=120):
@@ -366,13 +401,24 @@ def _registry_login(handle):
         return "pack registry: to push packs pick a name with `lp login --handle <name>`"
     h = handle.replace("-", "_")
     try:
+        # A handle that is already on the registry belongs to another computer of this person (or someone else): signing up again
+        # was refused with a 409 and left a pending device request at every code login (r2-deploy-login-registry-409-device-request).
+        from . import client
+        free = client.Registry(timeout=10).get("/v1/handles/check", params={"handle": h}).get("available")
+    except Exception:
+        free = None
+    if free is not True:
+        return ("pack registry: not signed in on this computer%s. To push packs from here: `lp login --handle %s` (on another computer of "
+                "yours, approve it with `lp device approve`)" % (" (@%s is registered already)" % h if free is False else "", h))
+    try:
         import contextlib
         from . import keycmds
         with contextlib.redirect_stdout(io.StringIO()):
             keycmds.login(argparse.Namespace(registry=None, handle=h))
         return "pack registry: @%s" % h
     except Exception as e:
-        return "pack registry: not signed in (%s); run `lp login --handle <name>` to push packs" % str(e)[:120]
+        why = " ".join(str(e).split())             # whole: a cut-off text dropped the command it named (r5-deploy-cli-text-parser-nits a)
+        return "pack registry: not signed in (%s); run `lp login --handle <name>` to push packs" % (why[:400] + ("..." if len(why) > 400 else ""))
 
 
 def redeem_code(code):
@@ -467,18 +513,44 @@ def cmd_credits(a):
         d = lpd("POST", "/v1/credits/apply", {"credits": a.apply, "reason": a.reason})
         return _out(d, d.get("message"))
     d = lpd("GET", "/v1/credits")
-    lines = ["Compute credits: %d (resets to the monthly %d on %s; no rollover; grants carry over)" % (
-        d["balance"], d["monthly_allowance"], d["resets"]),
-        "  burning now: %d/hour%s" % (d["burn_per_hour_now"], ", runs out %s" % d["runs_out_at_current_rate"]
-                                       if d.get("runs_out_at_current_rate") else " (everything asleep)")]
+    return _out(d, credits_text(d))
+
+
+def _cr(n):
+    """1 credit, 2 credits."""
+    return "%s credit%s" % (n, "" if n == 1 else "s")
+
+
+def _used_ref(k):
+    """A row of used_this_month as a person knows it: "machine:<id>" is a workspace (r3-deploy-env-credits-error-texts)."""
+    m = re.match(r"^machine:(\S+)$", str(k))
+    return "workspace %s" % m.group(1) if m else str(k)
+
+
+def credits_text(d):
+    """lp deploy credits. A plan with no monthly credits never reads as if the balance "resets to the monthly 0" (r2-deploy-credits-reset-text-contradicts)."""
+    monthly = d.get("monthly_allowance") or 0
+    if monthly:
+        head = "Compute credits: %d (your plan adds %d on %s; unused monthly credits don't roll over; grants and codes carry over)" % (
+            d["balance"], monthly, d.get("resets") or "-")
+    else:
+        head = "Compute credits: %d (grants, codes and pay as you go; they carry over)" % d["balance"]
+    lines = [head]
+    if d.get("left"):
+        lines.append("  plan hours: %s; awake apps use these first%s" % (d["left"], ", renewed %s" % d["resets"] if d.get("resets") else ""))
+    lines.append("  burning now: %s/hour%s" % (_cr(d["burn_per_hour_now"]), ", runs out %s at this rate" % d["runs_out_at_current_rate"]
+                                              if d.get("runs_out_at_current_rate") else " (everything asleep)"))
     if d.get("burn_per_hour_always_on"):
-        lines.append("  always-on alone: %d/hour, runs out %s" % (d["burn_per_hour_always_on"], d["runs_out_always_on_only"]))
+        lines.append("  always-on alone: %s/hour, runs out %s" % (_cr(d["burn_per_hour_always_on"]), d["runs_out_always_on_only"]))
     for k, v in sorted((d.get("used_this_month") or {}).items()):
-        lines.append("  used this month: %-30s %d" % (k, v))
+        lines.append("  used this month: %-30s %d" % (_used_ref(k), v))
     lines.append("  sizes: " + ", ".join("%s %s vCPU/%s = %d/h" % (k, v["cpus"], v["ram"], v["credits_per_hour"])
                                         for k, v in d["sizes"].items()))
-    lines.append("  need more? " + d["more"])
-    return _out(d, "\n".join(lines) + _note_line(d.get("included_note")))
+    more = str(d.get("more") or "")
+    if "pay as you go" not in more.lower():       # the server's older line names codes only (r2-billing-deploy-help-no-payments-stale)
+        more = "pay as you go, a plan or a credits code: https://logicpacks.io/access"
+    lines.append("  need more? " + more)
+    return "\n".join(lines) + _note_line(d.get("included_note"))
 
 
 def cmd_stats(a):
@@ -506,12 +578,26 @@ def cmd_settings(a):
         body["size"] = a.size
     if a.always_on is not None:
         body["always_on"] = a.always_on
-    if not body:
-        raise LpError("pass --size small|medium|large and/or --always-on / --sleep-when-idle")
-    d = lpd("POST", "/v1/apps/%s/settings" % _app_for(a), body)
-    text = "%s: size %s (%d credits/hour while awake), %s" % (d["app"], d["size"], d["credits_per_hour_awake"],
-                                                           "always-on" if d["always_on"] else "sleeps after 10 min idle")
-    return _out(d, text + _note_line(d.get("included_note")))
+    name = _app_for(a)
+    if not body:          # no flags: what it is set to now, and how to change it (r4-deploy-cli-misleading-messages 3)
+        b = lpd("GET", "/v1/apps/%s" % name)
+        d = {"app": name, "size": b.get("size") or "small", "always_on": bool(b.get("always_on")),
+             "credits_per_hour_awake": b.get("credits_per_hour_awake", 1)}
+        return _out(d, _settings_line(d) + _note_line(b.get("included_note")) +
+                    "\nChange it: logicpacks deploy settings --size small|medium|large and/or --always-on / --sleep-when-idle")
+    d = lpd("POST", "/v1/apps/%s/settings" % name, body)
+    text = _settings_line(d) + _note_line(d.get("included_note"))
+    if d.get("always_on") and body.get("always_on"):
+        # what always-on costs, as the web Settings dialog says it (r2-deploy-always-on-no-cost-warning)
+        text += ("\nAlways-on never sleeps: about %s a day at this size (24 x %s/hour), unless it is your plan's included always-on app. "
+                 "Places for always-on apps are limited. Back to sleeping when idle: logicpacks deploy settings --sleep-when-idle"
+                 % (_cr(24 * int(d.get("credits_per_hour_awake") or 1)), _cr(d.get("credits_per_hour_awake") or 1)))
+    return _out(d, text)
+
+
+def _settings_line(d):
+    return "%s: size %s (%s/hour while awake), %s" % (d["app"], d["size"], _cr(d["credits_per_hour_awake"]),
+                                                    "always-on" if d["always_on"] else "sleeps after 10 min idle")
 
 
 def _note_line(note):
@@ -619,13 +705,22 @@ def _found_files(d):
     return ", ".join(hit) if hit else "none of the build files it knows"
 
 
+FE_DIRS = (".", "frontend", "web", "client", "site", "app", "ui")
+BE_DIRS = (".", "backend", "api", "server")
+
+
+def _looked_in():
+    """The folders detect() looks in, for the message when it finds nothing (r2-deploy-cli-text-nits 6)."""
+    return [d for d in FE_DIRS + BE_DIRS if d != "."]
+
+
 def detect(root):
     fe = be = None
-    for sub in (".", "frontend", "web", "client", "site", "app", "ui"):
+    for sub in FE_DIRS:
         d = os.path.normpath(os.path.join(root, sub))
         if os.path.isdir(d) and not fe:
             fe = frontend_at(d)
-    for sub in (".", "backend", "api", "server"):
+    for sub in BE_DIRS:
         d = os.path.normpath(os.path.join(root, sub))
         if os.path.isdir(d) and not be:
             be = backend_at(d)
@@ -658,8 +753,22 @@ def save_conf(root, c):
         f.write("\n")
 
 
+APP_RE = re.compile(r"^[a-z][a-z0-9-]{1,23}$")        # the server's rule for app names (deployd NAME_RE, no "--")
+RESERVED_APPS = {"www", "api", "app", "admin", "root", "deploy", "status", "logicpacks", "techrealm", "mail", "ftp", "ns1", "ns2",
+                 "panel", "webmail", "smtp", "imap", "pop", "mx", "autodiscover", "autoconfig", "cpanel", "whm",
+                 "cloudflare", "login", "auth", "billing", "support", "help", "docs", "static", "cdn", "test"}   # deployd RESERVED
+
+
 def app_name(root, a=None, conf=None):
-    n = (a and getattr(a, "app", None)) or (conf or {}).get("app") or os.path.basename(os.path.abspath(root))
+    given = a and getattr(a, "app", None)
+    if given:
+        # A name given with --app is used as typed or refused: '../vqf', 'R2VF' or a 70-char paste became another app's name, and
+        # `deploy delete --app` could hit an app that was never typed (r2-deploy-app-name-silently-rewritten).
+        if not APP_RE.match(given) or "--" in given:
+            raise LpError("app name %r: app names are 2-24 chars: lowercase letters, digits, single dashes, starting with a letter. "
+                          "Nothing was changed." % given[:80], code=2)
+        return given
+    n = (conf or {}).get("app") or os.path.basename(os.path.abspath(root))
     n = re.sub(r"[^a-z0-9-]+", "-", n.lower()).strip("-")
     n = re.sub(r"-{2,}", "-", n)[:24].strip("-")
     if not re.match(r"^[a-z]", n or ""):
@@ -869,12 +978,38 @@ def deploy_backend(be, name, branch, start=None, wait=True, size=None, always_on
     return r
 
 
+def _transient(e):
+    """An answer that says nothing about the deploy itself: the edge or our servers were slow or restarting, or no answer at all."""
+    h = getattr(e, "http", None)
+    if h is None:      # no HTTP answer at all: the connection failed or broke off
+        return str(e) == util.CUT or str(e).startswith(("cannot reach ", "cannot read the answer"))
+    return h >= 500 or h == 429 or getattr(e, "said", "") == "slow" or (getattr(e, "body", None) or {}).get("error") == "origin_offline"
+
+
+# How long lp follows a backend deploy. The server stops an image build after 40 minutes (then the health check, up to 90 s, and maybe a
+# queue): lp must not give up first (it did at 20 min, while the build went on). The server may say its own limit ("wait_secs").
+FOLLOW_SECS = 3000
+
+
 def _follow(d):
     """Poll a release until it is live or failed: the result of our own deploy, or of the running one we joined."""
-    t0, last, said = time.time(), None, time.time()
-    while time.time() - t0 < 1200:
+    t0, last, said, blips = time.time(), None, time.time(), 0
+    env = os.environ.get("LP_DEPLOY_WAIT_SECS", "")
+    limit = int(env) if env.isdigit() and int(env) > 0 else FOLLOW_SECS
+    while time.time() - t0 < limit:
         time.sleep(3)
-        r = lpd("GET", d["poll"])
+        try:
+            r = lpd("GET", d["poll"])
+            blips = 0
+        except LpError as e:
+            # a slow or restarting edge/origin answers one poll with an error ("slow", "origin_offline", 5xx, no answer): the
+            # deploy goes on on the server, so keep following it; only a run of them (about 2 min) ends lp
+            if not _transient(e) or blips >= 40:
+                raise
+            blips += 1
+            continue
+        if _num(r.get("wait_secs")) and not env.isdigit():
+            limit = max(limit, float(r["wait_secs"]) + 120)
         if r["status"] != last:
             say("  backend: %s" % r["status"])
             last, said = r["status"], time.time()
@@ -886,7 +1021,7 @@ def _follow(d):
             return {"url": r["url"], "release": r["n"], "branch": r["branch"], "runtime": r.get("runtime"), "start": r.get("start")}
         if r["status"] == "failed":
             raise LpError("backend deploy failed:\n%s" % (r.get("log") or "")[-3000:])
-    raise LpError("backend deploy is still running; check `logicpacks deploy status`")
+    raise LpError("backend deploy is still running after %d min; check `logicpacks deploy status`" % (limit // 60))
 
 
 # ------------------------------------------------------------------ commands
@@ -1010,6 +1145,8 @@ def _used(d):
 
 def _apps_text(d):
     if not d["apps"]:
+        if d.get("max") == 0:     # a guest: `lp deploy` would only be refused (r2-guest-lp-deploy-stale-help)
+            return "No apps: this account has no app slots. Sign in with Google or email to deploy your own app: https://logicpacks.io/m"
         return "No apps yet (%s). Deploy this folder: lp deploy" % _used(d)
     rows = [("APP", "STATE", "SIZE", "LAST DEPLOY", "FROM", "URL")]
     rows += [(r["app"] or "-", r["state"] + (" (last build failed)" if r["last_failed"] and r["state"] != "failed" else ""), r["size"] or "-", _ago(r["last_deploy"]), _from(r["source"]), r["url"] or "-") for r in d["apps"]]
@@ -1038,10 +1175,18 @@ def new_app_notice(name, a, conf):
     names = [r["app"] for r in d["apps"]]
     if name in names:
         return
+    # Refused before anything is uploaded, in the server's words: a reserved name, and an account with no app slots at all (a guest
+    # workspace), which was told only after the upload (r5-deploy-cli-text-parser-nits d, r2-guest-lp-deploy-stale-help).
+    if name in RESERVED_APPS:
+        raise LpError("the app name %s is reserved on the app domain; pick another: lp deploy --app NAME. Nothing was uploaded." % name, code=2)
+    if d["max"] == 0:
+        raise LpError("this account has no app slots (%s). Sign in with Google or email to deploy your own app: https://logicpacks.io/m. "
+                      "Nothing was uploaded." % ("a guest" if (os.environ.get("LP_HANDLE") or "").startswith("guest-") else _used(d)), code=2)
     if d["max"] is not None and d["used"] >= d["max"]:   # the server refuses it and says what to delete
         msg = "New app: \"%s\" needs a free app slot (%s now)." % (name, _used(d))
-    else:
-        msg = "New app: this deploy creates \"%s\" and uses one of your app slots (%s now)." % (name, _used(d))
+    else:                # the count after this deploy: "1 of 3 now" read wrong for the app that was being made (r2-deploy-cli-text-nits 4)
+        after = dict(d, used=d["used"] + 1)
+        msg = "New app: this deploy creates \"%s\" and uses one of your app slots (%s after it)." % (name, _used(after))
     if names:
         msg += "\nTo update an app you already have, use --app NAME (%s)." % ", ".join(names[:10] + (["..."] if len(names) > 10 else []))
     if OUT["json"]:
@@ -1173,9 +1318,9 @@ def cmd_deploy(a):
     if conf.get("backend_dir") and not a.frontend_only:
         be = backend_at(os.path.join(root, conf["backend_dir"])) or be
     if not fe and not be:
-        raise LpError("nothing to deploy found in ., frontend/, web/, backend/ or api/ (found: %s).\nFix: a frontend (Vite / static / "
+        raise LpError("nothing to deploy found in . or %s (found: %s).\nFix: a frontend (Vite / static / "
                       "Next static export) or a backend: Go, Rust, Rails, Django, FastAPI / Flask, Express & co., Bun, Deno, or a Procfile "
-                      "with its language's build file" % _found_files(root))
+                      "with its language's build file" % (", ".join(d + "/" for d in _looked_in()), _found_files(root)))
     if fe and fe.get("error"):
         raise LpError(fe["error"])
     name = app_name(root, a, conf)
@@ -1218,6 +1363,13 @@ def cmd_deploy(a):
     if res.get("backend"):
         lines.append("  backend   %s   (LogicPacks Deploy, release %s%s)" % (res["backend"]["url"], res["backend"]["release"],
                      "; same host: paths the site does not have go to the backend" if f.get("hosted") else ""))
+    if (res.get("backend") or {}).get("joined"):
+        # The release that went live is the deploy that was already running, not these files: a CI job that exits 0 here reports a
+        # deploy that never happened (r4-deploy-concurrent-deploy-false-success). Exit 3: run it again.
+        lines.append("NOT deployed: the backend that is live is from the deploy that was already running; your files were not sent. "
+                     "Run logicpacks deploy again.")
+        _out(res, "\n".join(lines))
+        return 3
     return _out(res, "\n".join(lines))
 
 
@@ -1263,7 +1415,7 @@ def cmd_status(a):
                                            "env": d["environment"], "url": d["url"], "status": (d.get("latest_stage") or {}).get("status")} for d in deps]}
         except LpError as e:
             out["frontend"] = {"error": str(e)[:200]}
-    if missing and not a.app and not (out.get("frontend") or {}).get("url"):   # this folder is not a deployed app: show them all
+    if missing and not getattr(a, "app", None) and not (out.get("frontend") or {}).get("url"):   # this folder is not a deployed app: show them all
         d = list_apps()
         return _out(dict(out, **d), "This folder is not a deployed app. Your apps:\n\n" + _apps_text(d) if d["apps"] else _apps_text(d))
     th.join(8)
@@ -1275,9 +1427,9 @@ def cmd_status(a):
     b = out.get("backend") or {}
     print("%s" % name)
     if b.get("size"):
-        print("  backend size %s (%d credits/hour while awake), %s; %d credits used this month" % (
-            b["size"], b.get("credits_per_hour_awake", 1), "always-on" if b.get("always_on") else "sleeps after 10 min idle",
-            b.get("credits_used_this_month", 0)))
+        print("  backend size %s (%s/hour while awake), %s; %s used this month" % (
+            b["size"], _cr(b.get("credits_per_hour_awake", 1)), "always-on" if b.get("always_on") else "sleeps after 10 min idle",
+            _cr(b.get("credits_used_this_month", 0))))
     for d in b.get("deployments") or []:
         print("  backend  %-10s %-8s release %-3s %s" % (d["branch"], d["state"], d["release"], d["url"]))
     if b.get("domains"):
@@ -1378,7 +1530,9 @@ def cmd_delete(a):
     if getattr(a, "hostname", None):
         raise LpError("--hostname goes only with --cloudflare-only", code=2)
     if not a.yes:
-        what = "the %s preview of %s" % (a.branch, name) if a.branch else "ALL of %s (backend deployments, env, data, custom domains; frontend project with --frontend)" % name
+        # the hosted site goes with the app; --frontend is only for a Pages project in the person's own Cloudflare (r5-deploy-delete-raw-json-and-prompt)
+        what = "the %s preview of %s" % (a.branch, name) if a.branch else ("ALL of %s (its site, backend deployments, env, data and custom domains%s)"
+                                                                         % (name, "; with --frontend also its Pages project in your Cloudflare" if a.frontend else ""))
         if not sys.stdin.isatty():   # a script, CI or an AI agent: nobody was asked, so nothing is deleted without --yes
             raise LpError("lp deploy delete would delete %s, and there is no terminal to ask in. Nothing was deleted. "
                           "To delete it anyway: lp deploy delete --app %s%s --yes" % (what, name, " --branch %s" % a.branch if a.branch else ""), code=2)
@@ -1418,12 +1572,33 @@ def cmd_delete(a):
                 failed.append({"what": "the Pages project %s" % name, "error": str(e)[:200]})
     if failed:
         out["failed"] = failed
-    _out(out, json.dumps(out, indent=1))
+    gone = (out.get("backend") or {}).get("deleted")
+    if a.branch and isinstance(gone, list) and not gone:
+        # nothing had that name: not a success (r2-deploy-cli-text-nits 5, r2-deploy-cli-messages-noop-delete-rollback-slots)
+        raise LpError("%s has no preview %s: nothing was deleted. Its previews: lp deploy status --app %s" % (name, a.branch, name), code=1)
+    _out(out, _deleted_text(name, a, out))
     if failed:
         sys.stderr.write("lp: the app %s is deleted. Domains removed from your Cloudflare account: %s. Not removed: %s. Remove these in your "
                          "Cloudflare dashboard.\n" % (name, ", ".join(out["domains_removed"]) or "none", "; ".join("%s (%s)" % (f["what"], f["error"]) for f in failed)))
         return 1
     return 0
+
+
+def _deleted_text(name, a, out):
+    """What lp deploy delete did, for a person (it printed the JSON, also without --json: r1-deploy-delete-raw-json-whoami-signin)."""
+    if out.get("not_found"):
+        return "%s: no such app on this LogicPacks account; nothing was deleted." % name
+    if a.branch:
+        lines = ["Deleted the %s preview of %s." % (a.branch, name)]
+    else:
+        lines = ["Deleted %s: its site, backend deployments, env and data." % name]
+        if out.get("domains_removed"):
+            lines.append("Domains removed from your Cloudflare account: %s" % ", ".join(out["domains_removed"]))
+    if (out.get("frontend") or {}).get("deleted"):
+        lines.append("Deleted the Pages project %s in your Cloudflare account." % out["frontend"]["deleted"])
+    elif (out.get("frontend") or {}).get("skipped"):
+        lines.append("Pages project: %s" % out["frontend"]["skipped"])
+    return "\n".join(lines)
 
 
 def _delete_cloudflare_only(a, name):
@@ -1486,12 +1661,64 @@ def cmd_stop_start(a):
                           "(lp deploy delete; in a LogicPacks workspace: Deployments on your launcher). To go back to an earlier version: "
                           "lp deploy rollback." % (name, a.dcmd), code=2)
         raise
-    return _out(d, "%s: %s" % (d["branch"], d["state"]))
+    if a.dcmd == "stop" and not a.branch and d.get("branch") == "main" and "previews_stopped" not in d:
+        d["previews_stopped"], d["previews_left"] = _stop_previews(name)     # a server from before the kill switch stopped previews too
+    text = "%s: %s" % (d["branch"], d["state"])
+    if d.get("previews_stopped"):
+        text += "\npreviews stopped too: %s (start one with: lp deploy start --branch <name>)" % ", ".join(d["previews_stopped"])
+    if d.get("previews_left"):
+        text += ("\nstill running, NOT stopped: %s. They run with the app's env and secrets: lp deploy stop --branch <name> for each"
+                 % ", ".join(d["previews_left"]))
+    return _out(d, text)
+
+
+def _stop_previews(name):
+    """The kill switch on a server that stops only production: stop each preview backend that runs or sleeps, one by one.
+    -> (stopped, left running). r3-deploy-stop-leaves-previews-running."""
+    try:
+        deps = lpd("GET", "/v1/apps/%s" % name).get("deployments") or []
+    except LpError:
+        return [], ["(could not list the previews: lp deploy status)"]
+    stopped, left = [], []
+    for x in deps:
+        b = x.get("branch")
+        if not b or b == "main" or x.get("state") not in ("running", "sleeping"):
+            continue
+        try:
+            lpd("POST", "/v1/apps/%s/stop?branch=%s" % (name, urllib.parse.quote(b)))
+            stopped.append(b)
+        except LpError:
+            left.append(b)
+    return sorted(stopped), sorted(left)
 
 
 def _envq(a):
     b = getattr(a, "branch", None)
     return "?branch=%s" % urllib.parse.quote(b) if b else ""
+
+
+ENV_RESERVED = ("PORT", "PYTHONPATH", "HOME")      # set by LogicPacks Deploy itself (deployd env POST)
+
+
+def _env_name_ok(k):
+    """The server's rule for env names, said before anything is sent: a reserved name is not a "bad" one, and an empty name is
+    named as empty (r2-deploy-cli-text-nits 3, r4-deploy-cli-misleading-messages 1)."""
+    if not k:
+        raise LpError("a KEY is missing before '=': use KEY=VALUE. Nothing was changed.", code=2)
+    if k in ENV_RESERVED:
+        raise LpError("%s is set by LogicPacks Deploy itself (reserved: %s); pick another name. Nothing was changed." % (k, ", ".join(ENV_RESERVED)), code=2)
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$", k):
+        raise LpError("%r is not an env name: letters, digits and _, not starting with a digit, at most 64. Nothing was changed." % k[:70], code=2)
+
+
+def _has_branch(name, branch):
+    """Is a preview of that branch deployed (backend or site)? True when it can't be told."""
+    try:
+        b = lpd("GET", "/v1/apps/%s" % name)
+    except LpError:
+        return True
+    rows = (b.get("deployments") or []) + ((b.get("site") or {}).get("sites") or [])
+    return any(r.get("branch") == branch for r in rows)
 
 
 def _env_set_file(name, path, q=""):
@@ -1513,19 +1740,34 @@ def cmd_env(a):
         d = lpd("GET", "/v1/apps/%s/env%s" % (name, q))
         own = set(d.get("branch_keys") or [])
         text = "\n".join(k + ("   (this preview's own)" if k in own else "") for k in d["keys"]) or "(no env vars)"
-        return _out(d, ("branch %s:\n" % d["branch"] if d.get("branch") else "") + text)
+        head = ""
+        if d.get("branch"):
+            head = "branch %s:\n" % d["branch"]
+            if d["branch"] not in PROD and not _has_branch(name, d["branch"]):   # not as if that preview existed (r4-deploy-cli-misleading-messages 2)
+                head = "branch %s (no such preview is deployed yet; these are the values it would start with):\n" % d["branch"]
+        return _out(d, head + text)
     if a.ecmd == "set":
         kv = {}
         for item in a.pairs:
             if "=" not in item:
-                raise LpError("use KEY=VALUE")
+                raise LpError("use KEY=VALUE (got %r). Nothing was changed." % item[:40], code=2)
             k, v = item.split("=", 1)
+            _env_name_ok(k)
             kv[k] = v
         if a.env_file:
             _env_set_file(name, a.env_file, q)
         d = lpd("POST", "/v1/apps/%s/env%s" % (name, q), {"set": kv, "restart": not a.no_restart})
     else:
-        d = lpd("POST", "/v1/apps/%s/env%s" % (name, q), {"unset": a.pairs, "restart": not a.no_restart})
+        # a key that is not set: said, and the app is not restarted for nothing (r3-deploy-env-credits-error-texts, r5-deploy-delete-raw-json-and-prompt)
+        have = lpd("GET", "/v1/apps/%s/env%s" % (name, q))
+        known = set(have.get("keys") or []) | set(have.get("branch_keys") or [])
+        missing = [k for k in a.pairs if k not in known]
+        if missing and len(missing) == len(a.pairs):
+            raise LpError("not set on %s%s: %s. Nothing was changed or restarted (lp deploy env ls shows the keys)."
+                          % (name, " (branch %s)" % a.branch if getattr(a, "branch", None) else "", ", ".join(missing)), code=1)
+        if missing:
+            sys.stderr.write("lp: not set, skipped: %s\n" % ", ".join(missing))
+        d = lpd("POST", "/v1/apps/%s/env%s" % (name, q), {"unset": [k for k in a.pairs if k in known], "restart": not a.no_restart})
     return _out(d, "env keys%s: %s%s%s" % (" (branch %s)" % d["branch"] if d.get("branch") else "", ", ".join(d["keys"]) or "-",
                                            ("  (restarted: %s)" % ", ".join(d["restarted"])) if d.get("restarted") else "",
                                            ("  (at their next start: %s)" % ", ".join(d["next_start"])) if d.get("next_start") else ""))
@@ -2471,10 +2713,33 @@ def cmd_ci_key(a, root, name):
     return _out({"workflow": p, "secret": "LOGICPACKS_API_KEY", "secrets_set": bool(a.set_secrets)}, "\n".join(lines))
 
 
+def _plain(v):
+    if isinstance(v, dict):
+        return ", ".join("%s %s" % (k, _plain(x)) for k, x in v.items() if x not in (None, "", [], {})) or "-"
+    if isinstance(v, (list, tuple)):
+        return ", ".join(_plain(x) for x in v) or "-"
+    return str(v)
+
+
+def whoami_text(d):
+    """`lp deploy whoami` for a person: lines, not the JSON (that is --json)."""
+    lines = ["@%s%s" % (d.get("handle") or "?", " (%s)" % d["tier"] if d.get("tier") else "")]
+    shown = {"handle", "tier"}
+    for k, label in (("credits", "credits"), ("left", "left"), ("apps", "apps"), ("app_domain", "app domain"),
+                     ("token_scope", "signed in as"), ("cloudflare", "cloudflare")):
+        if d.get(k) not in (None, "", [], {}):
+            lines.append("  %-14s %s" % (label + ":", _plain(d[k])))
+        shown.add(k)
+    for k in sorted(d):
+        if k not in shown and d[k] not in (None, "", [], {}):
+            lines.append("  %-14s %s" % (k.replace("_", " ") + ":", _plain(d[k])))
+    return "\n".join(lines)
+
+
 def cmd_whoami(a):
     d = dict(me())
     d["cloudflare"] = "token in local vault" if secret(CF_KEY, ["CLOUDFLARE_API_TOKEN"]) else "not set"
-    return _out(d, json.dumps(d, indent=1))
+    return _out(d, whoami_text(d))
 
 
 # ------------------------------------------------------------------ parser
@@ -2499,11 +2764,13 @@ def add_parsers(sub):
                                       "branch, env, domains, logs, rollback, CI; --cloudflare: frontend to your own Pages",
                        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--app", help="app name (default: folder name, then .logicpacks/deploy.json)")
-    common.add_argument("--json", action="store_true")
+    # SUPPRESS: `deploy --json env ls` / `deploy --app x status` keep what was given before the subcommand (the subcommand's own default
+    # overwrote it, and plain text came out: r5-deploy-cli-text-parser-nits c)
+    common.add_argument("--app", default=argparse.SUPPRESS, help="app name (default: folder name, then .logicpacks/deploy.json)")
+    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
     x.add_argument("--app")
     x.add_argument("--json", action="store_true")
-    x.add_argument("--branch", help="default: current git branch (main/master = production)")
+    x.add_argument("--branch", help="default: current git branch (main, master or production = production)")
     x.add_argument("--frontend-only", action="store_true")
     x.add_argument("--backend-only", action="store_true")
     x.add_argument("--start", help="backend start command (default: detected; must listen on $PORT)")
@@ -2529,13 +2796,13 @@ def add_parsers(sub):
     s.add_parser("ls", aliases=["list"], parents=[common], help="all your apps: URL, state, size, last deploy, app slots used")
     for n, h in (("status", "frontend + backend deployments and URLs (a folder that is not an app: all your apps)"), ("logs", "backend logs"),
                  ("rollback", "previous release (backend) and previous Pages deployment (frontend)"),
-                 ("delete", "delete a preview (--branch) or the whole app"), ("stop", "kill switch: stop a backend"),
+                 ("delete", "delete a preview (--branch) or the whole app"), ("stop", "kill switch: stop the app's backends, production and its previews (--branch: that one only)"),
                  ("start", "start a stopped backend"), ("whoami", "your LogicPacks Deploy account and credits")):
         y = s.add_parser(n, parents=[common], help=h)
         y.add_argument("--branch")
         y.add_argument("--path", default=".")
         if n == "logs":
-            y.add_argument("--tail", type=int, default=200)
+            y.add_argument("--tail", type=_lines, default=200, help="the last N lines (1-2000, default 200)")
         if n == "rollback":
             y.add_argument("--to", type=int, help="backend release number")
             y.add_argument("--site-to", type=int, help="frontend (site) release number")
@@ -2599,6 +2866,17 @@ def add_parsers(sub):
     y.set_defaults(fn=lambda a: __import__("lp.plan", fromlist=["x"]).cmd(argparse.Namespace(plan_cmd="always-on", app=a.app, json=a.json)))
 
 
+def _lines(v):
+    """--tail N: a whole number 1-2000 (-5 printed every line: r2-deploy-cli-text-nits 8)."""
+    try:
+        n = int(v)
+    except ValueError:
+        n = 0
+    if not 1 <= n <= 2000:
+        raise argparse.ArgumentTypeError("--tail is the number of lines, 1-2000 (got %s)" % v)
+    return n
+
+
 def _sizes(p):
     p.add_argument("--size", choices=["small", "medium", "large"],
                    help="backend size: small 0.25 vCPU/256 MB = 1 credit/hour awake, medium 2/h, large 4/h")
@@ -2616,7 +2894,7 @@ MCP_TOOLS = [
     {"name": "deploy", "annotations": dict(_ACT, title="Deploy"),
      "description": "Deploy the repo at `path`: frontend (Vite/static/Next static export; built here) hosted by LogicPacks and "
                     "backend (FastAPI/Flask/Express) on LogicPacks Deploy, both at one URL <app>-<handle>.<apps domain>. "
-                    "main/master = production, other branches = preview URLs. Needs a sign-in first: deploy_signin (inside a "
+                    "main, master or production = production, other branches = preview URLs. Needs a sign-in first: deploy_signin (inside a "
                     "LogicPacks workspace nothing). cloudflare=true sends the frontend to the user's own Pages instead. Returns the URL.",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S, "frontend_only": _B, "backend_only": _B,
                                                       "cloudflare": _B, "root": _S,
@@ -2649,9 +2927,16 @@ MCP_TOOLS = [
      "description": "Roll back to the previous good release: backend and frontend (instant).",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S, "to": {"type": "integer"}}}},
     {"name": "deploy_delete", "annotations": dict(_ACT, destructiveHint=True, title="Delete deployment"),
-     "description": "Delete a preview (branch) or the whole app (backend; frontend=true also deletes the Pages project). Ask first. "
+     "description": "Delete a preview (branch) or the whole app: its site, backend, env and data (frontend=true also deletes a Pages project in "
+                    "the user's own Cloudflare, for apps deployed with cloudflare=true). Ask first. "
                     "Inside a LogicPacks workspace only previews deployed from that workspace; a whole app needs its owner: Deployments on https://logicpacks.io/m.",
      "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S, "frontend": _B}}},
+    {"name": "deploy_stop", "annotations": dict(_ACT, title="Stop a backend"),
+     "description": "Kill switch: stop the app's backend now (branch: one preview; default main). It stops using credits; deploy_start starts it again.",
+     "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S}}},
+    {"name": "deploy_start", "annotations": dict(_ACT, title="Start a backend"),
+     "description": "Start a stopped backend of the app again (branch: one preview; default main). It uses credits while awake.",
+     "inputSchema": {"type": "object", "properties": {"path": _S, "app": _S, "branch": _S}}},
     {"name": "deploy_env_set", "annotations": dict(_ACT, title="Set env"),
      "description": "Set (or unset) the backend's runtime env vars on its box; restarts it. Values are the app's runtime secrets "
                     "and live on the app's box. Prefer env_file (e.g. .env) so values do not pass through the chat.",
@@ -2783,6 +3068,11 @@ def mcp_handlers(M):
         return M._json(["deploy", "delete", "--yes"] + base(a) + (["--branch", a["branch"]] if a.get("branch") else []) +
                        (["--frontend"] if a.get("frontend") else []), cwd=cwd(a))
 
+    def stop_start(cmd):
+        def go(a):
+            return M._json(["deploy", cmd] + base(a) + (["--branch", a["branch"]] if a.get("branch") else []), cwd=cwd(a))
+        return go
+
     def env(a):
         out = {}
         br = ["--branch", a["branch"]] if a.get("branch") else []
@@ -2821,4 +3111,4 @@ def mcp_handlers(M):
         return M._json(["deploy", "ci"] + base(a) + (["--set-secrets"] if a.get("set_secrets") else []), cwd=cwd(a))
     return {"deploy": dep, "deploy_login_link": link, "deploy_signup": signup, "deploy_signin": signin, "deploy_status": st, "deploy_logs": logs,
             "deploy_rollback": rb, "deploy_delete": dl, "deploy_env_set": env, "deploy_domain": dom, "deploy_ci": ci, "cloudflare_login": cfl,
-            "deploy_credits": cr, "deploy_stats": stats}
+            "deploy_credits": cr, "deploy_stats": stats, "deploy_stop": stop_start("stop"), "deploy_start": stop_start("start")}

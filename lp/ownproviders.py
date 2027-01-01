@@ -168,7 +168,9 @@ def _where(provider):
         return x["base"], x["auth"], x["vault"]
     ep = endpoints().get(p)
     if not ep:
-        raise LpError("no own key for %s (lp keys own add %s)" % (provider, provider))
+        # a name that is no provider is an endpoint of one's own: `lp keys own add qamock` only failed again (r3-keys-own-rm-stale-default-model)
+        raise LpError("no own key for %s (%s)" % (provider, "lp keys own add %s" % p if p in PROVIDERS or p in ALIASES else
+                                                     "an endpoint of your own: lp keys own add custom --name %s --base-url URL" % p))
     return check_base_url(ep["base_url"], resolve=True), "bearer", vault_name(CUSTOM, p)
 
 
@@ -181,10 +183,17 @@ def _key(vname):
 
 
 def _redact(text, key):
-    text = str(text)
-    if key and len(key) >= 6:
-        text = text.replace(key, "(your key)")
-    return text
+    """Provider text made safe to print: no piece of the key (nor the provider's own mask of it), no terminal escapes."""
+    from .util import scrub_keys, term_safe
+    return term_safe(scrub_keys(text, key))
+
+
+# The ids the gateway keeps (gateway/store.py MODEL_RE): anything else an endpoint lists is dropped, never printed or stored.
+MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$")
+
+
+def good_ids(ids):
+    return sorted({str(m) for m in ids or [] if isinstance(m, str) and MODEL_RE.match(m)})
 
 
 def _req(method, base, path, auth, key, body=None, timeout=60):
@@ -216,7 +225,7 @@ def list_remote(base, auth, key, timeout=20):
         except ValueError:
             raise LpError("%s/models did not answer with JSON: is it an OpenAI-compatible base (often ending in /v1)?" % base)
     rows = d.get("data") if isinstance(d, dict) else d
-    return sorted({str(m.get("id")) for m in rows or [] if isinstance(m, dict) and m.get("id")})[:500]
+    return good_ids(m.get("id") for m in rows or [] if isinstance(m, dict))[:500]
 
 
 def add_custom(name, base_url, key):
@@ -307,10 +316,10 @@ def models(refresh=False):
                 cache[prov], changed = c, True
             except LpError as e:
                 c = dict(c, error=str(e))
-        for mid in c.get("ids") or []:
+        for mid in good_ids(c.get("ids")):
             out.append({"id": "own:%s/%s" % (prov, mid), "provider": prov, "model": mid, "kind": "chat"})
         if c.get("error") and not c.get("ids"):
-            out.append({"id": "own:%s/" % prov, "provider": prov, "model": None, "kind": "chat", "error": c["error"]})
+            out.append({"id": "own:%s/" % prov, "provider": prov, "model": None, "kind": "chat", "error": _redact(c["error"], None)})
     if changed:
         _save_cache(cache)
     return out

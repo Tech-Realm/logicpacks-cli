@@ -1,0 +1,293 @@
+"""lpc spaces: your notebooks (the same ledgers as `lp ledger` and the LogicPacks Mac app), local first.
+
+  lpc spaces [ls]                 every space here (and the ones shared with you, when the LogicPacks API answers)
+  lpc spaces new NAME             a new local space (--path DIR adopts a notes folder as it is; --sync keeps it on your account)
+  lpc spaces open [NAME]          open the space in the Spaces page (browser); --no-open prints the link; --json the notes too
+  lpc spaces search WORDS         search the notes of every space (same as lpc note search)
+  lpc spaces serve                the local Spaces API + page the hub's Spaces tile uses (127.0.0.1, token)
+  lpc spaces stop                 stop the background Spaces page server
+
+Options: --json (one JSON object on stdout, human text on stderr), --offline (no network; or LPC_OFFLINE=1),
+--refresh (ask the API again now), --no-open. Errors in --json: {"ok": false, "error": {"code", "message", "hint"}, "exit_code"}.
+Exit codes (lpc's table, lp/lpc/out.py): 0 ok, 1 error, 2 usage, 3 not signed in, 4 LogicPacks API not answering,
+6 not found, 13 refused (a secret-looking value in a note, or no access to a shared space).
+"""
+import argparse
+import json
+import os
+import sys
+
+# the same numbers as lp/lpc/out.py EXIT (helper M14b); used directly when out.py is not in this build
+EXIT = {"ok": 0, "error": 1, "usage": 2, "not_signed_in": 3, "api_unavailable": 4, "not_found": 6, "forbidden": 13,
+        "interrupted": 130}
+EXIT_OK = 0
+
+SPEC = {
+    "summary": "your spaces (notebooks; the same ledgers as lp and the Mac app), local first: ls, new, open, search, serve",
+    "usage": "lpc spaces [ls|new NAME|open [NAME]|search WORDS|serve|stop]",
+    "args": [{"name": "NAME", "help": "space: main (default) | slug | owner/slug", "default": "main"}],
+    "subcommands": {"ls": "every space here (+ shared ones when the API answers)", "new": "a new local space (--path adopts a folder, --sync)",
+                    "open": "open the space in the Spaces page (the hub tile); --json lists its notes",
+                    "search": "ranked note search over every space (= lpc note search)",
+                    "serve": "the local Spaces API + page the hub's Spaces tile proxies (127.0.0.1, X-LPC-Token)",
+                    "stop": "stop the background Spaces page server"},
+    "options": [{"flag": "--offline", "help": "no network (local copies only)"}, {"flag": "--refresh", "help": "ls: ask the API now"},
+                {"flag": "--path DIR", "help": "new: adopt this notes folder (never rewritten)"},
+                {"flag": "--sync", "help": "new: keep the space on your LogicPacks account too"}],
+    "json": {"spaces": "[{id, owner, slug, title, notes, local, synced, role, group, path}] (new/open answer {space, path, notes, url})",
+             "api": "online | offline | skipped (the LogicPacks API, for shared spaces)", "handle": "owner of your spaces here",
+             "signed_in": "false: local spaces only (owner local)"},
+    "exits": ["ok", "error", "usage", "not_found", "not_signed_in", "api_unavailable", "forbidden"],
+    "prompts": None,
+    "example": "lpc spaces ls --json",
+}
+
+
+def _on(name):
+    return (os.environ.get(name) or "").strip().lower() not in ("", "0", "false", "no", "off")
+
+
+def json_mode():
+    return _on("LPC_JSON")
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        from . import out      # the bad argument is never repeated when it looks like a key (usage-echoes-argv)
+        raise Usage("%s (%s --help)" % (out.clean_usage(message), self.prog))
+
+
+class Usage(Exception):
+    pass
+
+
+_Usage = Usage
+
+
+def parser(prog):
+    return _Parser(prog=prog, add_help=True)
+
+
+def emit(obj, as_json=None, text=None):
+    """The command's result: one JSON object on stdout in --json mode, else the human text."""
+    if as_json or json_mode():
+        obj = dict({"ok": True}, **obj) if isinstance(obj, dict) else {"ok": True, "result": obj}
+        sys.stdout.write(json.dumps(obj, default=str, ensure_ascii=False, separators=(",", ":")) + "\n")
+    elif text is not None:
+        out = text(obj) if callable(text) else text
+        if out:
+            sys.stdout.write(out.rstrip("\n") + "\n")
+    sys.stdout.flush()
+    return EXIT_OK
+
+
+def classify(e):
+    """An exception -> (code name, hint)."""
+    from . import spaces
+    from lp.util import LpError
+    if isinstance(e, Usage):
+        return "usage", None
+    if isinstance(e, spaces.NotFound):
+        return "not_found", "lpc spaces ls / lpc note search WORDS"
+    if isinstance(e, spaces.NotSignedIn):
+        return "not_signed_in", "lpc login"
+    if isinstance(e, spaces.ApiDown):
+        return "api_unavailable", "make it local now (without --sync); it can sync later"
+    if isinstance(e, spaces.Refused) or (isinstance(e, LpError) and str(e).startswith("refused")):
+        return "forbidden", None
+    return "error", None
+
+
+def fail(e, cmd):
+    name, hint = classify(e)
+    code = EXIT[name]
+    msg = str(e)
+    if json_mode():
+        try:
+            from . import out as _out
+            obj = _out.error_obj(name, msg, hint, "%s" % cmd)
+        except ImportError:
+            obj = {"ok": False, "error": dict({"code": name, "message": msg}, **({"hint": hint} if hint else {})),
+                   "exit_code": code, "command": cmd}
+        sys.stdout.write(json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n")
+    else:
+        sys.stderr.write("lpc %s: %s\n" % (cmd, msg))
+        if hint and name != "usage":
+            sys.stderr.write("  hint: %s\n" % hint)
+    return code
+
+
+def strip_flags(argv):
+    """--json / --no-open / --offline anywhere: the router (lp/lpc/out.strip_globals) does the same before we run."""
+    rest = []
+    for i, a in enumerate(argv):
+        if a == "--":
+            rest.extend(argv[i:])
+            break
+        if a == "--json":
+            os.environ["LPC_JSON"] = "1"
+        elif a == "--no-open":
+            os.environ["LPC_NO_BROWSER"] = "1"
+        elif a == "--offline":
+            os.environ["LPC_OFFLINE"] = "1"
+        else:
+            rest.append(a)
+    return rest
+
+
+def guarded(cmd, fn, argv):
+    argv = strip_flags(argv)
+    try:
+        return fn(argv)
+    except SystemExit as e:      # --help
+        return e.code if isinstance(e.code, int) else 0
+    except KeyboardInterrupt:
+        return EXIT["interrupted"]
+    except Exception as e:  # noqa: BLE001 (every expected error becomes one line / one JSON object with an exit code)
+        from lp.util import LpError
+        from . import spaces
+        if not isinstance(e, (LpError, Usage, spaces.NotFound, OSError, ValueError)):
+            raise
+        return fail(e, cmd)
+
+
+def no_open():
+    return _on("LPC_NO_BROWSER") or bool(os.environ.get("LP_NO_BROWSER"))
+
+
+def _common(p):
+    pass     # --json / --offline / --no-open are global (strip_flags)
+
+
+# ------------------------------------------------------------------------------------------------ text views
+def _ls_text(r):
+    lines = []
+    if not r["spaces"]:
+        lines.append("no spaces yet: lpc spaces new main (or lpc note new \"first note\")")
+    for v in r["spaces"]:
+        state = ("removed: local copy only" if v.get("removed") else
+                 "local only" if v["local"] else ("synced" + ("" if v.get("here") else ", not here yet")))
+        lines.append("%-32s %-7s %5d notes  %s" % (v["id"], v.get("role") or "-", v.get("notes") or 0, state))
+    if r["api"] == "offline":
+        lines.append("(the LogicPacks API did not answer: shared spaces show their local copies)")
+    elif not r["signed_in"]:
+        lines.append("(not signed in: local spaces only; lpc login shows the ones shared with you)")
+    return "\n".join(lines)
+
+
+def _search_text(r):
+    if not r["results"]:
+        return "no notes match %r" % r["query"]
+    return "\n".join("%s  %s\n    %s" % (h["ref"], h["title"], h["snippet"][:160]) for h in r["results"])
+
+
+# ------------------------------------------------------------------------------------------------ commands
+def _ls(argv):
+    p = parser("lpc spaces ls")
+    _common(p)
+    p.add_argument("--refresh", action="store_true")
+    a = p.parse_args(argv)
+    from . import spaces
+    return emit(spaces.list_spaces(refresh=a.refresh), None, _ls_text)
+
+
+def _new(argv):
+    p = parser("lpc spaces new")
+    _common(p)
+    p.add_argument("name")
+    p.add_argument("--title")
+    p.add_argument("--path", help="adopt this notes folder as the space (nothing in it is rewritten)")
+    p.add_argument("--sync", action="store_true", help="keep it on your LogicPacks account too (needs the API)")
+    a = p.parse_args(argv)
+    from . import spaces
+    r = spaces.new_space(a.name, title=a.title, path=a.path, sync=a.sync)
+    return emit(r, None, lambda r: "space %s at %s (%d notes)%s" % (
+        r["space"], r["path"], r["notes"], "; synced with your account" if r["synced"] else "; local only (never uploaded)"))
+
+
+def _open(argv):
+    p = parser("lpc spaces open")
+    _common(p)
+    p.add_argument("name", nargs="?")
+    p.add_argument("--category")
+    p.add_argument("--limit", type=int, default=50)
+    a = p.parse_args(argv)
+    from . import spaces
+    r = spaces.open_space(a.name, category=a.category, limit=a.limit)
+    from . import spaces_api
+    url = spaces_api.page_url(r["space"], start=not (_on("LPC_NO_BROWSER") and json_mode()))   # --no-open --json: no server
+    if url:
+        r["url"] = url
+        if not no_open():
+            spaces_api.open_browser(url)
+            r["opened"] = True
+
+    def text(r):
+        lines = ["%s  (%d notes%s)  %s" % (r["space"], r["total"], ", local only" if r["local"] else "", r["path"])]
+        if r.get("offline"):
+            lines.append("(offline: showing the local copy)")
+        for n in r["notes"][:20]:
+            lines.append("  %-40s %-14s %s" % (n["note"][:40], (n["category"] or "")[:14], n["title"][:60]))
+        if r.get("url"):
+            lines.append(("opened " if r.get("opened") else "open ") + r["url"])
+        return "\n".join(lines)
+    return emit(r, None, text)
+
+
+def _search(argv):
+    p = parser("lpc spaces search")
+    _common(p)
+    p.add_argument("words", nargs="+")
+    p.add_argument("--space")
+    p.add_argument("--category")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--runs", action="store_true", help="agent run logs instead of notes")
+    p.add_argument("--sync", action="store_true", help="sync shared spaces first (when the API answers)")
+    a = p.parse_args(argv)
+    from . import spaces
+    r = spaces.search(" ".join(a.words), space=a.space, limit=a.limit, category=a.category, runs=a.runs, sync=a.sync)
+    return emit(r, None, _search_text)
+
+
+def _serve(argv):
+    p = parser("lpc spaces serve")
+    _common(p)
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--token", help="the token clients send (X-LPC-Token); default: LPC_SPACES_TOKEN or a new random one")
+    p.add_argument("--idle-min", type=float, default=0, help="stop after this many minutes without a request (0: never)")
+    p.add_argument("--state", help="write {pid, port, token, url} here (0600) once listening")
+    a = p.parse_args(argv)
+    from . import spaces_api
+    return spaces_api.serve(host=a.host, port=a.port, token=a.token, idle_min=a.idle_min, state=a.state, as_json=json_mode())
+
+
+def _stop(argv):
+    p = parser("lpc spaces stop")
+    _common(p)
+    a = p.parse_args(argv)
+    from . import spaces_api
+    return emit(spaces_api.stop_background(), None, lambda r: "stopped" if r.get("stopped") else "not running")
+
+
+ACTIONS = {"ls": _ls, "new": _new, "open": _open, "search": _search, "serve": _serve, "stop": _stop}
+
+
+def _run(argv):
+    if not argv or argv[0] == "--refresh":
+        return _ls(argv)
+    if argv[0] in ("-h", "--help", "help"):
+        sys.stdout.write(__doc__.strip() + "\n")
+        return EXIT_OK
+    fn = ACTIONS.get(argv[0])
+    if not fn:
+        raise Usage("unknown action %r: ls | new | open | search | serve | stop" % argv[0])
+    return fn(argv[1:])
+
+
+def run(argv):
+    return guarded("spaces", _run, list(argv))
+
+
+if __name__ == "__main__":
+    sys.exit(run(sys.argv[1:]))

@@ -1,0 +1,30 @@
+
+ ◆ LogicPacks agent  lp 1.0.NN
+   ~/proj
+
+   @ add a file   / commands   ⇧Tab ask · auto · plan
+
+ ❯ edit
+
+ ◇ Edited f.txt (+1 −1) · wrote new.txt (+1 −0) ▸
+
+ ◆ Edited f.txt and wrote new.txt.
+
+   ↶ undid writing new.txt (it did not exist before; removed)
+
+   ↶ undid the edit to f.txt (back as it was before)
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ❯ Ask anything · / commands · @ add a file
+ ASK  Default  ~/proj                                                      3.1k tokens · ~225k left

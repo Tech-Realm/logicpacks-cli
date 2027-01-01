@@ -13,6 +13,7 @@
       "ratios": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], "frames": true, "last": true, "images": 9, "videos": 3},
     "seedance-2.5-YH": {"label": "Seedance 2.5 Pro", "note": "best", "kind": "video", "seconds": [4, 15],
       "ratios": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], "frames": true, "last": true, "images": 9, "videos": 3},
+    "muse-video-2-x-MF": {"label": "Muse Video 2", "note": "720p, per second", "kind": "video"},
     "magi-2-12s-AM": {"label": "Magi", "note": "1080p with sound, one price", "kind": "video", "seconds": [4, 12],
       "ratios": ["16:9", "9:16", "1:1"], "frames": false, "last": false, "images": 9, "videos": 3},
     "nanobanana-lite-MF": {"label": "Nano Banana Lite", "note": "cheapest", "kind": "image",

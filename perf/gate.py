@@ -12,7 +12,8 @@ is measured once more with PAIRS_AGAIN fresh pairs, and only that second measure
 Request counts, imports and the budget file are checked the same way in both modes.
 
 Checks, each against perf/perf-budget.json:
-  1. startup_ms: median wall time of `python3 lp.pyz <args>` (after a warm-up run) for --version, --help and subcommand --help;
+  1. startup_ms: median wall time of `python3 lp.pyz <args>` (after a warm-up run) for --version, --help, subcommand --help and
+     `agent --tui --first-frame` (the full-screen agent's first frame: stdout is a pipe here, so it draws at 100x30 and exits);
   2. never_imported: modules those commands must not load (python -X importtime), and `import lp.cli` must not load requests
      or any HTTP / TLS / crypto module;
   3. network: commands against a local fake LogicPacks API that answers each request after delay_ms: the number of requests,
@@ -253,11 +254,13 @@ def main():
         bad = sorted(m for m in NEVER_FOR_CLI if m in mods or any(x.startswith(m + ".") for x in mods))
         report["never_imported"]["import lp.cli"] = bad
         ok("imports: import lp.cli", not bad, "loads %s" % ", ".join(bad) if bad else "no HTTP/TLS/crypto/requests")
+        bare = _imports(py, pyz, [], env, cwd, code="import runpy, importlib.util")    # what this Python loads to run a zipapp at all
+        # (a sitecustomize may load re; on 3.9 runpy's importlib.abc imports typing, so re)
         for args, never in budget.get("never_imported", {}).items():
             if args.startswith("_"):
                 continue
             mods = _imports(py, pyz, args.split(), env, cwd)
-            bad = sorted(m for m in never if m in mods)
+            bad = sorted(m for m in never if m in mods and m not in bare)
             report["never_imported"][args] = bad
             ok("imports: lp " + args, not bad, "loads %s" % ", ".join(bad) if bad else "%d modules, none forbidden" % len(mods))
 

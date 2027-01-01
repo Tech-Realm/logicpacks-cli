@@ -210,6 +210,8 @@ def cmd_runs(a):
     if a.json:
         print(json.dumps(recs, indent=2))
     else:
+        if not recs:
+            print("no workflow runs yet (lp workflow run <workflow pack>)")
         for r in recs:
             print("%s  %-6s %s  %s" % (r.get("id"), "ok" if r.get("ok") else "FAIL", r.get("workflow"), r.get("failed") or ""))
     return 0

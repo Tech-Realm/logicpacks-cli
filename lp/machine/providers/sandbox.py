@@ -27,6 +27,7 @@ CLOUD_IMG = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg
 DOCKERFILE = """FROM ubuntu:24.04
 COPY lp/ /opt/lp/
 RUN mkdir -p /opt/lp/bin /run/lp && install -m 755 /opt/lp/lp-guard.sh /opt/lp/bin/lp-guard.sh && \\
+    echo 'an lp container; lp-guard may end it' > /etc/lp-machine && \\
     apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates procps sudo >/dev/null && \\
     LP_PROVIDER=sandbox bash /opt/lp/image/setup.sh && apt-get clean && rm -rf /var/lib/apt/lists/*
 CMD ["bash", "-c", "mkdir -p /run/lp; /opt/lp/bin/lp-guard.sh & exec sleep infinity"]

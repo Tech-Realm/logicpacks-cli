@@ -27,6 +27,7 @@ Docs = "https://logicpacks.io/docs"
 
 [project.scripts]
 logicpacks = "lp.cli:main"
+lpc = "lp.lpc.main:entry"
 
 [tool.setuptools.dynamic]
 version = {attr = "lp.__version__"}

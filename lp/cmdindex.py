@@ -32,8 +32,8 @@ TOP = [('mcp', [], 'MCP server (Pack Mode) for Claude Code, Codex, OpenCode, Cur
  ('keys',
   [],
   'agent overlay: which keys each space/pack can use (masked); `keys rules`: the rule names that apply to you on keys '
-  'shared with you; also `keys status`, `keys host install user@host`, `keys managed on KEY`, `keys cap KEY @who --usd '
-  '5`',
+  'shared with you; also `keys own` (your own provider keys), `keys status`, `keys host install user@host`, `keys '
+  'managed on KEY`, `keys cap KEY @who --usd 5`',
   True),
  ('overlay', [], "API overlay rules on your keys: what each dev's agent may call (Stripe, OpenAI, any OpenAPI)", True),
  ('calls', [], 'the call log of your keys (who called what, allowed or refused): lp calls --who @dev --today', True),
@@ -92,8 +92,8 @@ TOP = [('mcp', [], 'MCP server (Pack Mode) for Claude Code, Codex, OpenCode, Cur
  ('usage', [], 'who fetched your packs (per principal), private packs included; only you see it', True),
  ('device',
   [],
-  "approve another machine signing in as you: lp device approve <code>; lp device forget [~id] deletes this machine's "
-  'no-account device principal',
+  "approve another machine's pack-registry signing key: lp device approve <code> (an `lp login` code is approved in "
+  "the browser instead); lp device forget [~id] deletes this machine's no-account device principal",
   True),
  ('init',
   [],
@@ -141,7 +141,7 @@ TOP = [('mcp', [], 'MCP server (Pack Mode) for Claude Code, Codex, OpenCode, Cur
  ('doctor', [], 'check install, vault, keyd, registry, cloudflared', True),
  ('stats',
   [],
-  'tokens your AI agents used (local logs); push totals to logicpacks.io/leaderboard (opt-in, preview first)',
+  'tokens your AI agents used (local logs); push totals to the LogicPacks board (opt-in, preview first)',
   True),
  ('deploy',
   [],
@@ -153,7 +153,10 @@ TOP = [('mcp', [], 'MCP server (Pack Mode) for Claude Code, Codex, OpenCode, Cur
   'your own Cloudflare account (wrangler sign-in: a link and a code, no token): login | status | logout | use '
   '<account>',
   True),
- ('gpu', [], 'GPU prices, grants and launches: bring your own Vast account or apply for a GPU grant', True),
+ ('gpu',
+  [],
+  'GPUs on your GPU credits or a grant (prices, launches, whole jobs with gpu run), or your own Vast account',
+  True),
  ('credits', [], 'your LogicPacks credits: balance, usage, tokens (managed keys)', True),
  ('ai',
   [],

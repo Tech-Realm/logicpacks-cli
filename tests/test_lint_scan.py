@@ -66,7 +66,8 @@ class TestScan(unittest.TestCase):
 
     def test_mask(self):
         self.assertEqual(scan.mask("sk-abcdefghijklmnop243"), "sk-…243")
-        self.assertEqual(scan.mask("abcdefghij243"), "ab…243")
+        self.assertEqual(scan.mask("abcdefghijklmn243"), "abc…243")
+        self.assertEqual(scan.mask("abcdefghij243"), "…***")       # under 16 characters nothing is shown (r2-keys-short-secret-mask)
         self.assertEqual(scan.mask("short"), "…***")
 
     def test_cli_exit_and_masked_output(self):

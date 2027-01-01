@@ -150,6 +150,18 @@ def gui():
         return False
 
 
+OSASCRIPT = "/usr/bin/osascript"
+# The dialog dies with lp: a small sh watches lp's pid and ends the dialog when lp is gone (killed by an agent's timeout or
+# SIGKILL, where lp itself can clean nothing up), so no orphaned 'run this pack?' dialog stays on screen.
+_WATCH = ('"$3" -e "$1" & c=$!; trap \'kill "$c" 2>/dev/null; exit 130\' INT TERM HUP; while kill -0 "$2" 2>/dev/null && kill -0 "$c" 2>/dev/null; do sleep 1; done; '
+          'kill "$c" 2>/dev/null; wait "$c"')
+
+
+def watched(binary, script, parent=None):
+    """argv that runs `binary -e script` and ends it when the process `parent` (default: this lp) is gone."""
+    return ["/bin/sh", "-c", _WATCH, "lp-consent", script, str(parent or os.getpid()), binary]
+
+
 def _dialog(text):
     """macOS dialog in the person's session. True = Run, False = Don't run, None = no dialog possible."""
     if not gui():
@@ -159,7 +171,7 @@ def _dialog(text):
     script = ('display dialog %s with title "LogicPacks: run this pack for the first time?" buttons {"Don\'t run", "Run"} '
               'default button "Don\'t run" cancel button "Don\'t run" with icon caution giving up after 300') % json.dumps(text)
     try:
-        r = subprocess.run(["/usr/bin/osascript", "-e", script], capture_output=True, text=True, timeout=320)
+        r = subprocess.run(watched(OSASCRIPT, script), capture_output=True, text=True, timeout=320)
     except Exception:
         return None
     if r.returncode != 0 and "-128" not in r.stderr and "cancel" not in r.stderr.lower():

@@ -8,6 +8,12 @@
     lpc.deploy.domain.add("myapp", "app.example.com"); lpc.deploy.domain.ls("myapp")
     lpc.deploy.stats("myapp")
 
+lpc's way (local-first, `lpc deploy`): target="cloudflare" puts the frontend on YOUR Cloudflare Pages with your own wrangler sign-in
+(`lp cloudflare login`); nothing goes through LogicPacks. target=None picks LogicPacks Deploy when the LogicPacks API answers and you
+are signed in, else your Cloudflare.
+
+    d = lpc.deploy("site/", target="cloudflare")      # d.url, d.target
+
 Backends use compute credits while awake (1 credit an hour at the smallest size; sleeping is free). dry_run=True shows what would
 be deployed and its size, and uploads nothing.
 """
@@ -91,15 +97,69 @@ def _tunnel(path, app, branch, port, start, install):
     return Tunnel(app=getattr(h, "app", app), url=getattr(h, "url", None), status="live", _handle=h)
 
 
+def _target(target, hosted_only):
+    from . import _lpc
+    t = (target or "auto").lower()
+    if t not in ("auto", "logicpacks", "cloudflare"):
+        raise Error('target is "logicpacks" (LogicPacks Deploy), "cloudflare" (your own Cloudflare) or None (pick)')
+    if t != "auto":
+        return t
+    if hosted_only:
+        return "logicpacks"
+    return "logicpacks" if _lpc.credits_on("deploy") else "cloudflare"
+
+
+def _cloudflare(path, app, branch, quiet):
+    from . import _lpc
+    root = os.path.abspath(path)
+    f = _lpc.impl("deploy", "deploy")
+    if f:
+        d = f(root, app=app, target="cloudflare")
+        return Deploy(dict(d, status=d.get("status") or "live", target=d.get("target") or "cloudflare"))
+    from ._adapters import ship_deploy
+    r = ship_deploy(root, app, branch)                   # M6's lpc deploy (lp/ship.py: Pages and Workers) when it is in this package
+    if r is not None:
+        return Deploy(app=r.get("project") or r.get("worker") or app, branch=branch, url=r.get("url"), status="live", target="cloudflare",
+                      kind=r.get("kind"), verified=r.get("verified"), domain_url=r.get("domain_url"))
+    from lp import deploy as D
+    fe, be = D.detect(root)
+    if be:
+        raise _lpc.not_yet("deploy", "A backend on your own Cloudflare (Workers)")
+    if not fe:
+        raise Error("nothing to deploy found in %s: a frontend (Vite / static / Next static export) goes on your Cloudflare Pages" % path)
+    if mocked():
+        return _m().dep_cloudflare(root, app, branch, quiet)
+    argv = ["deploy", "--json", "--path", root, "--cloudflare", "--frontend-only"]
+    for flag, v in (("--app", app), ("--branch", branch)):
+        if v:
+            argv += [flag, v]
+    old = _hook(None if quiet else _live_log())
+    try:
+        _, _, objs = run_cli(argv)
+    finally:
+        _hook(old)
+    r = next((o for o in reversed(objs) if isinstance(o, dict) and o.get("app") and "frontend" in o), None)
+    if not r:
+        raise Error("lp deploy --cloudflare gave no result")
+    f = r.get("frontend") or {}
+    return Deploy(app=r["app"], branch=r.get("branch"), url=f.get("url"), preview_url=None if r.get("production") else f.get("url"),
+                  production=r.get("production"), status="live", frontend=f or None, backend=None, target="cloudflare")
+
+
 def deploy(path=".", app=None, branch=None, frontend_only=False, backend_only=False, env=None, size=None, always_on=None, start=None,
-           dry_run=False, quiet=False, tunnel=False, port=None, install=False):
+           dry_run=False, quiet=False, tunnel=False, port=None, install=False, target=None):
     """Deploy the app in `path` (frontend, backend or both; detected like `lp deploy`). Returns a Deploy.
 
     env: {"KEY": "value"} set on the backend before it starts (values never printed). size: "small" | "medium" | "large".
     always_on: True never sleeps (uses credits all the time). branch: main/master is production; others get a preview URL.
     dry_run: only detect and show the plan with its credits per hour; nothing is uploaded.
     tunnel=True: the frontend is hosted as usual and the backend keeps running here (port= a server already running, or start=
-    a command lp starts; install=True keeps it as a background service). Returns a Deploy with .logs() and .stop()."""
+    a command lp starts; install=True keeps it as a background service). Returns a Deploy with .logs() and .stop().
+    target: "logicpacks", "cloudflare" (your own Cloudflare Pages, your wrangler sign-in) or None: LogicPacks when its API answers and
+    you are signed in, else your Cloudflare."""
+    t = "logicpacks" if dry_run else _target(target, bool(tunnel or backend_only or env or size or always_on is not None or start))
+    if t == "cloudflare":
+        return _cloudflare(path, app, branch, quiet)
     if tunnel and not dry_run:
         return _tunnel(path, app, branch, port, start, install)
     if dry_run:

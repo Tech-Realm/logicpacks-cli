@@ -29,6 +29,7 @@ DOCKERFILE = """FROM {base}
 ENV LP_IN_CONTAINER=1 DEBIAN_FRONTEND=noninteractive
 COPY lp/ /opt/lp/
 RUN mkdir -p /opt/lp/bin /run/lp && install -m 755 /opt/lp/lp-guard.sh /opt/lp/bin/lp-guard.sh && \\
+    echo 'an lp container; lp-guard may end it' > /etc/lp-machine && \\
     apt-get update -qq && apt-get install -y -qq curl ca-certificates procps sudo >/dev/null && \\
     LP_PROVIDER={provider} bash /opt/lp/image/setup.sh && apt-get clean && rm -rf /var/lib/apt/lists/*
 CMD ["bash", "-c", "mkdir -p /run/lp; /opt/lp/bin/lp-guard.sh & exec sleep infinity"]

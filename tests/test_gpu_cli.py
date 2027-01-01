@@ -11,6 +11,13 @@ from lp import cli, gpu, mcp  # noqa: E402
 from lp.util import LpError  # noqa: E402
 
 
+def setUpModule():
+    # a launch on our credits says "not signed in" before anything else (r5-gpu-launch-signed-out-message): these tests are signed in
+    p = mock.patch.object(gpu, "_signed_in", return_value="t")
+    p.start()
+    unittest.addModuleCleanup(p.stop)
+
+
 def parse(*argv):
     p = cli.build_parser() if hasattr(cli, "build_parser") else None
     if p is None:
@@ -108,7 +115,8 @@ class T(unittest.TestCase):
         sent = []
         d = {"id": "gl_1", "state": "running", "gpu": "RTX 3090", "dph": 0.2, "minutes": 60}
         with mock.patch.object(gpu, "_launch_sponsored", side_effect=lambda a, b: sent.append(b) or dict(d)), \
-                mock.patch.object(gpu, "_ssh_key", return_value="ssh-ed25519 AAAA x"), mock.patch.object(gpu, "_notice_once"), mock.patch.object(gpu, "_out"):
+                mock.patch.object(gpu, "_ssh_key", return_value="ssh-ed25519 AAAA x"), mock.patch.object(gpu, "_notice_once"), mock.patch.object(gpu, "_out"), \
+                mock.patch.object(gpu, "api", return_value={"id": "gg_1", "status": "approved"}):      # the grant is looked up first
             for argv in (("--credits",), ("--credits", "--image", "pytorch"), ("--grant", "gg_1", "--image", "ollama")):
                 gpu.cmd_launch(parse("gpu", "launch", *argv))
         self.assertEqual([b.get("image") for b in sent], [None, "pytorch", "ollama"])
@@ -138,7 +146,8 @@ class T(unittest.TestCase):
                 mock.patch.object(gpu, "_ssh_key", return_value="ssh-ed25519 AAAA"), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
             gpu.cmd_launch(a)
             gpu.cmd_launch(a)
-        self.assertEqual(err.getvalue().count("Free compute comes with free risks"), 1)
+        self.assertEqual(err.getvalue().count("independent GPU cloud hosts"), 1)
+        self.assertNotIn("Free compute", err.getvalue())      # a --credits launch uses no grant (r3-gpu-credits-launch-grant-notice)
 
     PRE = {"preview": True, "limit_gb": 25, "max_credits": 12, "message": "Up to 12 credits. Downloads and uploads together: 25 GB."}
     RUN = {"id": "gl_x", "state": "running", "gpu": "RTX 3060", "dph": 0.06, "minutes": 60}
@@ -250,7 +259,8 @@ class T(unittest.TestCase):
                     cmd = out.getvalue().split("logicpacks ")[-1]
                     import shlex
                     b = parse(*shlex.split(cmd))                                       # the command it shows is the same GPU, time and price
-                    self.assertEqual((b.gpu, round(b.hours * 60), b.yes, b.max_credits), ("RTX 3060", 50, True, "12"))
+                    mins = b.minutes if b.minutes is not None else round(b.hours * 60)       # the command says --minutes (r4-gpu-minutes-limits-mismatch)
+                    self.assertEqual((b.gpu, mins, b.yes, b.max_credits), ("RTX 3060", 50, True, "12"))
 
     def test_a_launch_is_never_sent_twice(self):
         """The server takes the launch and restarts before it answers: the command must not send it again."""
@@ -507,6 +517,18 @@ class Rate(unittest.TestCase):
         self.assertIn("5.9", out)
         self.assertIn("what hosts ask", out)
         self.assertIn("gpu price", out, "the billed figure is one command away")
+        self.assertIn("rounded up to a whole credit at the end (at least 1 credit a run)", out)       # r5-gpu-min-one-credit-billing
+        self.assertNotIn("whole credits an hour", out)
+
+    def test_one_credit_is_one_credit(self):
+        """r5-gpu-min-one-credit-billing: 'billed 1 credit', never '1 credits'; the help says a run costs at least 1 credit."""
+        d = {"id": "gl_170ef7065496", "state": "destroyed", "gpu": "RTX 3060", "dph": 0.0617, "credits_per_hour": 9, "minutes": 5, "billed": 1}
+        for argv in (("status", "gl_170ef7065496"), ("stop", "gl_170ef7065496")):
+            out = self.say(d, *argv)
+            self.assertIn("billed 1 credit", out)
+            self.assertNotIn("1 credits", out)
+        self.assertIn("billed 3 credits", self.say(dict(d, billed=3), "status", "gl_170ef7065496"))
+        self.assertIn("at least 1 credit a run", gpu.__doc__)
 
 
 class KeyRefused(unittest.TestCase):

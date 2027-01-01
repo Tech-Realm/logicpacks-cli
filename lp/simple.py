@@ -30,10 +30,15 @@ ENV_REFS = [re.compile(r"os\.environ(?:\.get)?\(\s*[\"']([A-Z][A-Z0-9_]+)[\"']")
 CATEGORY_WORDS = [("web-development", ("html", "css", "react", "vite", "next", "landing", "website", "navbar", "hero", "tailwind")),
                   ("scraping-automation", ("scrape", "crawler", "playwright", "puppeteer", "apify", "selenium", "cron")),
                   ("integrations", ("webhook", "stripe", "shopify", "oauth", "api client", "sdk")),
-                  ("cloudflare", ("cloudflare", "wrangler", "tunnel", "r2 ")),
-                  ("data", ("csv", "pandas", "sql", "invoice", "report", "spreadsheet", "reconcil")),
+                  ("cloudflare", ("cloudflare", "wrangler", "cloudflared", "r2 bucket")),
+                  ("data", ("csv", "pandas", "sql", "invoice", "report", "spreadsheet", "reconcil*")),
                   ("ai-agents", ("openai", "anthropic", "llm", "prompt", "agent", "claude", "gpt")),
                   ("devops", ("docker", "systemd", "deploy", "nginx", "kubernetes", "ansible"))]
+
+
+def category_word(w):
+    """A CATEGORY_WORDS entry as a whole-word pattern ('reconcil*': any word starting with it)."""
+    return re.compile(r"\b%s%s" % (re.escape(w.rstrip("*")), r"\w*" if w.endswith("*") else r"\b"))
 
 
 def handle():
@@ -132,7 +137,7 @@ def infer(folder):
     hay = (readme + " " + " ".join(rel)).lower()
     cat = "general"
     for c, words in CATEGORY_WORDS:
-        if any(w in hay for w in words):
+        if any(category_word(w).search(hay) for w in words):   # whole words: 'r2' or 'next' inside other text is no hint
             cat = c
             break
     env = set()
@@ -281,6 +286,8 @@ def fetch_space(sid, only_pack=None):
             continue
         pdir = os.path.join(dest, name)
         prev = st.get(name) or {}
+        if prev.get("removed"):                  # shared again: it counts as ours again
+            prev = st[name] = {k: v for k, v in prev.items() if k != "removed"}
         if prev.get("version") == b["version"] and os.path.isdir(pdir):
             continue
         if os.path.isdir(pdir) and prev.get("hash") and files_hash(pdir) != prev["hash"]:
@@ -289,9 +296,26 @@ def fetch_space(sid, only_pack=None):
         write_bundle(pdir, b["files"])
         st[name] = {"version": b["version"], "hash": files_hash(pdir), "author": b.get("author")}
         got.append("%s %s" % (name, b["version"]))
-    st["_meta"] = {"owner": info.get("owner"), "role": info.get("role"), "fetched": util.now()}
+    if not only_pack:            # a pack we downloaded that the registry no longer lists for us: unshared (r2-packs-revoked-packs-still-searchable)
+        listed = {p.get("name") for p in info.get("packs") or []}
+        for name, v in st.items():
+            if name != "_meta" and isinstance(v, dict) and v.get("version") and name not in listed and not v.get("removed"):
+                v["removed"] = util.now()
+    st["_meta"] = dict({k: v for k, v in (st.get("_meta") or {}).items() if k != "removed"},
+                       owner=info.get("owner"), role=info.get("role"), fetched=util.now())
     _save_state(dest, st)
     return dest, got, conflicts
+
+
+def access_removed(root, name=None, st=None):
+    """True when a downloaded space (or one of its packs) is no longer shared with us: kept only as a local copy, never found,
+    listed or run as a pack (r2-packs-revoked-packs-still-searchable)."""
+    if not os.path.isfile(os.path.join(root, ".lp-bundle.json")):
+        return False
+    st = _state(root) if st is None else st
+    if (st.get("_meta") or {}).get("removed"):
+        return True
+    return bool(name and isinstance(st.get(name), dict) and st[name].get("removed"))
 
 
 SPACE_TOP = ("space.yaml", "README.md", "AGENTS.md", "INDEX.md")
@@ -470,6 +494,9 @@ def _changed_summary(old_dir, new_dir):
     return "; ".join(parts)
 
 
+NEW_SPACE = {"ok": False, "made": None}    # push --new-space: yes, make it even when its id is close to one of yours
+
+
 def _check_can_write(sid, h):
     """Refuse before touching any local file when the space belongs to someone else and we cannot write to it."""
     from . import client
@@ -478,9 +505,19 @@ def _check_can_write(sid, h):
     try:
         s = client.Registry().get("/v1/spaces/" + urllib.parse.quote(sid), auth=True)
     except LpError as e:
-        if " 404 " in str(e):
-            return   # a new space of ours
-        raise
+        if " 404 " not in str(e):
+            raise
+        if os.path.isfile(os.path.join(_space_dir_for(sid), "space.yaml")):
+            return   # ours, made here and not on the registry yet
+        # a space this account can't see: new, a typo, or one it was removed from. A space can't be deleted, so not by accident
+        import difflib
+        known = sorted({sd.get("id") for _, sd in packs.local_spaces() if sd.get("id")} | {default_space_id(h)})
+        near = difflib.get_close_matches(sid, known, n=1, cutoff=0.8)
+        if near and not NEW_SPACE["ok"]:
+            raise LpError("no space %s that you can see: nothing pushed. Did you mean %s? (A new space can't be deleted: to make "
+                          "%s anyway, run again with --new-space.)" % (sid, near[0], sid))
+        NEW_SPACE["made"] = sid
+        return
     if s.get("role") not in ("owner", "write"):
         raise LpError("space %s belongs to @%s and you have %s access: nothing changed. Ask them to share it with write access "
                       "(lp share %s @%s --role write), or push to your own space." % (sid, s.get("owner"), s.get("role") or "no", sid, h))
@@ -632,7 +669,8 @@ def _push(path, h, space, message, public, quiet, authored_by):
         if not changed:
             if snapshot:
                 shutil.rmtree(snapshot, ignore_errors=True)
-            line = "No changes: @%s/%s v%s is current." % (h, name, prev.get("version") or version)
+            line = "No changes: %s v%s is current." % (("@%s/%s" % (h, name)) if sid == default_space_id(h) else "%s/%s" % (sid, name),
+                                                       prev.get("version") or version)
             if not quiet:
                 print(line)
             return {"name": name, "version": prev.get("version") or version, "unchanged": True, "line": line}
@@ -661,6 +699,10 @@ def _push(path, h, space, message, public, quiet, authored_by):
     rep, _ = lint.lint(sdir)
     if not rep.ok:
         raise LpError("stopped: pack does not lint, nothing pushed:\n" + rep.text())
+    ph = lint.placeholders(dst)
+    if ph:
+        raise LpError("stopped: the pack still has skeleton text, nothing pushed: %s. Write what it really does, then push "
+                      "again." % "; ".join(ph))
     from . import routes as routemod
     pdd = yamlish.load_file(os.path.join(dst, "pack.yaml")) or {}
     chosen, sts = routemod.pick(pdd)
@@ -701,8 +743,11 @@ def _push(path, h, space, message, public, quiet, authored_by):
     # the runs of this push: results.json may also hold older runs of this version (a re-push, or a copied pack folder)
     checks = ("%d check%s passed %d of %d runs" % (rec["passed"], "" if rec["passed"] == 1 else "s", runs, runs)) if rec["ok"] else \
         "%d of %d checks FAILED (%s)" % (rec["total"] - rec["passed"], rec["total"], ", ".join(rec["failed"]))
-    line = "Pushed %s v%s (%s). %s. Level %s %s.%s" % (where, version, vis_out, checks, lvl["code"], lvl["name"],
-                                                      (" Next: " + lvl["next"]) if lvl.get("next") else "")
+    shallow = rec["ok"] and files_only_checks(dst)
+    line = "Pushed %s v%s (%s). %s. Level %s %s%s.%s" % (
+        where, version, vis_out, checks, lvl["code"], lvl["name"],
+        " (its checks only test that files exist: add one that runs the pack's code)" if shallow else "",
+        (" Next: " + lvl["next"]) if lvl.get("next") else "")
     if not quiet:
         print(line)
     out = {"name": name, "space": sid, "version": version, "checks": rec, "line": line, "path": dst}
@@ -714,6 +759,19 @@ def _push(path, h, space, message, public, quiet, authored_by):
         except LpError as e:
             out["fix_release_error"] = str(e)
     return out
+
+
+_FILES_ONLY = re.compile(r"^\s*(test\s+-[efdrs]\s+\S+|\[\s+-[efdrs]\s+\S+\s+\]|ls(\s+-\w+)*(\s+\S+)*|true|:)\s*$")
+
+
+def files_only_checks(pack_dir):
+    """True when every check in outcome/checks.yaml only tests that files exist (test -f, ls): it passes without running anything."""
+    try:
+        cs = (yamlish.load_file(os.path.join(pack_dir, "outcome", "checks.yaml")) or {}).get("checks") or []
+    except Exception:
+        return False
+    runs = [str(c.get("run") or "") for c in cs if isinstance(c, dict)]
+    return bool(runs) and all(r and all(_FILES_ONLY.match(part) for part in re.split(r"&&|;|\n", r) if part.strip()) for r in runs)
 
 
 def _set_version(pack_dir, version):
@@ -740,7 +798,16 @@ def _changelog(pack_dir, version, line):
 
 
 def cmd_push(a):
-    r = push(a.path, a.space, a.message, a.public, quiet=a.json, authored_by=getattr(a, "authored_by", None))
+    NEW_SPACE.update(ok=bool(getattr(a, "new_space", False)), made=None)
+    try:
+        r = push(a.path, a.space, a.message, a.public, quiet=a.json, authored_by=getattr(a, "authored_by", None))
+    except LpError as e:
+        if " 409 " in str(e) and "/v1/spaces" in str(e) and a.space:
+            raise LpError("space %s exists but you can't push to it (you are not a member of it any more, or it is another "
+                          "account's id): nothing pushed. Ask its owner for write access, or push to your own space." % a.space)
+        raise
+    if NEW_SPACE.get("made") and not a.json:
+        print("lp: %s is a NEW private space (spaces can't be deleted; `lp packs` lists yours)" % NEW_SPACE["made"], file=sys.stderr)
     if a.json:
         print(json.dumps(r, indent=2, default=str))
     return 0 if r.get("unchanged") or r["checks"]["ok"] else 1
@@ -787,7 +854,7 @@ def cmd_packs(a):
     err = None
     if client.have_identity():
         try:
-            r = client.Registry().get("/v1/me/packs", auth=True)
+            r = client.Registry(timeout=8).get("/v1/me/packs", auth=True)
             reg_own, reg_shared = r["own"], r["shared"]
         except LpError as e:
             err = str(e)
@@ -795,12 +862,24 @@ def cmd_packs(a):
     n_shared = sum(len(s["packs"]) for s in reg_shared)
     out = {"own": reg_own, "shared": reg_shared, "count": n_own, "spaces": len(reg_own), "shared_spaces": len(reg_shared),
            "shared_packs": n_shared, "registry_error": err}
+    if err:      # no counts from the registry: the packs on this computer, never 'You have 0 packs'
+        local = {}
+        for p in packs.local_packs():
+            local.setdefault(p["space"], []).append(p["name"])
+        out["local"] = [{"space": k, "packs": sorted(v)} for k, v in sorted(local.items())]
     if a.json:
         print(json.dumps(out, indent=2))
         return 0
-    print("You have %d pack%s in %d space%s; %d space%s shared with you (%d pack%s)." % (
+    if err:
+        n = sum(len(x["packs"]) for x in out["local"])
+        print("lp: %s.\nOn this computer: %d pack%s in %d space%s." % (packs.offline_reason(err), n, "" if n == 1 else "s",
+                                                                     len(out["local"]), "" if len(out["local"]) == 1 else "s"))
+        for x in out["local"]:
+            print("  %-28s %s" % (x["space"], ", ".join(x["packs"]) or "-"))
+        return 0
+    print("You have %d pack%s in %d space%s; shared with you: %d pack%s in %d space%s." % (
         n_own, "" if n_own == 1 else "s", len(reg_own), "" if len(reg_own) == 1 else "s",
-        len(reg_shared), "" if len(reg_shared) == 1 else "s", n_shared, "" if n_shared == 1 else "s"))
+        n_shared, "" if n_shared == 1 else "s", len(reg_shared), "" if len(reg_shared) == 1 else "s"))
     for s in reg_own:
         print("  %-28s %-16s %s" % (s["space"], s["visibility"], ", ".join(s["packs"]) or "-"))
     for s in reg_shared:
@@ -879,6 +958,14 @@ def resolve_thing(thing):
     raise LpError("don't know what %r is: give a key NAME, a space id, or a pack (name or space/pack)" % thing)
 
 
+def _role_word(kind, role):
+    """The role as the accept line and space members say it: viewer / editor for packs and spaces (r4-packs-ledger-share-default-write)."""
+    if kind in ("pack", "space"):
+        from .identity import ROLE_OUT
+        return ROLE_OUT.get(role, role)
+    return role
+
+
 def share(thing, to, role=None, ttl="7d", notify=None):
     from . import client, ed25519, keycmds
     to = to.strip().lower() if to.strip().startswith("~") else to.lstrip("@").lower()
@@ -896,7 +983,7 @@ def share(thing, to, role=None, ttl="7d", notify=None):
     if kind == "key":
         keycmds.note_sent_invite(r.get("id") or body["id"], target, to)
     what = {"key": "key %s (use only, never the value)" % target, "space": "space %s" % target, "pack": "pack %s" % target}[kind]
-    line = "Invited %s to %s as %s. Nothing is shared until they accept (invite %s)." % (to if to.startswith("~") else "@" + to, what, r.get("role") or role or "read", r["id"])
+    line = "Invited %s to %s as %s. Nothing is shared until they accept (invite %s)." % (to if to.startswith("~") else "@" + to, what, _role_word(kind, r.get("role") or role or "read"), r["id"])
     if kind == "key":
         hj = util.load_json(util.path("host.json"))
         if not hj or not hj.get("url"):
@@ -947,14 +1034,18 @@ def cmd_invite(a):
         # A registry that keeps this for the space page (e2e r1): name that page, never leave only the command that was just refused.
         if getattr(e, "kind", None) == "launcher_only" and "/u/" not in str(e):
             raise LpError("%s\nYou can %s invite %s on your space page, signed in: %s" % (e, a.action, a.id, space_page()))
-        raise
+        raise plain_registry_error(e, "could not %s invite %s" % (a.action, a.id))
     _cache_count(None)
     if a.action == "accept":
         extra = ""
         if r["kind"] in ("space", "pack"):
             sid = r["target"].split("/")[0]
-            d, got, _ = fetch_space(sid, only_pack=r["target"].split("/", 1)[1] if r["kind"] == "pack" else None)
-            extra = " Downloaded to %s." % d
+            only = r["target"].split("/", 1)[1] if r["kind"] == "pack" else None
+            d, got, _ = fetch_space(sid, only_pack=only)
+            changed = [n for n in local_edits(d) if not only or n == only]
+            extra = " Downloaded to %s." % d if not changed else (
+                " Kept your local changes to %s at %s: they are not the owner's version (delete the folder to get theirs)."
+                % (", ".join(changed), d))
             hint = "lp pack use %s" % r["target"] if r["kind"] == "pack" else "lp pack find --space %s" % sid
         else:
             keycmds.refresh_remote()
@@ -975,14 +1066,51 @@ def unshare(thing, frm):
         keycmds.close_sent_invites(target, frm)
         keycmds._reload_keyd()
     r = client.Registry().post("/v1/unshare", {"kind": kind, "target": target, "from": frm})
-    return "Unshared %s %s from @%s (effective now)." % (kind, target, frm)
+    return "Unshared %s %s from %s (effective now)." % (kind, target, frm if frm.startswith("~") else "@" + frm)
+
+
+_REG_ERR = re.compile(r"^registry [A-Z]+ \S+: (\d{3}) (.*)$", re.S)
+
+
+def plain_registry_error(e, doing):
+    """A registry refusal in words ('registry POST /v1/invites: 404 no user x' -> 'could not share ...: no user x')."""
+    m = _REG_ERR.match(str(e))
+    if not m:
+        return e
+    code, msg = m.group(1), m.group(2).strip()
+    low = msg.lower()
+    if "already accepted" in low:
+        msg = "it was already accepted (nothing to do; `lp invites` lists the ones still open)"
+    elif "invite yourself" in low:
+        msg = "that is you: share with someone else's @handle"
+    elif low.startswith("ttl must be"):
+        msg = "--ttl must be between 1 minute and 366 days (30m, 12h, 7d)"
+    elif low.startswith("no user"):
+        msg = "%s (check the @handle; `lp whoami` shows yours)" % msg
+    elif code == "404" and low in ("not found", "no such invite", ""):
+        msg = "no such invite (`lp invites` lists yours)"
+    err = LpError("%s: %s" % (doing, msg))
+    err.http = int(code)
+    return err
 
 
 def cmd_share(a):
     to = a.to or a.user
     if not to:
         raise LpError("who with? lp share %s @handle" % a.name)
-    r, line = share(a.name, to, a.role, a.ttl, getattr(a, "notify", None))
+    ttl = getattr(a, "ttl", None)
+    kind = None
+    if ttl is not None:
+        kind, _ = resolve_thing(a.name)
+        if kind != "key":     # a pack or space share has no end: it lasts until unshare
+            raise LpError("--ttl is for keys only: a %s share lasts until you take it back (lp unshare %s @%s). Nothing was shared."
+                          % (kind, a.name, to.lstrip("@")))
+    try:
+        r, line = share(a.name, to, a.role, ttl or "7d", getattr(a, "notify", None))
+    except LpError as e:
+        raise plain_registry_error(e, "could not share %s with %s" % (a.name, to if to.startswith(("@", "~")) else "@" + to))
+    if "(use only, never the value)" in line:      # a key grant ends: say when (the default too)
+        line += " The grant lasts %s after they accept%s." % (ttl or "7d", "" if ttl else " (--ttl changes it)")
     print(line)
     return 0
 
@@ -1049,7 +1177,52 @@ def sync_bundle_space(root):
         st["_meta"] = dict(st.get("_meta") or {}, removed=util.now())
         _save_state(root, st)
         return {"space": sid, "path": root, "ok": True, "removed": True, "actions": [REMOVED_SPACE % root]}
-    rep = {"space": sid, "path": root, "ok": not conflicts, "actions": ["updated " + ", ".join(got)] if got else ["up to date"]}
+    # same version, but files changed here: no newer copy to stop on, yet it is not the owner's version either
+    edited = [n for n in local_edits(d) if n not in conflicts and not any(g.startswith(n + " ") for g in got)]
+    conflicts = list(conflicts) + edited
+    rep = {"space": sid, "path": root, "ok": not conflicts, "actions": ["updated " + ", ".join(got)] if got else
+           (["up to date"] if not conflicts else [])}
     if conflicts:
         rep["why"] = "local edits in %s; not overwritten (lp push to propose your version, or delete the folder to re-fetch)" % ", ".join(conflicts)
     return rep
+
+
+def freshen(pack_dir, timeout=6):
+    """A pack someone shared with you, downloaded earlier: when the owner has pushed a newer version, get it now (or, when you
+    changed your copy, say a newer one exists). Returns a sentence, or None when it is current or can't be asked."""
+    root = os.path.dirname(os.path.abspath(pack_dir))
+    if not os.path.isfile(os.path.join(root, ".lp-bundle.json")):
+        return None              # your own pack or a git space: nothing to compare with
+    name = os.path.basename(os.path.abspath(pack_dir))
+    st = _state(root)
+    prev = st.get(name) or {}
+    sid = (yamlish.load_file(os.path.join(root, "space.yaml")) or {}).get("id") or os.path.basename(root)
+    if not prev.get("version") or (st.get("_meta") or {}).get("owner") == handle_or_none():
+        return None
+    try:
+        from . import client
+        info = client.Registry(timeout=timeout).get("/v1/spaces/" + sid, auth=client.have_identity())
+    except Exception:
+        return None
+    newer = {p.get("name"): str(p.get("version")) for p in info.get("packs") or []}.get(name)
+    if not newer or newer == str(prev.get("version")):
+        return None
+    if name in local_edits(root, st):
+        return "%s/%s %s is out (you have %s with your own changes, kept): delete %s to get it" % (sid, name, newer, prev["version"],
+                                                                                                    os.path.join(root, name))
+    try:
+        fetch_space(sid, only_pack=name)
+    except LpError as e:
+        return "%s/%s %s is out (you have %s); it could not be downloaded: %s" % (sid, name, newer, prev["version"], e)
+    return "updated %s/%s from %s to %s (the owner pushed a new version)" % (sid, name, prev["version"], newer)
+
+
+def handle_or_none():
+    return util.config().get("handle")
+
+
+def local_edits(dest, st=None):
+    """Packs of a downloaded space whose files differ from the copy that was downloaded (changed on this computer)."""
+    st = _state(dest) if st is None else st
+    return sorted(n for n, v in st.items() if n != "_meta" and isinstance(v, dict) and v.get("hash")
+                  and os.path.isdir(os.path.join(dest, n)) and files_hash(os.path.join(dest, n)) != v["hash"])

@@ -64,6 +64,44 @@ def _state_path():
     return os.path.join(_home(), STATE)
 
 
+# wrangler keeps its sign-in for the whole computer (~/.config/.wrangler), not per LogicPacks home. lp uses it in one LogicPacks home only
+# after a yes in that home: `lp cloudflare login` (also when wrangler is already signed in), the machine page's Cloudflare card,
+# or LP_CLOUDFLARE_WRANGLER=1. Without it two LogicPacks accounts on one computer would share one Cloudflare account
+# (r2-deploy-cloudflare-wrangler-fallback-no-optin). An API token in CLOUDFLARE_API_TOKEN is its own yes.
+USE = "cloudflare-use.json"
+NOT_HERE = ("this computer has a Cloudflare sign-in (wrangler), but this LogicPacks home has not been allowed to use it: "
+            "run `lp cloudflare login` to use it here")
+
+
+def _use_path():
+    return os.path.join(_home(), USE)
+
+
+def allowed():
+    """True when this LogicPacks home may use wrangler's sign-in on this computer."""
+    if os.environ.get("CLOUDFLARE_API_TOKEN"):
+        return True
+    if (os.environ.get("LP_CLOUDFLARE_WRANGLER") or "").strip().lower() in ("1", "yes", "true", "on"):
+        return True
+    return os.path.isfile(_use_path())
+
+
+def allow(how):
+    try:
+        _write(_use_path(), {"t": time.time(), "how": how})
+    except OSError:
+        pass
+
+
+def _held_back():
+    """wrangler is signed in on this computer, but this home has no yes for it."""
+    return not allowed() and bool(wrangler_config())
+
+
+def _not_here():
+    return {"event": "status", "state": "signed_out", "wrangler_here": True, "message": NOT_HERE}
+
+
 def env():
     e = dict(os.environ, WRANGLER_SEND_METRICS="false", WRANGLER_HIDE_BANNER="true", NO_COLOR="1", FORCE_COLOR="0")
     path = e.get("PATH", "")
@@ -272,7 +310,10 @@ def account_pick(accounts):
 
 def whoami():
     """Ask wrangler (slow on small machines: 10-30 s). {"state": "connected", account, accounts, email} or signed_out.
-    Caches the answer for the fast status."""
+    Caches the answer for the fast status. Not in a LogicPacks home without a yes for wrangler's sign-in (allowed())."""
+    if not allowed():
+        _rm(_cache_path())
+        return _not_here() if wrangler_config() else {"event": "status", "state": "signed_out"}
     code, out, err = _run(["whoami", "--json"], timeout=120)
     d = _json_out(out) or {}
     if not d.get("loggedIn"):
@@ -326,6 +367,8 @@ def status(refresh=False):
         txt = _logtxt(s)
         _rm(_state_path(), s.get("log"))
         ok = "Successfully logged in" in txt
+        if ok:
+            allow("lp cloudflare login")      # the sign-in started from this home: its yes
         if not ok and not wrangler_config():
             why = "the code expired before it was approved" if time.time() > s.get("expires", 0) else \
                 (re.sub(r"\s+", " ", txt.strip())[-300:] or "the sign-in did not finish")
@@ -334,6 +377,9 @@ def status(refresh=False):
     lo = _read(_out_marker(), {})
     if lo.get("pid") and _alive(lo["pid"]):
         return {"event": "status", "state": "signed_out"}
+    if _held_back():
+        _rm(_cache_path())
+        return _not_here()
     if refresh:
         return whoami()
     if ok or os.environ.get("CLOUDFLARE_API_TOKEN") or wrangler_config():
@@ -374,6 +420,8 @@ def _fresh_oauth():
 
 def token():
     """A short-lived Cloudflare access token from the user's wrangler login (refreshed by wrangler). Never printed."""
+    if not allowed():
+        raise LpError(NOT_HERE if wrangler_config() else "not signed in to Cloudflare: run `lp cloudflare login`")
     t = _fresh_oauth()
     if t:
         return t
@@ -418,7 +466,8 @@ def _text(ev):
         more = "" if len(ev.get("accounts") or []) < 2 else "   (%d accounts; pick one: lp cloudflare use <id or name>)" % len(ev["accounts"])
         return "Cloudflare: connected, account %s (%s)%s" % (a.get("name"), a.get("id"), more)
     if s == "signed_out":
-        return "Cloudflare: not connected (lp cloudflare login)"
+        return "Cloudflare: not connected here (%s)" % ("this computer has a wrangler sign-in; `lp cloudflare login` uses it for this "
+                                                     "LogicPacks home" if ev.get("wrangler_here") else "lp cloudflare login")
     if s == "failed":
         return "Cloudflare: %s" % ev.get("error")
     return ev.get("message")
@@ -509,8 +558,11 @@ def wait_login(out, p):
 
 
 def ensure(out, wait=True):
-    """For deploy/domain commands: connected status, or start the sign-in, print the link and wait for it."""
+    """For deploy/domain commands: connected status, or start the sign-in, print the link and wait for it. wrangler's sign-in on
+    this computer is never taken over quietly: without a yes in this home it stops and says how."""
     st = status()
+    if st.get("wrangler_here"):
+        raise LpError(NOT_HERE)
     if st["state"] == "connected" and st.get("account"):
         return st
     if st["state"] == "connected":
@@ -532,7 +584,7 @@ def logout(bg=False):
     """Sign out here: stop a pending sign-in, revoke wrangler's token (wrangler logout) and forget the cached account.
     bg=True returns at once (the machine page); wrangler logout finishes in the background."""
     _drop_pending()
-    _rm(_cache_path())
+    _rm(_cache_path(), _use_path())
     cfg = util.config()
     if cfg.pop("cloudflare_account", None):
         util.save_config(cfg)
@@ -555,6 +607,8 @@ def card(action):
     start in the background). Called as: python3 -c "...cflogin.card('<action>')" with the lp zipapp on sys.path."""
     try:
         if action == "login":
+            if wrangler_config():
+                allow("machine page")        # the person pressed Connect on this machine's Cloudflare card
             st = status()
             if st["state"] not in ("connected",):
                 spawn_login()
@@ -585,7 +639,7 @@ def cmd(a):
         if c == "use":
             st = whoami()
             if st["state"] != "connected":
-                raise LpError("not signed in to Cloudflare: run `lp cloudflare login`")
+                raise LpError(NOT_HERE if st.get("wrangler_here") else "not signed in to Cloudflare: run `lp cloudflare login`")
             hit = [x for x in st["accounts"] if a.account in (x["id"], x["name"])]
             if not hit:
                 raise LpError("no account %r; you have: %s" % (a.account, ", ".join("%s (%s)" % (x["name"], x["id"]) for x in st["accounts"])))
@@ -596,7 +650,9 @@ def cmd(a):
             _write(_cache_path(), dict(st, checked=time.time()))
             out(st)
             return 0
-        # login
+        # login: an explicit yes for this home to use wrangler's sign-in on this computer (already there, or the one started now)
+        if not a.wait_only and not a.force and not getattr(a, "new", False) and wrangler_config():
+            allow("lp cloudflare login")
         if a.wait_only:
             p = _pending()
             if not p:

@@ -13,6 +13,14 @@
     lpc.workspace.exec("ls"); lpc.deploy("myapp/"); lpc.spaces.search("pdf")
     lpc.examples.ls(); lpc.examples.copy()        # the example notebooks
 
+lpc, local-first (no LogicPacks account needed; credits light up by themselves when the LogicPacks API answers):
+    ws = lpc.open(".")                            # the coding workspace on this computer (kind="creative" | "hub"); ws.url, ws.stop()
+    s = lpc.gpu.rent("RTX4090", max_usd=2)        # your own Vast key, else credits; s.run("nvidia-smi"), s.ssh(), s.cost, s.stop()
+    lpc.deploy("site/", target="cloudflare"); lpc.push(".", repo="me/site"); lpc.share(".", role="viewer")
+    lpc.gen.image("a fox"); lpc.gen.video("waves") # your OpenAI / Replicate key, else credits
+    lpc.ai.chat("hi"); lpc.ai.models()            # own keys, Ollama / LM Studio, else credits
+    lpc.connections(); lpc.status()               # what is connected (never a secret); is the API answering
+
 Everything that costs credits takes dry_run=True (or shows its price first). lpc.mock(True) or LOGICPACKS_MOCK=1: nothing leaves this
 computer and nothing is charged (the example notebooks run like that in CI). Async: achat, aimage, avideo, Chat.asend.
 
@@ -27,9 +35,13 @@ _NAMES = {
     "video": "_ai", "avideo": "_ai", "video_result": "_ai", "Video": "_ai",
     "models": "_ai", "use_model": "_ai",
     "credits": "_money",
-    "mock": "_base", "Error": "_base", "NeedsLp": "_base",
+    "mock": "_base", "Error": "_base", "NeedsLp": "_base", "NotYet": "_base",
+    "open": "_local", "stop": "_local", "running": "_local", "LocalWorkspace": "_local",
+    "push": "_vcs", "share": "_vcs",
+    "status": "_lpc",
 }
-_MODULES = ("keys", "gpu", "workspace", "deploy", "spaces", "examples", "billing", "access", "settings", "notifications", "zones")
+_MODULES = ("keys", "gpu", "workspace", "deploy", "spaces", "examples", "billing", "access", "settings", "notifications", "zones",
+            "gen", "ai", "connections")
 __all__ = sorted(list(_NAMES) + list(_MODULES))
 
 

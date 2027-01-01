@@ -9,6 +9,7 @@
 `lp billing move` and `lp deploy always-on` are the same commands. Print-free: status(), move(to, amount, units), always_on(app).
 """
 import json
+import re
 import math
 import sys
 
@@ -77,7 +78,10 @@ def status():
             out["balance"]["or"] = [about(k, (c.get("units") or 0) * ((per.get(k) or {}).get("per_unit") or 0), ab)
                                     for k in ("gpu", "compute") if per.get(k)] if left else []
     except LpError as e:
-        errors["balance"] = str(e)
+        # the command-line door takes only some plan actions and answered with its own field check ("action: status, code or seen"):
+        # not a sentence for a person (r5-keys-plan-raw-error)
+        errors["balance"] = ("not readable from the command line yet: Billing on https://logicpacks.io/m shows it"
+                             if re.search(r"^action: ", str(e).split(": ", 1)[-1]) or str(e).startswith("action:") else str(e))
     try:
         d = _apps()
         inc = [a["name"] for a in d.get("apps") or [] if a.get("always_on_included")]
@@ -202,8 +206,18 @@ def cmd(a):
         print(json.dumps(d, indent=2) if a.json else "\n".join(d["steps"]))
         return 0
     s = status()
+    errs = s.get("errors") or {}
+    if errs and not [k for k in s if k != "errors"]:      # nothing could be read: one reason, once, and not exit 0
+        why = list(dict.fromkeys(errs.values()))
+        if a.json:
+            print(json.dumps(dict(s, ok=False), indent=2, default=str))
+        else:
+            print("lp: your plan could not be read: %s" % ("; ".join(why) if len(why) < len(errs) or len(why) == 1 else
+                                                         "; ".join("%s: %s" % kv for kv in errs.items())), file=sys.stderr)
+        return 1
     print(json.dumps(s, indent=2, default=str) if a.json else _text(s))
-    return 0
+    # nothing could be read: not exit 0 with only bracketed errors (r4-billing-cli-exit0-topup-min)
+    return 2 if s.get("errors") and not any(k != "errors" and v for k, v in s.items()) else 0
 
 
 def _move_args(x):

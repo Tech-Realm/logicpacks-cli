@@ -9,6 +9,10 @@ What's in it ([LogicPacks](https://logicpacks.io)):
 - **`lp`**, the LogicPacks command line tool (installed as `logicpacks`; `lp` where it doesn't clash with the system print
   command). It finds, runs, checks, pushes and shares **packs**: everything the next agent or developer needs to take over a
   codebase safely, with outcome checks that prove the job got done.
+- **`lpc`**, LogicPacks on your own computer: `lpc .` opens a folder's workspace in your browser (code, Creative Studio,
+  terminal, agent) from a local server, with your own AI keys or local models. Also `lpc gpu`, `lpc deploy`, `lpc push`,
+  `lpc share`, `lpc mail`, `lpc spaces`; `--json` on every command and `lpc agent-help` for agents. The native workspace
+  server is downloaded on first run and checked against its SHA-256.
 - **LogicPacks keys** (`lp key`, `lp keys`, `lp run`, the local `keyd` daemon). Your agent gets a key it can use but never
   see. The real key stays in an encrypted vault on your machine.
 - `lp mcp`, a local MCP server (Pack Mode) for Claude Code, Codex, OpenCode, Cursor and Gemini CLI.

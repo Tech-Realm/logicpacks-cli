@@ -44,15 +44,21 @@ def parse_label(label):
     return None
 
 
-def onstart_script(rec, idle_sec):
+def onstart_script(rec, idle_sec, guard_env=None):
+    """guard_env: more NAME=value lines for /etc/lp-guard.env (lpc gpu: LP_TTY_ACTIVE=1); names and values are [A-Za-z0-9_]"""
     with open(images.GUARD, "rb") as f:
         g = base64.b64encode(gzip.compress(f.read(), 9)).decode()
-    return ("mkdir -p /opt/lp/bin /run/lp && echo %s | base64 -d | gunzip > /opt/lp/bin/lp-guard.sh && chmod +x /opt/lp/bin/lp-guard.sh\n"
-            "printf 'LP_PROVIDER=vast\\nLP_IDLE_SEC=%d\\nLP_DEADLINE=%d\\nLP_MACHINE_ID=%s\\n' > /etc/lp-guard.env\n"
+    extra = ""
+    for k, v in sorted((guard_env or {}).items()):
+        if not re.match(r"^LP_[A-Z0-9_]+$", k) or not re.match(r"^[A-Za-z0-9_.-]*$", str(v)):
+            raise LpError("bad guard setting %s" % k)
+        extra += "%s=%s\\n" % (k, v)
+    return (("mkdir -p /opt/lp/bin /run/lp && echo 'rented by lp (vast); lp-guard may end this box' > /etc/lp-machine && echo %s | base64 -d | gunzip > /opt/lp/bin/lp-guard.sh && chmod +x /opt/lp/bin/lp-guard.sh\n"
+            "printf 'LP_PROVIDER=vast\\nLP_IDLE_SEC=%d\\nLP_DEADLINE=%d\\nLP_MACHINE_ID=%s\\n%s' > /etc/lp-guard.env\n"
             "env | grep -E '^(CONTAINER_API_KEY|CONTAINER_ID)=' | sed 's/^/export /' > /run/lp/vast.env; chmod 600 /run/lp/vast.env\n"
             "pgrep -f lp-guard.sh >/dev/null || (nohup setsid /opt/lp/bin/lp-guard.sh >/dev/null 2>&1 &)\n"
             "command -v curl >/dev/null || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates) >/dev/null 2>&1 &\n"
-            % (g, idle_sec, rec["deadline"], rec["id"]))
+            ) % (g, idle_sec, rec["deadline"], rec["id"], extra))
 
 
 class VastProvider(Provider):

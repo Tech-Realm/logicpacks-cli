@@ -13,6 +13,7 @@ Own-key models (own:<provider>/<model>, lp models lists them) go straight from t
 Print-free: ask(question, model, files, stdin_text) -> {answer, model, usage, credits}.
 """
 import json
+import re
 import sys
 
 from .util import LpError
@@ -180,23 +181,27 @@ def cmd_ask(a):
     return 0
 
 
+KEY_REFUSED = re.compile(r"did not accept the key|switched off for this key|not signed in|Not signed in")
+
+
 def cmd_chat(a):
     _folder_note(a)
     c = Conversation(a.model)
     tty = sys.stdin.isatty()
     if tty:
         print("lp chat on %s. /model NAME, /new, /exit. Files and commands: lp agent." % c.model)
+    failed = False      # the last question got no answer: the exit code says so, as lp ask and lp agent do
     while True:
         try:
             line = input("> " if tty else "")
         except (EOFError, KeyboardInterrupt):
             print()
-            return 0
+            return 1 if failed else 0
         line = line.strip()
         if not line:
             continue
         if line in ("/exit", "/quit", "/q"):
-            return 0
+            return 1 if failed else 0
         if line == "/new":
             c.reset()
             print("(new conversation)")
@@ -211,10 +216,14 @@ def cmd_chat(a):
         try:
             r = c.send(line, on_text=_write)
             _write("\n")
+            failed = False
             if r.get("note"):
                 print("(%s)" % r["note"])
         except LpError as e:
-            print("error: %s" % e)
+            failed = True
+            sys.stderr.write("error: %s\n" % e)
+            if KEY_REFUSED.search(str(e)):      # every next question would get the same answer
+                return 1
 
 
 def add_parsers(sub):

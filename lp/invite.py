@@ -940,6 +940,8 @@ def cmd_invite(a):
         from . import simple
         a.action, a.id = first, rest[0]
         return simple.cmd_invite(a)
+    if first in ("accept", "reject", "cancel") and not rest and not a.repo:      # not a GitHub user called 'accept'
+        raise LpError("which invite? logicpacks invite %s <id>; `logicpacks invites` lists them with their ids" % first)
     if first == "status":
         res = status(rest[0] if rest else None, a.repo)
         lines = []

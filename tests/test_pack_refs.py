@@ -53,7 +53,7 @@ class HandleRefs(Home):
     def test_someone_elses_missing_pack(self):
         with self.assertRaises(LpError) as e:
             packs.resolve_pack("@someone/nope")
-        self.assertIn("no pack someone-packs/nope: it isn't listed, or isn't shared with you", str(e.exception))
+        self.assertIn("no pack @someone/nope (someone-packs/nope): it isn't listed, or isn't shared with you", str(e.exception))
 
 
 class _St:

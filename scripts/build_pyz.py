@@ -26,6 +26,8 @@ import sys
 
 def _unpacked():
     z = os.path.dirname(os.path.abspath(__file__))
+    if os.path.isdir(z):    # run as dist/lp-boot.py (a plain script skips runpy and importlib.util): the lp.pyz beside it
+        z = os.environ.get("LP_PYZ") or os.path.join(z, "lp.pyz")
     if os.environ.get("LP_PYZ_NO_CACHE") or not os.path.isfile(z):
         return None
     st = os.stat(z)
@@ -64,6 +66,16 @@ try:
         sys.path.insert(0, _d)
 except Exception:
     pass
+if sys.argv[1:2] == ["agent"] and "--tui" in sys.argv:   # the full-screen agent: its first frame without the CLI's parser
+    try:
+        from lp.tui import main as _tui
+    except ImportError:     # lp-boot.py beside an older lp.pyz (a rollback): the CLI says what it can do
+        _tui = None
+    if _tui:
+        sys.exit(_tui(sys.argv[2:]) or 0)
+if sys.flags.no_site:   # `python3 -S lp-boot.py ...` (fast start for the TUI): every other command gets site-packages back
+    import site  # noqa: E402
+    site.main()
 from lp.cli import main  # noqa: E402
 sys.exit(main())
 '''
@@ -77,6 +89,8 @@ try:
         f.write(BOOT)
     out = os.path.join(dist, "lp.pyz")
     zipapp.create_archive(tmp, out, interpreter="/usr/bin/env python3", compressed=True)
+    with open(os.path.join(dist, "lp-boot.py"), "w") as f:   # optional: `python3 -S lp-boot.py ...` next to lp.pyz starts faster
+        f.write(BOOT)
 finally:
     shutil.rmtree(tmp)
 h = hashlib.sha256(open(out, "rb").read()).hexdigest()

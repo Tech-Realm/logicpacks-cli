@@ -20,7 +20,7 @@ STATE = _State()
 
 def reset():
     STATE.clear()
-    STATE.update(gpu_credits=60, gpu=None, apps={}, files={}, gpu_ended=[])
+    STATE.update(gpu_credits=60, gpu=None, apps={}, files={}, gpu_ended=[], api_up=True)
 
 
 if not STATE:
@@ -369,3 +369,160 @@ def z_set(invite, preset, zones, yes):
         x["zones"].update(zones)
         x["preset"] = "custom"
     return Info(x)
+
+
+# ------------------------------------------------------------------ lpc: local workspaces, GPU rent, cloudflare deploy, push, share, connections, own-key chat
+def local_open(root, kind):
+    from ._local import LocalWorkspace
+    opened = STATE.setdefault("local", {})
+    key = "%s|%s" % (kind, root)
+    reused = key in opened
+    if not reused:
+        opened[key] = {"kind": kind, "root": root, "port": 7600 + len(opened), "pid": 40000 + len(opened)}
+    rec = opened[key]
+    path = "/pair#token=mock-pairing-token" if kind == "code" else "/"
+    return LocalWorkspace(kind=kind, root=root, url="http://127.0.0.1:%d%s" % (rec["port"], path), port=rec["port"], pid=rec["pid"],
+                          reused=reused, state="running", ready_ms=0 if reused else 42, via="mock")
+
+
+def local_stop(root, kind):
+    opened = STATE.setdefault("local", {})
+    gone = [k.split("|", 1)[0] for k in list(opened) if k.endswith("|" + root) and (kind is None or k.startswith(kind + "|"))]
+    for k in gone:
+        opened.pop("%s|%s" % (k, root), None)
+    return Info(root=root, stopped=gone, note="mock")
+
+
+class MockSession:
+    """lpc.gpu.rent's Session, in mock mode: own account in dollars, or credits."""
+
+    def __init__(self, gpu, minutes, route, max_credits):
+        from lp.machine.vastapi import normalize_gpu
+        self.gpu, self.minutes, self.route = normalize_gpu(gpu), minutes, route
+        self.provider = "vast (your account)" if route == "own" else "logicpacks credits"
+        self.usd_per_hour = 0.35 if route == "own" else None
+        self.id = ("m-mock%04d" if route == "own" else "gl_mock%04d") % (len(STATE.setdefault("rented", [])) + 1)
+        self.stopped, self.t0, self.max_credits = False, time.time(), max_credits
+        STATE.rented.append(self.id)
+
+    @property
+    def cost(self):
+        if self.route == "own":
+            return 0.006          # one started minute at $0.35/h, rounded the way providers bill
+        return "1 credits"
+
+    def __repr__(self):
+        return "<GPU %s %s on %s (mock), %s, cost so far %s>" % (self.id, self.gpu, self.provider, "stopped" if self.stopped else "running",
+                                                                  ("$%.3f" % self.cost) if isinstance(self.cost, float) else self.cost)
+
+    def run(self, cmd, check=False):
+        if "nvidia-smi" in cmd:
+            print("NVIDIA %s (mock) | 24564MiB | CUDA 12.4" % self.gpu)
+        else:
+            print("(mock) ran: %s" % cmd[:200])
+        return 0
+
+    exec = run
+
+    @property
+    def ssh_command(self):
+        return "ssh -p 40022 root@203.0.113.7  # (mock)"
+
+    def ssh_argv(self):
+        return ["ssh", "-p", "40022", "root@203.0.113.7"]
+
+    def ssh(self):
+        print(self.ssh_command)
+        return self.ssh_command
+
+    def stop(self):
+        if not self.stopped:
+            self.stopped = True
+            print("Stopped. Cost: %s (mock)" % (("$%.3f" % self.cost) if isinstance(self.cost, float) else self.cost))
+        return Info(id=self.id, gpu=self.gpu, state="stopped", provider=self.provider, cost=self.cost)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.stop()
+
+
+def gpu_rent(gpu, minutes, max_usd, route, dry_run, max_credits):
+    from lp.machine.vastapi import normalize_gpu
+    if route == "credits":
+        if dry_run or max_credits is None:
+            p = gpu_price(normalize_gpu(gpu), minutes)
+            if not dry_run:
+                raise Error("On LogicPacks credits rent() needs max_usd (or max_credits), the most it may cost: %s. Nothing was rented." % p["text"])
+            return Info(p, provider="logicpacks credits")
+    elif dry_run:
+        mp = min(1.0, float(max_usd) * 60.0 / max(1, minutes)) if max_usd else 1.0
+        return Info(gpu=normalize_gpu(gpu), provider="vast (your account)", minutes=int(minutes), max_usd_per_hour=round(mp, 3),
+                    worst_case_usd=round(mp * minutes / 60.0, 3), daily_cap_usd=20.0, allowed=True, note="mock")
+    print("%s ready on %s. (mock)" % (normalize_gpu(gpu), "your own Vast account" if route == "own" else "LogicPacks credits"))
+    return MockSession(gpu, minutes, route, max_credits)
+
+
+def dep_cloudflare(root, app, branch, quiet):
+    from lp import deploy as D
+    from .deploy import Deploy
+    name = app or D.app_name(root)
+    url = "https://%s.pages.dev (mock)" % name if (branch or "main") == "main" else "https://%s.%s.pages.dev (mock)" % (branch, name)
+    if not quiet:
+        print("Uploading the frontend to your Cloudflare Pages ... done. (mock)")
+    return Deploy(app=name, branch=branch or "main", url=url, preview_url=None, production=(branch or "main") == "main", status="live",
+                  frontend={"url": url}, backend=None, target="cloudflare")
+
+
+def push(root, repo, private, message):
+    name = repo or os.path.basename(root) or "project"
+    if "/" not in name and "://" not in name:
+        name = "mock-user/" + name
+    created = name not in STATE.setdefault("repos", {})
+    STATE.repos[name] = STATE.repos.get(name, 0) + 1
+    url = name if "://" in name else "https://github.com/%s" % name
+    return Info(url=url + " (mock)", remote=url + ".git", branch="main", commit="%012x" % (0xabc000 + STATE.repos[name]), created=created,
+                committed=True, private=bool(private), note="mock: nothing was pushed")
+
+
+def share(root, role, domain):
+    from ._vcs import Shared
+    up = STATE.get("api_up", True)
+    if domain:
+        url, mode, note = "https://%s (mock)" % domain, "domain", "on your own Cloudflare (mock)"
+    elif up:
+        url, mode, note = "https://%s.share.logicpacks.invalid (mock)" % os.path.basename(root).lower(), "named", None
+    else:
+        url, mode = "https://mock-words-here.trycloudflare.com (mock)", "quick"
+        note = "The LogicPacks API does not answer, so this is a temporary quick tunnel: it changes when sharing stops. (mock)"
+    return Shared(url=url, mode=mode, role=role, root=root, note=note, state="on")
+
+
+def connections():
+    from ._base import STATE as BASE
+    ai = BASE.get("mock_ai")
+    keys = sorted((ai.own if ai else {}).keys())
+    up = STATE.get("api_up", True)
+    rows = [{"name": "cloudflare", "connected": True, "account": "Mock Account", "how": "wrangler sign-in on this computer (mock)"},
+            {"name": "github", "connected": True, "account": "mock-user", "how": "gh sign-in on this computer (mock)"},
+            {"name": "vast (GPUs)", "connected": False, "account": None, "how": "logicpacks key add VAST_API_KEY ... (mock)"}]
+    rows += [{"name": "%s key" % k, "connected": True, "account": None, "how": "own key in this computer's vault (mock)"} for k in keys]
+    rows.append({"name": "logicpacks", "connected": up, "account": None, "how": "credits on (mock)" if up else
+                 "the LogicPacks API does not answer: own keys only (mock)"})
+    return rows
+
+
+def ai_chat(messages, model, on_text=None):
+    last = ""
+    for m in reversed(messages):
+        if m.get("role") == "user":
+            c = m.get("content")
+            last = c if isinstance(c, str) else " ".join(p.get("text", "") for p in c if isinstance(p, dict))
+            break
+    text = "Mock answer from %s (your own key, nothing charged): %s" % (model, last[:60])
+    if on_text:
+        for i in range(0, len(text), 12):
+            on_text(text[i:i + 12])
+    return {"message": {"role": "assistant", "content": text}, "usage": {"prompt_tokens": 9, "completion_tokens": 14}, "model": model,
+            "charged_usd": 0.0}

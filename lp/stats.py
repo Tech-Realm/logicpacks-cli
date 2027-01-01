@@ -1,5 +1,5 @@
 """`logicpacks stats`: count the tokens your AI coding agents used, from their LOCAL logs, and (only if you say so) push the
-totals to the public leaderboard at logicpacks.io/leaderboard.
+totals to the public LogicPacks board (`logicpacks stats board`; the site shows it at logicpacks.io/build#share).
 
   logicpacks stats                        totals on this machine (nothing is sent)
   logicpacks stats push [--yes]           preview exactly what would be sent, ask, then send
@@ -37,7 +37,7 @@ SALT = "logicpacks-leaderboard-v1"
 TOOLS = ("claude-code", "codex")
 CHUNK = 40000
 FIELDS = ("input", "output", "cache_write", "cache_read")
-SITE = "https://logicpacks.io/leaderboard"
+SITE = "https://logicpacks.io/build#share"     # the site moved the board here (/leaderboard is gone); `stats board` prints it
 
 
 def salted(raw, salt=SALT):
@@ -477,11 +477,10 @@ def cmd_push(a):
     acc = _send(buckets, st, client.Registry(timeout=120))
     st["last_push"] = int(time.time())
     save_state(st)
-    me = util.config().get("handle")
     txt = ("Pushed: %d bucket(s) accepted, %d held for review, %d rejected; %d turn(s) skipped as already counted%s.\n"
-           "See it: %s (Reported tab until GitHub + a repo are linked: logicpacks stats github)"
+           "See it: logicpacks stats board (or %s; Reported view until GitHub + a repo are linked: logicpacks stats github)"
            % (acc["accepted"], acc["held"], acc["rejected"], acc["dropped_turns"],
-              " (%d by another account)" % acc["other_account_turns"] if acc["other_account_turns"] else "", SITE + "?u=" + (me or "")))
+              " (%d by another account)" % acc["other_account_turns"] if acc["other_account_turns"] else "", SITE))
     if acc["reasons"]:
         txt += "\n" + "\n".join("  " + r for r in acc["reasons"][:20])
     return _out(a, dict(acc, sent=True), txt)
@@ -588,7 +587,7 @@ def cmd_delete(a):
 
 
 def add_parsers(sub):
-    s = sub.add_parser("stats", help="tokens your AI agents used (local logs); push totals to logicpacks.io/leaderboard (opt-in, preview first)")
+    s = sub.add_parser("stats", help="tokens your AI agents used (local logs); push totals to the LogicPacks board (opt-in, preview first)")
     s.add_argument("--json", action="store_true")
     s.add_argument("--since", help="only days from YYYY-MM-DD (UTC)")
     s.add_argument("--tool", choices=TOOLS)

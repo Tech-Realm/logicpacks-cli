@@ -1,0 +1,30 @@
+
+ ◆ LogicPacks agent  lp 1.0.NN
+   ~/proj
+
+   @ add a file   / commands   ⇧Tab ask · auto · plan
+
+ ❯ plan it
+
+ ◆ Plan
+
+   Use lp pack find and lp deploy.
+
+   • first item
+   • second
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ❯ Enter queues a message for after this answer
+ ASK  Default  ~/proj                                                   ⠿ Ns  0 tokens · ~225k left

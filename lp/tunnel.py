@@ -5,6 +5,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -85,7 +86,9 @@ def _kill(pid):
         pass
 
 
-def host_up(url=None, named=None, wait_health=90):
+def host_up(url=None, named=None, wait_health=90, say=None):
+    say = say or (lambda t: None)
+    say("starting the key host (keyd, then a tunnel; this can take half a minute) ...")
     info = keyd.ensure_running()
     pid = None
     if named:
@@ -95,6 +98,7 @@ def host_up(url=None, named=None, wait_health=90):
     elif not url:
         pid, url = start_quick_tunnel(info["relay_port"])
     util.save_json(util.path("host.json"), {"pid": pid, "url": url, "relay_port": info["relay_port"], "started": util.now()})
+    say("tunnel at %s; waiting for it to answer ..." % url)
     t0 = time.time()
     while not _health(url) and time.time() - t0 < wait_health:
         time.sleep(1)
@@ -124,7 +128,7 @@ def host_down():
 
 def cmd_host(a):
     if a.action == "up":
-        url, ok = host_up(a.url, a.named)
+        url, ok = host_up(a.url, a.named, say=lambda t: print("lp: " + t, file=sys.stderr, flush=True))
         print("key host %s at %s (relay only: tickets + grants checked; keep this machine on)" % ("up" if ok else "starting", url))
         return 0
     if a.action == "down":

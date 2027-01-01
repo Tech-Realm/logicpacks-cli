@@ -351,6 +351,7 @@ class ProxmoxProvider(Provider):
             "ssh-keygen -A >/dev/null 2>&1; systemd-machine-id-setup >/dev/null 2>&1; mkdir -p /root/.ssh /run/lp && chmod 700 /root/.ssh; "
             "echo %s > /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys; "
             "printf 'LP_PROVIDER=proxmox\\nLP_IDLE_SEC=%d\\nLP_DEADLINE=%d\\nLP_MACHINE_ID=%s\\n' > /etc/lp-guard.env; "
+            "echo 'made by lp (proxmox); lp-guard may end this machine' > /etc/lp-machine; "
             "mkdir -p /run/sshd; systemctl reset-failed ssh 2>/dev/null; systemctl restart ssh 2>/dev/null || systemctl restart sshd; systemctl restart lp-guard" % (q(pub), idle, rec["deadline"], rec["id"]))))
         rec["conn"] = {"host": ip, "user": "root", "jump": node.via}
         rec["ip"] = ip

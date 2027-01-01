@@ -9,6 +9,10 @@
 
 Print-free functions for the agent, the MCP server, the TUI and the SDK: media_models(kind), estimate(...), image(...),
 video(...), video_status(id), video_save(id, path).
+
+Own keys (lpc, 31 Dec): models "own:<provider>/<model>" run straight from this computer on your own OpenAI, Google, Replicate or
+fal key (lp/ownmedia.py), never on credits. They are listed after the gateway's, and they still work when the LogicPacks API does
+not answer or you are not signed in.
 """
 import base64
 import json
@@ -75,14 +79,39 @@ def merge(data):
 
 
 def media_models(kind=None):
-    ms = merge(_ai().models(kind))
-    return [m for m in ms if kind in (None, m["kind"])]
+    """The gateway's image/video models (when signed in and it answers), then your own-key ones (lp/ownmedia.py)."""
+    err = None
+    try:
+        ms = merge(_ai().models(kind))
+    except (LpError, OSError) as e:
+        ms, err = [], e
+    try:
+        from . import ownmedia
+        own = ownmedia.models(kind)
+    except Exception:
+        own = []
+    ms = [m for m in ms if kind in (None, m["kind"])] + own
+    if not ms and err is not None:
+        raise err if isinstance(err, LpError) else LpError("the AI gateway did not answer, and there is no own image or video key on this computer")
+    return ms
+
+
+def media_off():
+    """The key's own reason when it has images and video switched off (the text `lp ai check` gives), else None."""
+    try:
+        from . import credits
+        tok = credits.ai_key_or_none()
+        if not tok:
+            return None
+        return (credits.key_off(credits.call("GET", "/v1/check", token=tok, timeout=15)).get("media") or {}).get("message")
+    except Exception:
+        return None
 
 
 def pick(models, kind, model=None):
     ms = [m for m in models if m["kind"] == kind]
     if not ms:
-        raise LpError("no %s models are open for your account right now (lp %s --models)" % (kind, kind))
+        raise LpError(media_off() or "no %s models are open for your account right now (lp %s --models)" % (kind, kind))
     if model:
         m = next((x for x in ms if x["id"] == model or x["label"].lower() == str(model).lower()), None)
         if not m:
@@ -107,6 +136,14 @@ def estimate(kind, model=None, size=None, seconds=None, models=None):
     """What one result costs in credits, before anything starts. Nothing is charged."""
     ms = models if models is not None else media_models(kind)
     m = pick(ms, kind, model)
+    if m.get("local_own"):
+        from . import ownmedia
+        out = {"kind": kind, "model": m["id"], "label": m["label"], "resolution": None, "units": 1, "per": "each", "credits_each": 0,
+               "credits": 0, "own_key": True, "local_own": True, "available": True, "provider": m.get("provider"),
+               "note": "runs on your own %s key straight from this computer: no LogicPacks credits" % ownmedia.label(m.get("provider") or "")}
+        if kind == "video":
+            out["seconds"] = ownmedia.seconds_for(ownmedia.find(m["id"]) or {}, seconds)
+        return out
     res = size or m["default_resolution"]
     if res not in m["credits"]:
         raise LpError("%s takes --size %s" % (m["label"], " / ".join(m["resolutions"]) or "(none)"))
@@ -160,6 +197,10 @@ def image(prompt, model=None, size=None, ratio=None, out=None, dry_run=False):
     est = estimate("image", model, size, None, ms)
     if dry_run:
         return dict(est, dry_run=True, charged=False)
+    if est.get("local_own"):
+        from . import ownmedia
+        d = ownmedia.image(prompt, est["model"], ratio, out)
+        return dict(d, resolution=None, estimated=False)
     _check_day_limit(est["credits"] if not est["own_key"] else None)
     ai = _ai()
     opts = {"pays": "own" if est["own_key"] else "credits"}
@@ -188,6 +229,9 @@ def video_start(prompt, model=None, seconds=None, size=None, ratio=None, dry_run
     est = estimate("video", model, size, seconds, ms)
     if dry_run:
         return dict(est, dry_run=True, charged=False)
+    if est.get("local_own"):
+        from . import ownmedia
+        return dict(ownmedia.video(prompt, est["model"], seconds, ratio, wait=False), resolution=None, estimated=False)
     _check_day_limit(est["credits"] if not est["own_key"] else None)
     d = _ai().video_start(prompt, est["model"], est["seconds"], est["resolution"], ratio, pays="own" if est["own_key"] else "credits")
     if not d.get("id"):
@@ -197,6 +241,14 @@ def video_start(prompt, model=None, seconds=None, size=None, ratio=None, dry_run
     return {"id": d["id"], "status": d.get("status") or "queued", "model": est["model"], "label": est["label"],
             "seconds": est["seconds"], "resolution": est["resolution"],
             "credits": _credits(c) if isinstance(c, (int, float)) else est["credits"], "estimated": not isinstance(c, (int, float))}
+
+
+def _own_default(kind):
+    """The model picked without --model is an own-key one (the gateway lists none for this kind right now)."""
+    try:
+        return bool(pick(media_models(kind), kind).get("local_own"))
+    except LpError:
+        return False
 
 
 def video_status(vid):
@@ -214,6 +266,14 @@ def video_save(vid, out=None):
 
 def video(prompt, model=None, seconds=None, size=None, ratio=None, out=None, dry_run=False, wait=True, timeout=1800, on_progress=None):
     """Start a video; wait=True waits for it and saves it (videos take minutes)."""
+    from . import ownmedia
+    if ownmedia.is_own(model) or (not model and not dry_run and _own_default("video")):
+        est = estimate("video", model, size, seconds)
+        if est.get("local_own"):
+            if dry_run:
+                return dict(est, dry_run=True, charged=False)
+            return dict(ownmedia.video(prompt, est["model"], seconds, ratio, out, wait=wait, timeout=timeout, on_progress=on_progress),
+                        resolution=None, estimated=False)
     st = video_start(prompt, model, seconds, size, ratio, dry_run)
     if dry_run or not wait:
         return st
@@ -245,7 +305,7 @@ def _print(a, d, text):
 def _models_text(ms):
     lines = []
     for m in ms:
-        pr = "your own key" if m["own"] else ", ".join("%s %s" % (r, m["credits"][r]) for r in m["resolutions"])
+        pr = ("your own %s key" % m.get("provider") if m.get("local_own") else "your own key") if m["own"] else ", ".join("%s %s" % (r, m["credits"][r]) for r in m["resolutions"])
         lines.append("%-28s %-22s %s credits%s%s" % (m["id"], m["label"][:22], pr, " a second" if m["per"] == "second" else "",
                                                   "" if m["available"] else "  (not available now)"))
     return "\n".join(lines) or "no models open for your account"

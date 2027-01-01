@@ -110,6 +110,23 @@ def _declared():
         return []
 
 
+def _no_own_machines(a):
+    """`workspace ls` with no own or rented machine here: the LogicPacks workspaces of the account, or that a sign-in is needed
+    to see them (never 'no machines' to someone whose workspaces are on their account)."""
+    from .. import deploy as D
+    from ..util import LpError
+    if not (D.secret(D.LPD_KEY, ["LPD_TOKEN", "LOGICPACKS_DEPLOY_TOKEN"]) or D.secret("LOGICPACKS_API_KEY", ["LOGICPACKS_API_KEY"])):
+        print("Not signed in: run `lp login` to see your LogicPacks workspaces. (No own machines are set up on this computer "
+              "either: lp workspace add NAME --ssh user@host.)")
+        return 0
+    from . import hosted
+    try:
+        return hosted.cmd_ls(a)
+    except LpError as e:
+        print("no own machines here, and your LogicPacks workspaces could not be listed: %s" % e)
+        return 1
+
+
 def cmd_ls(a):
     from . import store, providers
     _reap_quietly()
@@ -120,8 +137,7 @@ def cmd_ls(a):
         _j([_public(r) for r in recs])
         return 0
     if not recs:
-        print("no machines (lp machine up <image>; lp machine images)")
-        return 0
+        return _no_own_machines(a)
     u = money.usd()
     print("%-22s %-8s %-12s %-10s %-14s %-9s %-10s %s" % ("ID", "PROV", "IMAGE", "STATE", "GPU", "$/H" if u else "CREDITS/H",
                                                          "COST" if u else "CREDITS", "ENDS(UTC)"))

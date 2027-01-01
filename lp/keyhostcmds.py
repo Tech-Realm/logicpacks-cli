@@ -80,9 +80,9 @@ def build():
     x.add_argument("--yes", action="store_true", help="skip the one-line confirmation (agents: only after the owner said yes)")
     x = ms.add_parser("off", help="back to self-hosted: the ciphertext is deleted on the managed host")
     x.add_argument("keys", nargs="+")
-    x = ms.add_parser("status")
+    x = ms.add_parser("status", help="which keys are managed, and whether the managed host answers")
     x.add_argument("--json", action="store_true")
-    ms.add_parser("log")
+    ms.add_parser("log", help="pull the managed host's call log into yours (lp calls shows it)")
 
     x = sub.add_parser("cap", help="spend/quota cap: lp keys cap OPENAI_KEY @sara --usd 5   |   --say 'cap Sara at $5 a day'")
     x.add_argument("key")
@@ -367,10 +367,12 @@ def cmd_managed(a):
                 _p("%-26s managed  %s  guests=%d", r["key"], "online" if r["online"] else "OFFLINE", len(r["guests"]))
         return 0
     if a.mcmd == "log":
-        for hid, h in keyhost.my_hosts().items():
-            if h.get("mode") == "managed":
-                r = keyhost.pull_logs(hid, h)
-                _p("pulled %d managed call(s), %d cap event(s) into your call log", r["calls"], r["cap_events"])
+        hosts = [(hid, h) for hid, h in keyhost.my_hosts().items() if h.get("mode") == "managed"]
+        if not hosts:          # it printed nothing (r2-keys-keys-empty-output)
+            _p("no managed keys, so there is no managed call log (lp keys managed on KEY). Your own calls: lp calls")
+        for hid, h in hosts:
+            r = keyhost.pull_logs(hid, h)
+            _p("pulled %d managed call(s), %d cap event(s) into your call log", r["calls"], r["cap_events"])
         return 0
     build().parse_args(["managed", "--help"])
     return 2

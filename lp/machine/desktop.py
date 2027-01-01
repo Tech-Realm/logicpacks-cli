@@ -81,9 +81,12 @@ class CF:
             with self.op.open(r, timeout=60) as resp:
                 d = json.load(resp)
         except urllib.error.HTTPError as e:
-            raise LpError("cloudflare %s %s: %d %s" % (method, path.split("?")[0], e.code, e.read()[:300]))
+            from .. import scan      # Cloudflare's text can echo the token: never shown
+            raise LpError("cloudflare %s %s: %d %s" % (method, path.split("?")[0], e.code,
+                                                       scan.redact(e.read()[:300].decode("utf-8", "replace"), [self.tok] if self.tok else [])))
         if not d.get("success", True):
-            raise LpError("cloudflare %s: %s" % (path, d.get("errors")))
+            from .. import scan
+            raise LpError("cloudflare %s: %s" % (path, scan.redact(d.get("errors"), [self.tok] if self.tok else [])))
         return d.get("result")
 
     def close(self):

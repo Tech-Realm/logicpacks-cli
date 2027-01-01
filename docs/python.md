@@ -15,6 +15,44 @@ lpc.credits()
 
 `import logicpacks` takes well under a millisecond: every part is loaded the first time you use it.
 
+## lpc: local-first, no account needed
+
+The same things the `lpc` command does, from Python. They run on this computer with your own keys and logins (OpenAI, Anthropic,
+Replicate, Vast, wrangler, gh). LogicPacks credits light up by themselves when the LogicPacks API answers and you are signed in;
+`lpc.status()` says whether it does. Nothing below needs `lpc.login()`.
+
+```python
+ws = lpc.open(".")                         # the coding workspace for this folder, on 127.0.0.1: the same server as `lpc code .`
+ws.url; ws.open_browser(); ws.stop()       # a one-time pairing link; a second open of the folder reuses the server
+lpc.open("art/", kind="creative")          # Creative Studio; kind="hub" is the hub page (`lpc .`)
+lpc.running(); lpc.stop(".")
+
+s = lpc.gpu.rent("RTX4090", minutes=30, max_usd=2)   # your Vast key first; else LogicPacks credits (then max_usd is required)
+s.run("nvidia-smi"); s.ssh(); s.cost; s.stop()       # stop() returns what it cost; `with lpc.gpu.rent(...) as s:` stops at the end
+lpc.gpu.rent("RTX4090", dry_run=True)                # which account pays and the caps; rents nothing
+
+lpc.deploy("site/", target="cloudflare")   # your Cloudflare Pages with your wrangler sign-in (target=None: LogicPacks when it answers)
+lpc.push(".", repo="me/site")              # GitHub with your gh/git sign-in; makes the repo (private) when it is missing
+lpc.share(".", role="viewer")              # a link for a friend: viewer or dev
+
+img = lpc.gen.image("a fox in snow")       # your OpenAI or Replicate key, else credits; img.paid_by says which
+vid = lpc.gen.video("waves", seconds=5)    # your Replicate key, else credits
+lpc.gen.how()                              # who would pay, before anything is made
+
+lpc.ai.chat("Explain LoRA in two lines")   # own keys (own:openai/...), Ollama / LM Studio (local:ollama/...), else credits
+lpc.ai.models(); lpc.ai.status()
+
+lpc.connections()                          # Cloudflare, GitHub, Vast, your AI keys, LogicPacks: connected or not, never a secret
+```
+
+- `lpc.push` never sends anything to LogicPacks. A folder that is not a git repo becomes one (branch `main`); uncommitted changes
+  are committed first (`message=`). Files that look like secrets (`.env`, private keys) stop the push unless `.gitignore` has them.
+- `lpc.gpu.rent` on your own account needs the opt-in once (`logicpacks machine config allow_rent true`); the price per hour is capped
+  by `max_usd / minutes`, the daily cap still applies, and it stops by itself after `minutes`.
+- `lpc.share` uses LogicPacks' domain when its API answers, else a temporary quick tunnel, and says so in `.note`.
+- Calls whose engine is not in your version yet raise `lpc.NotYet` (an `lpc.Error`) with `.waiting_on`; nothing was started or charged.
+- `LOGICPACKS_API=off` makes everything act as if the LogicPacks API did not answer (`on` the opposite), without asking it.
+
 ## Signing in
 
 `lpc.login()` uses, in this order: `lpc.login(api_key=...)`, the `LOGICPACKS_API_KEY` environment variable, the workspace's own key
@@ -128,10 +166,12 @@ The yolo preset (everything, the owner's own shell) needs `yes=True`.
 ## Mock mode
 
 `LOGICPACKS_MOCK=1` (or `lpc.mock(True)`) answers every call from a stand-in on your computer: no account, no network, nothing
-charged. The example notebooks run like this in CI. Every mock answer says "mock".
+charged. The example notebooks run like this in CI. Every mock answer says "mock". `lpc.mock(True, api=False)` acts as if the
+LogicPacks API did not answer, so the lpc calls show their own-key paths.
 
 ## Example notebooks
 
 `lpc.examples.ls()` lists them and `lpc.examples.copy()` copies them into `./logicpacks-examples`: quickstart, a chatbot with
 ipywidgets, your own keys, a GPU, pictures and files, a batch of pictures, tools, a deploy, and GPU jobs with ComfyUI, Blender,
-a fine-tune with checkpoints and resume, and a Gaussian splat.
+a fine-tune with checkpoints and resume, a Gaussian splat, and the lpc ones: a workspace on this computer (15), pictures, video and chat
+with your own keys (16) and renting a GPU (17).

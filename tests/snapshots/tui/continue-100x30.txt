@@ -1,0 +1,30 @@
+
+ ◆ LogicPacks agent  lp 1.0.NN
+   ~/proj
+
+   @ add a file   / commands   ⇧Tab ask · auto · plan
+
+ ❯ what is in notes.txt?
+
+ ◇ Read notes.txt · ran 1 shell command ▸
+
+ ◆ It holds one line: alpha.
+
+ ❯ delete it
+
+ ◆ Asking first.
+
+ ◇ 1 denied ▸
+
+ ◆ Left notes.txt as it is.
+
+   continuing 20261228-101010-abcd · 10 messages
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ❯ Ask anything · / commands · @ add a file
+ ASK  deepseek-flash  ~/proj                                              12.8k tokens · ~225k left

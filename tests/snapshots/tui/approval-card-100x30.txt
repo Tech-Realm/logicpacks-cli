@@ -1,0 +1,30 @@
+
+ ◆ LogicPacks agent  lp 1.0.NN
+   ~/proj
+
+   @ add a file   / commands   ⇧Tab ask · auto · plan
+
+ ❯ make f return 2
+
+ ◇ Edited app.py (+2 −1) · waiting for you ▸
+
+ ▌ Allow this step?  edit a file
+ ▌ edit app.py
+       1   def f():
+       2 −      return 1
+       2 +      # two now
+       3 +      return 2
+       3
+       4
+ ▌ y allow   n deny   a always for edit_file   esc stop
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ▌ y allow · n deny · a always · esc stop
+ ASK  Default  ~/proj                                                ⠿ Ns  1.1k tokens · ~225k left
