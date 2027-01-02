@@ -248,6 +248,24 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(share.api_tunnel("x")["url"], "https://n-lpc.share.example")
         self.assertEqual(reg.post.call_args[0][0], "/v1/share/tunnels")
 
+    def test_api_down_says_why(self):
+        # signed in, the API refuses / times out / says 5xx: the quick link's "why" names it (was null: cross e2e hub+share+zones)
+        os.environ.pop("LPC_SHARE_NO_API", None)
+        reg = mock.Mock()
+        reg.post.side_effect = OSError("connection refused")
+        with mock.patch.object(share, "_registry", return_value=reg):
+            self.assertIsNone(share.api_tunnel("x"))
+        self.assertEqual(share.WHY["text"], share.API_DOWN)
+        reg.post.side_effect = None
+        reg.post.return_value = {"error": "nope"}
+        with mock.patch.object(share, "_registry", return_value=reg):
+            self.assertIsNone(share.api_tunnel("x"))
+        self.assertEqual(share.WHY["text"], share.API_NO_LINK)
+        reg.post.return_value = {"id": "a", "token": "b", "hostname": "n-lpc.share.example"}
+        with mock.patch.object(share, "_registry", return_value=reg):
+            share.api_tunnel("x")
+        self.assertIsNone(share.WHY["text"])
+
 
 class AccountTest(unittest.TestCase):
     """lp.lpc.account (M14a contract): credentials("share") decides; route credits -> Bearer headers at its api_base."""
@@ -270,6 +288,57 @@ class AccountTest(unittest.TestCase):
             os.environ.pop("LPC_SHARE_NO_API", None)
             self.assertIsNone(share.api_tunnel("x"))
         self.assertEqual(share.WHY["text"], "Sign in first: lpc login.")
+
+
+class FixesTest(unittest.TestCase):
+    """e2e-share-mtunnel: what tests/lpc_e2e/test_e2e_share_named.py found."""
+
+    def test_domain_uses_lpc_conn(self):
+        from lp.lpc import conn
+        self.assertIs(share._conn(), conn)
+
+    def test_api_refusal_keeps_its_plain_sentence(self):
+        import urllib.error
+        body = io.BytesIO(b'{"error": "Share links on our domain are switched off right now.", "kind": "share_off"}')
+        e = urllib.error.HTTPError("http://x/v1/share/tunnels", 503, "x", {}, body)
+        self.assertEqual(share._api_why(e), "Share links on our domain are switched off right now.")
+        e = urllib.error.HTTPError("http://x", 502, "x", {}, io.BytesIO(b"<html>"))
+        self.assertIn("502", share._api_why(e))
+        self.assertEqual(share._api_why(urllib.error.URLError("refused")), share.API_DOWN)
+
+    def test_kill_reaps_our_own_child_at_once(self):
+        import subprocess
+        import time
+        if share.IS_WIN:
+            self.skipTest("zombies are a POSIX thing")
+        p = subprocess.Popen([sys.executable, "-c", "pass"])
+        time.sleep(0.5)          # ended, not waited for: a zombie
+        t0 = time.time()
+        share.kill(p.pid)
+        self.assertLess(time.time() - t0, 1.0)
+
+    def test_domain_cleanup_stops_on_404(self):
+        calls = []
+
+        class Gone(Exception):
+            http = 404
+
+        def cf(m, p, body=None, query=None):
+            calls.append(p)
+            raise Gone()
+        share.domain_cleanup({"zone": "z", "dns": "r", "account": "a", "id": "t"}, cf)
+        self.assertEqual(len(calls), 3, "one try per step when it is gone already")
+
+    def test_lp_errors_map_to_lpc_exits(self):
+        from lp.lpc import out
+        from lp.util import LpError
+        for code, name in ((12, "network"), (9, "missing_dependency"), (13, "forbidden"), (1, "error")):
+            with self.assertRaises(out.Fail) as c:
+                share._fail(LpError("x", code=code))
+            self.assertEqual(c.exception.code, name)
+        with self.assertRaises(out.Fail) as c:
+            share._fail(share.ShareError("app.x.com already has a DNS record in your account; pick a new name or remove it first"))
+        self.assertEqual(c.exception.code, "conflict")
 
 
 if __name__ == "__main__":

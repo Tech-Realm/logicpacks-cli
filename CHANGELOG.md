@@ -5,6 +5,31 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.1.1 (2027-01-02)
+
+- `lpc gpu` rents on RunPod, Lambda, TensorDock and Modal too, with your own key or token (`--provider`, or the cheapest ready one), next to Vast.ai and LogicPacks credits. `lpc connect runpod|lambda|tensordock` stores the key in the local key store, never printed. RunPod, Lambda and TensorDock have no idle stop on the box: they stop at `--hours`, and `lpc gpu ls` stops a rental that is past its deadline and finds boxes this computer lost track of.
+- `lpc credits` shows your LogicPacks AI, Studio and GPU credits (the credits part of `lpc whoami`); `--cached` answers from the last known numbers without the network. Signed out is exit 3; when the LogicPacks API does not answer it is exit 4 and shows the last known numbers.
+- `lpc keys own add|ls|rm|providers` keeps your own provider keys (OpenAI, Anthropic, Google, OpenRouter, Replicate, Vast, fal and more) in this computer's vault, for `lpc gen`, `lpc gpu` and the agent, with no sign-in. Values are never printed.
+- Own-key pictures and video from more providers: Black Forest Labs (FLUX), Ideogram, Stability AI, Recraft, Luma, Runway, Kling and MiniMax Hailuo, plus ComfyUI and Automatic1111/Forge on your own machine with no key. One command and one result for all of them: `python -m lp.mediaprov list|providers|gen`.
+- `lpc spaces claim` registers this computer's spaces signing key for your @handle (for sync and shared spaces), and `lpc spaces import-check DIR` shows what importing a notes folder into a space would do, without changing anything.
+- `lp deploy --cloudflare` also deploys a Worker (a folder with `wrangler.toml` or `worker.js`) to your own Cloudflare Workers.
+- `lpc doctor --fetch` downloads the native parts this `lpc` pins (SHA-256 checked); the installers run `lpc update --version` with the release they install.
+- Installers and packages notice the CUPS printer command that is also called `lpc` (macOS, Linux with `cups-bsd`) and print a one-line fix; `logicpacks lpc ...` and `python -m lp.lpc ...` always reach LogicPacks.
+- Man page and shell completions (bash, zsh, fish, PowerShell) for every `lpc` command. Package recipes for Debian/Ubuntu (apt), Fedora/RHEL (rpm), Arch (AUR), snap, Chocolatey, Scoop, a standalone Windows zip for winget and a Nix flake are in `install/distros`, with "Open with LogicPacks" for Finder, Explorer and Linux file managers.
+- Docs for every `lpc` command in `docs/lpc`: quick starts for macOS, Linux and Windows, troubleshooting, exit codes, environment variables, an SDK cookbook with runnable recipes, a guide for coding agents and a full `llms-full.md` reference.
+- The same exit code for the same problem everywhere: signed out is 3 (`not_signed_in`, also `lpc gen --credits` and GPU credits), the LogicPacks API not answering is 4 (`api_unavailable`, also `lpc gpu` and `lpc spaces claim`), said in plain words without a raw server answer; GPU price calls give up after 6 seconds. Messages name `lpc login`, `lpc connect cloudflare` and `lpc keys add <provider>`, not the `lp` commands.
+- `lpc share` says in one sentence when the LogicPacks link service gives no answer.
+- `lpc spaces open` never opens a browser when `LP_NO_BROWSER` or `LPC_NO_BROWSER` is set, says why there is no URL with `--no-open --json`, and waits up to 20 seconds for a starting page server on a busy computer.
+- Spaces on this computer: a space name with `..` can no longer write outside the spaces folder, a line break in a note's title, category or tags can no longer change its author line, and an out-of-range `limit` is refused instead of failing.
+- Modal GPU calls fail in seconds when Modal does not answer (they took about a minute). `lp cloudflare login` no longer waits up to 10 minutes on `npx` and leaves no npm or node processes behind.
+- Private files (keys, tokens, sign-ins) are written to a new owner-only file and renamed into place, so a crash or a second process never leaves a half-written or readable file (with a retry on Windows).
+- Windows: private files (keys, tokens, local server state) are readable by your own account only.
+- Windows: `lpc .` on a cold start no longer fails with a `SystemError` from the hub, `lpc stop --all` stops it cleanly, and `lpc spaces stop` removes the page server's state file.
+- Windows: PowerShell completion offers `lpc` commands again (`lpc <Tab>` offered only files). Prompts no longer hang when input comes from `NUL`.
+- Windows: the standalone zip refuses a package file name with a backslash.
+- Local servers (`lp mock`, `lp mcp --http` and others) start at once on Macs where a reverse DNS lookup used to stall them for up to half a minute. They still listen on 127.0.0.1 only (`lp mcp --http` takes `--host` to change that).
+- With `LOGICPACKS_API=off` the SDK and `lpc` no longer check the LogicPacks API in the background.
+
 ## 1.1.0 (2027-01-01)
 
 - New: `lpc`, LogicPacks on your own computer. `lpc .` opens a folder's workspace in your browser, with your own AI keys or local models (Ollama, LM Studio). `pipx install logicpacks` gives you `lpc` next to `lp`; LogicPacks credits turn on by themselves when you sign in.

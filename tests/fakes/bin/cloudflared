@@ -1,0 +1,3 @@
+#!/bin/sh
+# test fake (tests/fakes/bin/cloudflared.py): see tests/fakes/bins.py
+exec "${FAKE_BINS_PYTHON:-python3}" "$(dirname "$0")/cloudflared.py" "$@"

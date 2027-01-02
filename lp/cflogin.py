@@ -10,7 +10,11 @@ lp reads a short-lived access token from `wrangler auth token` in-process when i
   {"event": "status",    "state": "connected", "account": {"id": ..., "name": ...}, "accounts": [...], "email": ...}
   {"event": "status",    "state": "signed_out"}
   {"event": "progress",  "state": "starting",  "message": ...}
-  {"event": "error",     "state": "failed",    "error": ...}
+  {"event": "error",     "state": "failed",    "error": ..., "reason": ...}
+reason is one of: node_missing (no Node/npx here), start_timeout (wrangler/npx printed nothing in LP_CF_START_TIMEOUT s,
+default 60), link_timeout (no link in LP_CF_LINK_TIMEOUT s, default 180), timeout (another wrangler call took too long), failed.
+Every error exits 1. npx runs in its own process group: on a timeout, Ctrl+C or an error lp ends npx and the npm/node it
+started, and waits until they are gone.
 The last line is always a "status" or "error" event (except `login --start`, which ends at "login").
 """
 import json
@@ -31,6 +35,25 @@ URL_RE = re.compile(r"https://dash\.cloudflare\.com/oauth2/device/verify\S*")
 CODE_RE = re.compile(r"enter the code:\s*\n\s*([A-Za-z0-9-]{4,})")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TTL = 300
+START_TIMEOUT = 60    # s until wrangler (or npx, which first downloads it) prints anything; LP_CF_START_TIMEOUT overrides
+LINK_TIMEOUT = 180    # s until the link and code are there; LP_CF_LINK_TIMEOUT overrides
+NO_NODE = "Node.js is needed for the Cloudflare sign-in (wrangler): install Node 20+ (https://nodejs.org), then run this again"
+
+
+class CfError(LpError):
+    """An LpError with a stable reason for --json (node_missing, start_timeout, link_timeout, timeout, failed)."""
+    def __init__(self, msg, reason="failed"):
+        super().__init__(msg)
+        self.reason = reason
+
+
+def _secs(name, default):
+    """A timeout in seconds from the environment (a positive number), else the default."""
+    try:
+        v = float(os.environ.get(name) or default)
+    except ValueError:
+        return default
+    return v if v > 0 else default
 URL_OK = re.compile(r"https://dash\.cloudflare\.com/oauth2/device/verify(\?[A-Za-z0-9_=&%.-]*)?")
 CODE_OK = re.compile(r"[A-Za-z0-9-]{4,16}")
 # --new: wrangler runs under this small helper, which hands lp the link and code through a pipe (nothing another program can write)
@@ -133,26 +156,47 @@ def wrangler():
         cands.append([w])
     for c in cands:
         try:
-            h = subprocess.run(c + ["login", "--help"], env=e, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
-            if "--device" in h.stdout + h.stderr:
+            rc, o, er = _call(c + ["login", "--help"], 60)
+            if "--device" in o + er:
                 _WR = c
                 return c
-        except (OSError, subprocess.TimeoutExpired):
+        except LpError:
             continue
     npx = shutil.which("npx", path=e["PATH"]) or shutil.which("npx.cmd", path=e["PATH"])
     if npx:
         _WR = [npx, "--yes", "wrangler@4"]
         return _WR
-    raise LpError("Node.js is needed for the Cloudflare sign-in (wrangler): install Node 20+ (https://nodejs.org), then run this again")
+    raise CfError(NO_NODE, "node_missing")
+
+
+def _group_kw():
+    """Popen options for a child that leads its own process group, so npx and the npm/node it starts end together."""
+    return {"creationflags": 0x00000200} if util.IS_WIN else {"start_new_session": True}   # CREATE_NEW_PROCESS_GROUP
+
+
+def _popen(cmd, **kw):
+    try:
+        return subprocess.Popen(cmd, env=env(), stdin=subprocess.DEVNULL, **kw)
+    except OSError as e:   # npx/node (or LP_WRANGLER) missing, or not runnable
+        raise CfError("%s (%s: %s)" % (NO_NODE, os.path.basename(cmd[0]), e.strerror or e), "node_missing")
+
+
+def _call(cmd, timeout):
+    """Run cmd in its own process group; on a timeout, Ctrl+C or an error the whole group is ended and waited on."""
+    p = _popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", **_group_kw())
+    try:   # wrangler writes UTF-8 (also emoji), whatever the code page of this computer is
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(p.pid, p)
+        raise CfError("wrangler %s took too long (over %d s); stopped it and what it started" % (" ".join(cmd[-2:]), timeout), "timeout")
+    except BaseException:
+        _kill_tree(p.pid, p)
+        raise
+    return p.returncode, out, err
 
 
 def _run(args, timeout=90):
-    try:   # wrangler writes UTF-8 (also emoji), whatever the code page of this computer is
-        r = subprocess.run(wrangler() + args, env=env(), capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
-                           stdin=subprocess.DEVNULL)
-    except subprocess.TimeoutExpired:
-        raise LpError("wrangler %s took too long" % " ".join(args[:2]))
-    return r.returncode, r.stdout, r.stderr
+    return _call(wrangler() + args, timeout)
 
 
 def _json_out(txt):
@@ -166,6 +210,8 @@ def _json_out(txt):
 
 
 def _alive(pid):
+    if pid in _PROCS:   # started by this lp: poll() also reaps it when it ended
+        return _PROCS[pid].poll() is None
     if not util.pid_alive(pid):   # not os.kill(pid, 0): on Windows signal 0 is CTRL_C_EVENT and interrupts lp itself
         return False
     try:   # a finished child that nobody reaped is a zombie: count it as gone
@@ -180,18 +226,79 @@ def _bg_kw():
     return {"creationflags": 0x08000000 | 0x00000200} if util.IS_WIN else {"start_new_session": True}
 
 
-def _stop(pid):
-    """End the sign-in and what it started: on Windows wrangler is a .cmd file that starts node, so end the whole tree."""
+_PROCS = {}   # pid -> Popen of the sign-ins started by this lp (reaped when they are stopped)
+
+
+def _kill_tree(pid, proc=None, grace=3.0):
+    """End pid and everything it started (npx -> npm -> node; on Windows wrangler is a .cmd that starts node) and wait
+    until they are gone: TERM to the process group, KILL after grace s. pid must lead its own group (_group_kw/_bg_kw)."""
+    proc = proc or _PROCS.get(pid)
     try:
-        if util.IS_WIN:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(int(pid))], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
-            return
-        os.killpg(pid, signal.SIGTERM)
-    except (OSError, subprocess.SubprocessError):
+        _kill_group(pid, proc, grace)
+    finally:   # pipes closed only after the group is gone: a reader thread in readline() would block close()
+        for f in (getattr(proc, "stdout", None), getattr(proc, "stderr", None)):
+            try:
+                if f:
+                    f.close()
+            except (OSError, ValueError):
+                pass
+
+
+def _kill_group(pid, proc, grace):
+    if util.IS_WIN:
         try:
-            os.kill(pid, signal.SIGTERM)
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(int(pid))], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        try:
+            if proc:
+                proc.wait(10)
+        except subprocess.TimeoutExpired:
+            pass
+        _PROCS.pop(pid, None)
+        return
+
+    def gone():
+        try:   # reap the leader if it is our child: an unreaped zombie keeps its group alive
+            if proc is not None:
+                proc.poll()
+            else:
+                os.waitpid(pid, os.WNOHANG)
         except OSError:
             pass
+        try:
+            os.killpg(pid, 0)
+            return False
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return True
+
+    try:
+        for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5.0)):
+            try:
+                os.killpg(pid, sig)
+            except ProcessLookupError:   # the group is gone (never signal a bare pid: it may belong to someone else now)
+                return
+            except OSError:
+                pass
+            end = time.time() + wait
+            while time.time() < end:
+                if gone():
+                    return
+                time.sleep(0.05)
+    finally:
+        if proc is not None:
+            try:
+                proc.wait(1)
+            except subprocess.TimeoutExpired:
+                pass
+        _PROCS.pop(pid, None)
+
+
+def _stop(pid):
+    """End the sign-in and what it started."""
+    _kill_tree(pid)
 
 
 def _read(p, default=None):
@@ -482,15 +589,46 @@ def spawn_login():
     _rm(_out_marker())
     os.makedirs(_home(), mode=0o700, exist_ok=True)
     log = os.path.join(_home(), "cloudflare-login.log")
+    cmd = wrangler() + ["login", "--device", "--browser=false"]
     lf = open(log, "w")
     try:
-        pr = subprocess.Popen(wrangler() + ["login", "--device", "--browser=false"], env=env(), stdin=subprocess.DEVNULL,
-                              stdout=lf, stderr=subprocess.STDOUT, close_fds=True, **_bg_kw())
+        pr = _popen(cmd, stdout=lf, stderr=subprocess.STDOUT, close_fds=True, **_bg_kw())
     finally:
         lf.close()
-    s = {"pid": pr.pid, "log": log, "started": time.time(), "expires": time.time() + TTL + 600}   # + time to print the link
+    _PROCS[pr.pid] = pr
+    _STARTED.add(pr.pid)
+    s = {"pid": pr.pid, "log": log, "started": time.time(), "expires": time.time() + TTL + _link_timeout()}   # + time to print the link
     _write(_state_path(), s)
     return s
+
+
+def _link_timeout():
+    return max(_secs("LP_CF_LINK_TIMEOUT", LINK_TIMEOUT), _secs("LP_CF_START_TIMEOUT", START_TIMEOUT))
+
+
+def _log_size(log):
+    try:
+        return os.path.getsize(log)
+    except OSError:
+        return 0
+
+
+def _too_slow(s, t0):
+    """None while the sign-in may still print its link, else the CfError for the wait that ran out."""
+    el, first = time.time() - t0, _secs("LP_CF_START_TIMEOUT", START_TIMEOUT)
+    if el > first and not _log_size(s.get("log")):
+        return CfError("wrangler printed nothing in %d s (a first run downloads wrangler with npx: is npm's registry reachable?); "
+                       "stopped npx and what it started. To wait longer: LP_CF_START_TIMEOUT=<seconds>" % first, "start_timeout")
+    if el > _link_timeout():
+        return CfError("wrangler login gave no Cloudflare link in %d s; stopped it and what it started. To wait longer: "
+                       "LP_CF_LINK_TIMEOUT=<seconds>. Its output: %s" % (_link_timeout(), _logtxt(s).strip()[-600:]), "link_timeout")
+    return None
+
+
+def _abort(s, proc=None):
+    """The sign-in being started here failed or was interrupted: end it with everything it started, forget it."""
+    _kill_tree(s["pid"], proc)
+    _drop_pending(kill=False)
 
 
 def spawn_new(out):
@@ -501,28 +639,37 @@ def spawn_new(out):
     os.makedirs(_home(), mode=0o700, exist_ok=True)
     log = os.path.join(_home(), "cloudflare-login.log")
     _rm(log)
-    pr = subprocess.Popen([sys.executable, "-c", DRAIN, log] + wrangler() + ["login", "--device", "--browser=false"], env=env(),
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, close_fds=True, **_bg_kw())
+    cmd = wrangler()
+    # the helper leads a new process group; wrangler, npx and the npm/node they start stay in it, so one kill ends them all
+    pr = _popen([sys.executable, "-c", DRAIN, log] + cmd + ["login", "--device", "--browser=false"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, close_fds=True, **_bg_kw())
     _STARTED.add(pr.pid)
-    s = {"pid": pr.pid, "log": log, "started": time.time(), "expires": time.time() + TTL + 600}
-    _write(_state_path(), s)
-    import threading
-    got = []
-    th = threading.Thread(target=lambda: got.append(pr.stdout.readline()), daemon=True)
-    th.start()
-    t0, said = time.time(), False
-    while th.is_alive() and time.time() - t0 < 600:      # a first npx run downloads wrangler first
-        if not said and time.time() - t0 > 4:
-            out({"event": "progress", "state": "starting", "message": "starting the Cloudflare sign-in (a first run downloads wrangler)"})
-            said = True
-        th.join(0.3)
+    _PROCS[pr.pid] = pr
+    s = {"pid": pr.pid, "log": log, "started": time.time(), "expires": time.time() + TTL + _link_timeout()}
     try:
-        d = json.loads(got[0]) if got and got[0] else {}
-    except ValueError:
-        d = {}
-    if not _sane(d.get("url"), d.get("code")):
-        _drop_pending()
-        raise LpError("wrangler login gave no Cloudflare link%s" % (" in 10 minutes" if th.is_alive() else ": " + _logtxt(s).strip()[-600:]))
+        _write(_state_path(), s)
+        import threading
+        got = []
+        th = threading.Thread(target=lambda: got.append(pr.stdout.readline()), daemon=True)
+        th.start()
+        t0, said = time.time(), False
+        while th.is_alive():      # a first npx run downloads wrangler first
+            err = _too_slow(s, t0)
+            if err:
+                raise err
+            if not said and time.time() - t0 > 4:
+                out({"event": "progress", "state": "starting", "message": "starting the Cloudflare sign-in (a first run downloads wrangler)"})
+                said = True
+            th.join(0.3)
+        try:
+            d = json.loads(got[0]) if got and got[0] else {}
+        except ValueError:
+            d = {}
+        if not _sane(d.get("url"), d.get("code")):
+            raise CfError("wrangler login gave no Cloudflare link: %s" % (_logtxt(s).strip()[-600:] or "it ended without output"))
+    except BaseException:
+        _abort(s, pr)
+        raise
     s.update(url=d["url"], code=d["code"], expires=time.time() + TTL)
     _write(_state_path(), s)
     return s
@@ -533,19 +680,29 @@ def start_login(out, new=False):
     if new:
         return spawn_new(out)
     p = spawn_login()
-    t0, said = time.time(), False
-    while time.time() - t0 < 600:   # a first npx run downloads wrangler first
-        p2 = _pending()
-        if p2 and p2.get("code"):
-            return p2
-        if not p2:
-            raise LpError("wrangler login ended before it gave a link: %s" % _logtxt(p).strip()[-600:])
-        if not said and time.time() - t0 > 4:
-            out({"event": "progress", "state": "starting", "message": "starting the Cloudflare sign-in (a first run downloads wrangler)"})
-            said = True
-        time.sleep(0.3)
-    _drop_pending()
-    raise LpError("wrangler login gave no link in 10 minutes")
+    if p.get("code"):
+        return p
+    t0, said = p.get("started") or time.time(), False
+    try:
+        while True:   # a first npx run downloads wrangler first
+            p2 = _pending()
+            if p2 and p2.get("code"):
+                return p2
+            if not p2:
+                raise CfError("wrangler login ended before it gave a link: %s" % (_logtxt(p).strip()[-600:] or "no output"))
+            err = _too_slow(p, t0)
+            if err:
+                raise err
+            if not said and time.time() - t0 > 4:
+                out({"event": "progress", "state": "starting", "message": "starting the Cloudflare sign-in (a first run downloads wrangler)"})
+                said = True
+            time.sleep(0.3)
+    except BaseException:
+        if _alive(p["pid"]) and (p["pid"] in _STARTED or _ours(p["pid"])):
+            _abort(p)
+        else:
+            _drop_pending(kill=False)
+        raise
 
 
 def wait_login(out, p):
@@ -619,7 +776,7 @@ def card(action):
         else:
             st = status()
     except LpError as e:
-        st = {"event": "error", "state": "failed", "error": str(e)}
+        st = {"event": "error", "state": "failed", "error": str(e), "reason": getattr(e, "reason", "failed")}
     st.pop("email", None)
     sys.stdout.write(json.dumps(st) + "\n")
     sys.stdout.flush()
@@ -678,7 +835,7 @@ def cmd(a):
         out(st)
         return 0 if st["state"] == "connected" else 1
     except LpError as e:
-        out({"event": "error", "state": "failed", "error": str(e)})
+        out({"event": "error", "state": "failed", "error": str(e), "reason": getattr(e, "reason", "failed")})
         return 1
 
 

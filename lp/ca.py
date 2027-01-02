@@ -119,6 +119,7 @@ def ensure_ca():
 
 def system_roots_pem():
     paths = ssl.get_default_verify_paths()
+    # lpc-posix-ok: probed with os.path.isfile; Windows falls through to the certificate store below
     for p in (os.environ.get("LP_SYSTEM_CA"), paths.cafile, paths.openssl_cafile, "/etc/ssl/cert.pem",
               "/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"):
         if p and os.path.isfile(p):

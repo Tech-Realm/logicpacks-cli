@@ -7,7 +7,7 @@
 
 One server per folder (m70 --local, 127.0.0.1 only); results go to FOLDER/creative/. Your own keys (OPENAI_API_KEY,
 GEMINI_API_KEY, REPLICATE_API_TOKEN, FAL_KEY, from the environment or this computer's vault) reach it in its environment, never
-on disk; LogicPacks credits are added when you are signed in (lp login) and the LogicPacks API answers. The browser gets in with a
+on disk; LogicPacks credits are added when you are signed in (lpc login) and the LogicPacks API answers. The browser gets in with a
 one-time link; other users of this computer and other sites can't drive it. Print-free: start(root, ...), stop(root), status(root).
 """
 import argparse

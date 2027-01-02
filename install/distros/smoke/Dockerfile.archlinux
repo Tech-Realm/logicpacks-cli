@@ -1,0 +1,11 @@
+# lpc install smoke: Arch Linux, quick start "uv tool install logicpacks".
+FROM archlinux:latest
+ARG WHEEL
+ENV LPC_SMOKE_METHOD=uv-tool
+RUN pacman -Syu --noconfirm --needed -q python uv >/dev/null && pacman -Scc --noconfirm >/dev/null
+RUN useradd -m -s /bin/sh agent
+COPY ${WHEEL} /opt/wheel/
+USER agent
+ENV HOME=/home/agent PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin
+WORKDIR /home/agent
+RUN uv tool install -q /opt/wheel/${WHEEL}

@@ -596,6 +596,7 @@ class TestProviders(Base):
         mod.credentials = lambda feature="chat", prefer=None: seen.append((feature, prefer)) or state["c"]
         pkg = sys.modules.get("lp.lpc") or types.ModuleType("lp.lpc")
         had_pkg = "lp.lpc" in sys.modules
+        old_mod, old_attr = sys.modules.get("lp.lpc.account"), getattr(pkg, "account", None)
         sys.modules["lp.lpc"], sys.modules["lp.lpc.account"] = pkg, mod
         pkg.account = mod
         try:
@@ -607,17 +608,28 @@ class TestProviders(Base):
             self.assertEqual(p.offers("4090")[0]["dph"], 0.7)
             self.assertEqual(srv_calls[-1][0], "/v1/gpu/prices")
         finally:
-            del sys.modules["lp.lpc.account"]
+            # put back exactly what was there: a fake left as lp.lpc.account (the attribute `from lp.lpc import account`
+            # reads) broke every later lp.lpc.account test in the same process
+            if old_mod is None:
+                del sys.modules["lp.lpc.account"]
+            else:
+                sys.modules["lp.lpc.account"] = old_mod
+            if old_attr is None:
+                if getattr(pkg, "account", None) is mod:
+                    del pkg.account
+            else:
+                pkg.account = old_attr
             if not had_pkg:
                 del sys.modules["lp.lpc"]
             srv.shutdown()
             srv.server_close()
 
-    def test_runpod_slot_is_not_ready_yet(self):
+    def test_runpod_without_a_key_says_how_to_connect(self):
         from lp.gpurent import providers
-        ok, why = providers.get("runpod").ready()
+        os.environ.pop("RUNPOD_API_KEY", None)
+        ok, why = providers.get("runpod").ready()      # lp/gpuprov/bridge.py (tests/test_gpuprov_bridge.py covers renting)
         self.assertFalse(ok)
-        self.assertIn("Vast", why)
+        self.assertIn("lpc connect runpod", why)
 
     def test_unknown_provider(self):
         from lp.gpurent import providers

@@ -22,7 +22,9 @@ def save(st):
 
 def out(code, body=None):
     reason = {200: "OK", 201: "Created", 204: "No Content", 403: "Forbidden", 404: "Not Found", 422: "Unprocessable Entity"}[code]
-    sys.stdout.write("HTTP/2.0 %d %s\r\nContent-Type: application/json\r\n\r\n" % (code, reason))
+    sys.stdout.flush()   # bytes: a text stdout on Windows would turn each \r\n into \r\r\n (real gh writes plain CRLF)
+    sys.stdout.buffer.write(("HTTP/2.0 %d %s\r\nContent-Type: application/json\r\n\r\n" % (code, reason)).encode())
+    sys.stdout.buffer.flush()
     if body is not None:
         sys.stdout.write(json.dumps(body))
     if code >= 400:

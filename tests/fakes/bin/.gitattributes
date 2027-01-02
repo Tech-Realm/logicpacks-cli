@@ -1,0 +1,5 @@
+*.cmd text eol=crlf
+*.py text eol=lf
+cloudflared text eol=lf
+wrangler text eol=lf
+gh text eol=lf

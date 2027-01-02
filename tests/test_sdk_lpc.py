@@ -31,6 +31,15 @@ def q(fn, *a, **kw):
         return fn(*a, **kw)
 
 
+def _closed_port():
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
 class Base(unittest.TestCase):
     MOCK = True
 
@@ -38,7 +47,11 @@ class Base(unittest.TestCase):
         import logicpacks as lpc
         self.lpc = lpc
         self.home = tempfile.mkdtemp(prefix="lpc-home-")
-        self.env = um.patch.dict(os.environ, {"LP_HOME": self.home, "LP_NO_UPDATE_CHECK": "1", "LPC_NO_BROWSER": "1"})
+        # the LogicPacks API on a closed 127.0.0.1 port: no test here may reach api.logicpacks.io (tests/conftest.py's guard)
+        dead = "http://127.0.0.1:%d" % _closed_port()
+        self.env = um.patch.dict(os.environ, {"LP_HOME": self.home, "LP_NO_UPDATE_CHECK": "1", "LPC_NO_BROWSER": "1",
+                                              "LP_REGISTRY": dead, "LPC_API_BASE": dead, "LP_AI_URL": dead + "/ai/v1",
+                                              "LP_GATEWAY": dead})
         self.env.start()
         os.environ.pop("LOGICPACKS_API", None)
         os.environ.pop("LOGICPACKS_API_KEY", None)
@@ -490,7 +503,9 @@ class RealFallbackTest(Base):
                 return types.SimpleNamespace(returncode=0, stdout="", stderr="")
             raise AssertionError(args)
         env = {"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"}
-        with um.patch.dict(os.environ, env), um.patch("logicpacks._vcs._gh", fake_gh):
+        # patch the _gh that push itself calls (its module's globals): a patch by name ("logicpacks._vcs._gh") lands on a
+        # fresh copy when an earlier test's patch.dict(sys.modules) dropped logicpacks._vcs, and then the real gh ran
+        with um.patch.dict(os.environ, env), um.patch.dict(self.lpc.push.__globals__, {"_gh": fake_gh}):
             r = self.lpc.push("site", repo="me/site")
         self.assertTrue(r["created"])
         self.assertIn("--private", calls[1])

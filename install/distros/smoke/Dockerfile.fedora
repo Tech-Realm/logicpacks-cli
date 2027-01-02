@@ -1,0 +1,11 @@
+# lpc install smoke: Fedora latest, quick start "uv tool install logicpacks".
+FROM fedora:latest
+ARG WHEEL
+ENV LPC_SMOKE_METHOD=uv-tool
+RUN dnf install -y -q python3 uv shadow-utils >/dev/null && dnf clean all >/dev/null
+RUN useradd -m -s /bin/sh agent
+COPY ${WHEEL} /opt/wheel/
+USER agent
+ENV HOME=/home/agent PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin
+WORKDIR /home/agent
+RUN uv tool install -q /opt/wheel/${WHEEL}

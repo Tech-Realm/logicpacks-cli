@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Service
+MimeType=inode/directory;
+Actions=openWithLogicPacks;
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+X-KDE-Priority=TopLevel
+
+[Desktop Action openWithLogicPacks]
+Name=Open with LogicPacks
+Icon=folder-development
+Exec=lpc %f

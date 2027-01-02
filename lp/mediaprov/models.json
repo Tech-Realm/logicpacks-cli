@@ -1,0 +1,478 @@
+{
+ "_": "Own-key and local media models (lp/mediaprov). Built from the adapters by `python -m lp.mediaprov.registry --write`; tests/test_mediaprov_contract.py checks it matches.",
+ "version": 1,
+ "providers": {
+  "bfl": {
+   "label": "Black Forest Labs",
+   "keys": [
+    "BFL_API_KEY",
+    "BFL_KEY"
+   ],
+   "keys_all": false,
+   "kinds": [
+    "image"
+   ],
+   "local": false,
+   "base_env": "LP_MEDIAPROV_BFL_BASE"
+  },
+  "ideogram": {
+   "label": "Ideogram",
+   "keys": [
+    "IDEOGRAM_API_KEY"
+   ],
+   "keys_all": false,
+   "kinds": [
+    "image"
+   ],
+   "local": false,
+   "base_env": "LP_MEDIAPROV_IDEOGRAM_BASE"
+  },
+  "kling": {
+   "label": "Kling",
+   "keys": [
+    "KLING_ACCESS_KEY",
+    "KLING_SECRET_KEY"
+   ],
+   "keys_all": true,
+   "kinds": [
+    "video"
+   ],
+   "local": false,
+   "base_env": "LP_MEDIAPROV_KLING_BASE"
+  },
+  "localgen": {
+   "label": "Local (ComfyUI / Automatic1111)",
+   "keys": [],
+   "keys_all": false,
+   "kinds": [
+    "image",
+    "video"
+   ],
+   "local": true,
+   "base_env": null
+  },
+  "luma": {
+   "label": "Luma",
+   "keys": [
+    "LUMAAI_API_KEY"
+   ],
+   "keys_all": false,
+   "kinds": [
+    "image",
+    "video"
+   ],
+   "local": false,
+   "base_env": "LP_MEDIAPROV_LUMA_BASE"
+  },
+  "minimax": {
+   "label": "MiniMax Hailuo",
+   "keys": [
+    "MINIMAX_API_KEY"
+   ],
+   "keys_all": false,
+   "kinds": [
+    "video"
+   ],
+   "local": false,
+   "base_env": "LP_MEDIAPROV_MINIMAX_BASE"
+  },
+  "recraft": {
+   "label": "Recraft",
+   "keys": [
+    "RECRAFT_API_TOKEN"
+   ],
+   "keys_all": false,
+   "kinds": [
+    "image"
+   ],
+   "local": false,
+   "base_env": "LP_MEDIAPROV_RECRAFT_BASE"
+  },
+  "runway": {
+   "label": "Runway",
+   "keys": [
+    "RUNWAYML_API_SECRET",
+    "RUNWAY_API_KEY"
+   ],
+   "keys_all": false,
+   "kinds": [
+    "image",
+    "video"
+   ],
+   "local": false,
+   "base_env": "LP_MEDIAPROV_RUNWAY_BASE"
+  },
+  "stability": {
+   "label": "Stability AI",
+   "keys": [
+    "STABILITY_API_KEY",
+    "STABILITY_KEY"
+   ],
+   "keys_all": false,
+   "kinds": [
+    "image"
+   ],
+   "local": false,
+   "base_env": "LP_MEDIAPROV_STABILITY_BASE"
+  }
+ },
+ "models": [
+  {
+   "id": "own:bfl/flux-dev",
+   "provider": "bfl",
+   "model": "flux-dev",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "FLUX.1 dev",
+   "note": "cheapest"
+  },
+  {
+   "id": "own:bfl/flux-pro-1.1",
+   "provider": "bfl",
+   "model": "flux-pro-1.1",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "FLUX 1.1 [pro]",
+   "note": ""
+  },
+  {
+   "id": "own:bfl/flux-kontext-pro",
+   "provider": "bfl",
+   "model": "flux-kontext-pro",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "FLUX.1 Kontext [pro]",
+   "note": "edits an input image"
+  },
+  {
+   "id": "own:ideogram/v3-turbo",
+   "provider": "ideogram",
+   "model": "v3-turbo",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "Ideogram 3 Turbo",
+   "note": "fast drafts, good text"
+  },
+  {
+   "id": "own:ideogram/v3",
+   "provider": "ideogram",
+   "model": "v3",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "Ideogram 3",
+   "note": "text in images, posters, logos"
+  },
+  {
+   "id": "own:ideogram/v3-quality",
+   "provider": "ideogram",
+   "model": "v3-quality",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "Ideogram 3 Quality",
+   "note": "slowest, best detail"
+  },
+  {
+   "id": "own:kling/kling-v1",
+   "provider": "kling",
+   "model": "kling-v1",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Kling v1",
+   "note": ""
+  },
+  {
+   "id": "own:kling/kling-v1-5",
+   "provider": "kling",
+   "model": "kling-v1-5",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Kling v1.5",
+   "note": "",
+   "needs_image": true
+  },
+  {
+   "id": "own:kling/kling-v1-6",
+   "provider": "kling",
+   "model": "kling-v1-6",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Kling v1.6",
+   "note": ""
+  },
+  {
+   "id": "own:kling/kling-v2-master",
+   "provider": "kling",
+   "model": "kling-v2-master",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Kling v2 master",
+   "note": ""
+  },
+  {
+   "id": "own:kling/kling-v2-1",
+   "provider": "kling",
+   "model": "kling-v2-1",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Kling v2.1",
+   "note": "",
+   "needs_image": true
+  },
+  {
+   "id": "own:kling/kling-v2-1-master",
+   "provider": "kling",
+   "model": "kling-v2-1-master",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Kling v2.1 master",
+   "note": ""
+  },
+  {
+   "id": "local:comfyui",
+   "provider": "localgen",
+   "model": "comfyui",
+   "kind": "image",
+   "kinds": [
+    "image",
+    "video"
+   ],
+   "label": "ComfyUI on this computer (its first checkpoint; video with your own workflow)",
+   "note": ""
+  },
+  {
+   "id": "local:a1111",
+   "provider": "localgen",
+   "model": "a1111",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "Automatic1111 / Forge on this computer (its first checkpoint)",
+   "note": ""
+  },
+  {
+   "id": "own:luma/ray-2",
+   "provider": "luma",
+   "model": "ray-2",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Luma Ray 2",
+   "note": ""
+  },
+  {
+   "id": "own:luma/ray-flash-2",
+   "provider": "luma",
+   "model": "ray-flash-2",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Luma Ray Flash 2",
+   "note": ""
+  },
+  {
+   "id": "own:luma/photon-1",
+   "provider": "luma",
+   "model": "photon-1",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "Luma Photon",
+   "note": ""
+  },
+  {
+   "id": "own:luma/photon-flash-1",
+   "provider": "luma",
+   "model": "photon-flash-1",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "Luma Photon Flash",
+   "note": ""
+  },
+  {
+   "id": "own:minimax/MiniMax-Hailuo-2.3",
+   "provider": "minimax",
+   "model": "MiniMax-Hailuo-2.3",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Hailuo 2.3",
+   "note": "newest, 768P/1080P"
+  },
+  {
+   "id": "own:minimax/MiniMax-Hailuo-02",
+   "provider": "minimax",
+   "model": "MiniMax-Hailuo-02",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Hailuo 02",
+   "note": "first + last frame"
+  },
+  {
+   "id": "own:minimax/T2V-01-Director",
+   "provider": "minimax",
+   "model": "T2V-01-Director",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Hailuo T2V-01 Director",
+   "note": "camera moves in the prompt"
+  },
+  {
+   "id": "own:minimax/I2V-01-Director",
+   "provider": "minimax",
+   "model": "I2V-01-Director",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Hailuo I2V-01 Director",
+   "note": "needs a first frame",
+   "needs_image": true
+  },
+  {
+   "id": "own:recraft/recraftv3",
+   "provider": "recraft",
+   "model": "recraftv3",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "Recraft V3",
+   "note": "photo, illustration or SVG vector"
+  },
+  {
+   "id": "own:recraft/recraftv2",
+   "provider": "recraft",
+   "model": "recraftv2",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "Recraft V2",
+   "note": "cheaper, has icons (SVG)"
+  },
+  {
+   "id": "own:runway/gen4_turbo",
+   "provider": "runway",
+   "model": "gen4_turbo",
+   "kind": "video",
+   "kinds": [
+    "video"
+   ],
+   "label": "Runway Gen-4 Turbo",
+   "note": "image to video (needs a start image)",
+   "needs_image": true
+  },
+  {
+   "id": "own:runway/gen4_image",
+   "provider": "runway",
+   "model": "gen4_image",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "Runway Gen-4 Image",
+   "note": "text to image, up to 3 reference images"
+  },
+  {
+   "id": "own:stability/sd3.5-flash",
+   "provider": "stability",
+   "model": "sd3.5-flash",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "SD 3.5 Flash",
+   "note": "fastest drafts"
+  },
+  {
+   "id": "own:stability/stable-image-core",
+   "provider": "stability",
+   "model": "stable-image-core",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "Stable Image Core",
+   "note": "fast, style presets"
+  },
+  {
+   "id": "own:stability/sd3.5-medium",
+   "provider": "stability",
+   "model": "sd3.5-medium",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "SD 3.5 Medium",
+   "note": "balanced"
+  },
+  {
+   "id": "own:stability/sd3.5-large-turbo",
+   "provider": "stability",
+   "model": "sd3.5-large-turbo",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "SD 3.5 Large Turbo",
+   "note": "large quality, fewer steps"
+  },
+  {
+   "id": "own:stability/sd3.5-large",
+   "provider": "stability",
+   "model": "sd3.5-large",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "SD 3.5 Large",
+   "note": "high quality"
+  },
+  {
+   "id": "own:stability/stable-image-ultra",
+   "provider": "stability",
+   "model": "stable-image-ultra",
+   "kind": "image",
+   "kinds": [
+    "image"
+   ],
+   "label": "Stable Image Ultra",
+   "note": "best quality"
+  }
+ ]
+}

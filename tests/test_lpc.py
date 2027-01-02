@@ -199,6 +199,39 @@ class TestRegistry(Home):
         self.assertTrue(reused)
         self.assertEqual(e["port"], port)
 
+    def test_code_state_is_lpws_local_state(self):
+        # local.rs state_for: ~/.logicpacks/ws/<first 16 hex of sha256(canonical path)>: the hub's code child lives there
+        want = hashlib.sha256(registry.folder_of(self.tmp).encode()).hexdigest()[:16]
+        if not sys.platform.startswith("win"):
+            self.assertEqual(servers.local_state(self.tmp), os.path.join(self.home, "ws", want))
+        self.assertEqual(servers.local_state(self.tmp + os.sep + "."), servers.local_state(self.tmp))
+
+    def test_ensure_adopts_the_hubs_lpws(self):
+        # the hub started lpws for this folder (server.json in the shared state folder): lpc code / lpc share use it, no second lpws
+        port = self._server()
+        bindir = os.path.join(self.tmp, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "lpws.exe" if sys.platform.startswith("win") else "lpws"), "w") as f:
+            f.write("x")
+        os.environ["LPC_BIN_DIR"] = bindir
+        st = servers.local_state(self.tmp)
+        with open(os.path.join(st, "server.json"), "w") as f:
+            json.dump({"pid": os.getpid(), "port": port, "root": registry.folder_of(self.tmp), "local": True}, f)
+        with mock.patch.object(servers, "_spawn", side_effect=AssertionError("must not start a second lpws")):
+            e, reused = servers.ensure(self.tmp, "code")
+        self.assertTrue(reused)
+        self.assertEqual((e["port"], e["state"], e["adopted"]), (port, st, True))
+        self.assertEqual(registry.live(self.tmp, "code")["port"], port)     # lpc stop / the fast path see it now
+        registry.remove(self.tmp, "code")
+        other = os.path.join(self.tmp, "other")
+        os.makedirs(other)
+        with open(os.path.join(st, "server.json"), "w") as f:
+            json.dump({"pid": os.getpid(), "port": port, "root": other}, f)   # a server.json for another folder: not ours
+        self.assertIsNone(servers._adopt(registry.folder_of(self.tmp), "code", servers.KINDS["code"]))
+        with open(os.path.join(st, "server.json"), "w") as f:
+            json.dump({"pid": os.getpid(), "port": registry.free_port(), "root": registry.folder_of(self.tmp)}, f)   # not answering
+        self.assertIsNone(servers._adopt(registry.folder_of(self.tmp), "code", servers.KINDS["code"]))
+
     def test_stop_cleans_dead_entries(self):
         registry.write(self.tmp, "code", {"pid": 2 ** 22 + 12345, "port": 1})
         self.assertEqual(servers.stop(self.tmp), [])
@@ -264,6 +297,26 @@ class TestRouter(Home):
         r = subprocess.run([env["LPC_PYTHON"], "-c", "import lp.lpc.packinit, lp.lpc.hubmail"], env=env, cwd=tempfile.gettempdir(),
                            capture_output=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr.decode(errors="replace"))
+
+    def test_doctor_fetch_gets_the_pinned_binaries(self):
+        from lp.lpc import binaries, cmd_doctor
+        seen = {}
+        with mock.patch.object(binaries, "update", lambda ver="latest", **k: seen.setdefault("ver", ver) and ("x", [])), \
+                mock.patch.object(cmd_doctor, "checks", lambda: []):
+            self.assertEqual(cmd_doctor.run(["--fetch", "--json"]), 0)
+        self.assertEqual(seen["ver"], binaries.BIN_VERSION)
+
+    def test_hub_gets_the_python_for_its_lp_tiles(self):
+        # lpws hub's Spaces/Email tiles, account line and pack init run `<LPC_PYTHON> -m lp.lpc.*` (cross e2e hub+share+zones)
+        old = os.environ.pop("LPC_PYTHON", None)
+        try:
+            self.assertEqual(servers.server_env()["LPC_PYTHON"], sys.executable)
+            os.environ["LPC_PYTHON"] = "/opt/other/python3"
+            self.assertEqual(servers.server_env()["LPC_PYTHON"], "/opt/other/python3")   # a caller's own choice stays
+        finally:
+            os.environ.pop("LPC_PYTHON", None)
+            if old is not None:
+                os.environ["LPC_PYTHON"] = old
 
     def test_unknown(self):
         rc, _, err = self._run(["nosuchthing"])

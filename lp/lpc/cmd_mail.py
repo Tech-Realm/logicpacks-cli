@@ -56,6 +56,7 @@ SPEC = {
         "draft": "save a draft that shows as a confirm card on the Mail page",
         "drafts": "drafts waiting for a confirm",
         "tools": "the agent tool list (JSON schemas)",
+        "presets": "the mail providers `lpc mail add --preset` knows",
     },
     "json": {"url": "one-time link to the Mail page (lpc mail [DIR])", "port": "127.0.0.1 port", "pid": "lpmail process id",
              "reused": "true when the running Mail server was reused", "ms": "milliseconds until ready", "opened": "browser opened"},
@@ -317,7 +318,7 @@ def _add(argv):
 
 def run(argv):
     argv = list(argv)
-    if argv[:1] in (["-h"], ["--help"], ["help"]):
+    if argv[:1] in (["-h"], ["--help"], ["help"]) or "-h" in argv or "--help" in argv:   # `lpc mail ls --help` too
         out.emit({"help": __doc__.strip()}, human=lambda d: d["help"])
         return 0
     if not argv or argv[0] in ("open", ".") or os.path.isdir(argv[0]) or argv[0].startswith("-"):
@@ -345,8 +346,9 @@ def run(argv):
         out.emit(d, human=human)
         return 0
     if sub == "remove":
-        if len(argv) != 1:
-            raise out.Fail("usage", "lpc mail remove ACCOUNT")
+        if len(argv) != 1 or argv[0].startswith("-"):     # `remove --all` is a typo'd option, not an account named "--all"
+            raise out.Fail("usage", "lpc mail remove ACCOUNT" if len(argv) != 1 else "unknown option %s" % out.shown_arg(argv[0]),
+                           hint="lpc mail remove ACCOUNT (lpc mail accounts lists them)")
         if not out.confirm("Forget %s on this computer (saved sign-in and cache; the mailbox is not touched)?" % argv[0]):
             return 0
         out.emit(call(["remove", "--account", argv[0]]), human=lambda d: "removed")

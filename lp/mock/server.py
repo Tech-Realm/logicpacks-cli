@@ -16,7 +16,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+
+from lp.fasthttp import FastHTTPServer as ThreadingHTTPServer
 
 from .. import util
 from . import MOCK_HEADER

@@ -14,7 +14,9 @@ import sys
 import threading
 import time
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+
+from lp.fasthttp import FastHTTPServer as ThreadingHTTPServer
 
 STRIPE_PREFIX = {"customers": "cus_", "payment_intents": "pi_", "charges": "ch_", "refunds": "re_", "products": "prod_",
                  "prices": "price_", "subscriptions": "sub_", "invoices": "in_", "checkout": "cs_test_", "sessions": "cs_test_"}

@@ -1,7 +1,7 @@
 """A stand-in `logicpacks` wheel for the installer tests (install/install.sh, install/install.ps1).
 
 It has the two console scripts the real package ships (`lpc`, `logicpacks`). `lpc --version` prints a version and
-`lpc doctor --fetch` writes ~/.logicpacks/fixture-fetched (or exits 3 when LPC_FIXTURE_FETCH_FAIL=1), so a test
+`lpc update --version <pin>` (what the installers run; the real CLI's options) writes ~/.logicpacks/fixture-fetched (or exits 3 when LPC_FIXTURE_FETCH_FAIL=1), so a test
 can check the installer ran each step without the native binaries or a PyPI release with lpc in it.
 
     python3 tests/installer_fixture.py <out dir>     # prints the wheel path
@@ -18,8 +18,8 @@ VERSION = "%s"
 def lpc():
     a = sys.argv[1:]
     if a[:1] == ["--version"]:
-        print("lpc " + VERSION + " (installer test fixture)"); return 0
-    if a[:2] == ["doctor", "--fetch"]:
+        print("lpc " + VERSION + " (binaries 0.1.0)"); return 0
+    if a[:3] == ["update", "--version", "0.1.0"]:
         if os.environ.get("LPC_FIXTURE_FETCH_FAIL") == "1":
             print("fixture: fetch failed on purpose", file=sys.stderr); return 3
         d = os.path.join(os.path.expanduser("~"), ".logicpacks")

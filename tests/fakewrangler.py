@@ -2,13 +2,16 @@
 """A fake `wrangler` for lpc deploy tests (LP_WRANGLER="python3 <this file>"). Talks to tests/fakeconn.py ($FAKECONN).
 
 pages deploy DIR --project-name N --branch B   -> uploads DIR's files to the fake, prints a pages.dev URL
-deploy --name N                                -> marks the Worker deployed, prints its workers.dev URL
+deploy [--name N] [--config F]                 -> reads wrangler.toml (or F) in the cwd like the real one: fails when `main` is
+                                                  missing, sends main's source to the fake, prints the workers.dev URL
+                                                  (FAKEWRANGLER_FAIL=net|auth makes it fail like wrangler does offline / with a bad token)
 login --help                                   -> mentions --device (cflogin's probe)
 It exits 1 unless CLOUDFLARE_API_TOKEN is the fake's token (the token must come in through the environment) and
 appends its argv to $FAKEWRANGLER_LOG (tests check that no token is in argv).
 """
 import json
 import os
+import re
 import sys
 import urllib.request
 
@@ -36,7 +39,7 @@ def main(argv):
     if argv[:2] == ["login", "--help"]:
         print("wrangler login [--device]")
         return 0
-    if os.environ.get("CLOUDFLARE_API_TOKEN") != CF_TOKEN:
+    if os.environ.get("CLOUDFLARE_API_TOKEN") != CF_TOKEN or os.environ.get("FAKEWRANGLER_FAIL") == "auth":
         print("X [ERROR] Authentication error [code: 10000]")
         return 1
     if argv[:2] == ["pages", "deploy"]:
@@ -50,8 +53,25 @@ def main(argv):
         print("Uploaded %d files\n\u2728 Deployment complete! Take a peek over at %s" % (len(files), r["url"]))
         return 0
     if argv[0] == "deploy":
-        name = opt(argv, "--name")
-        post("worker_deployed", {"name": name})
+        if os.environ.get("FAKEWRANGLER_FAIL") == "net":
+            print("X [ERROR] A request to the Cloudflare API failed.\n  TypeError: fetch failed (ENOTFOUND api.cloudflare.com)")
+            return 1
+        name, main = opt(argv, "--name"), None
+        cfg = opt(argv, "--config") or ("wrangler.toml" if os.path.isfile("wrangler.toml") else None)
+        if cfg and os.path.isfile(cfg):
+            txt = open(cfg, encoding="utf-8").read()
+            if cfg.endswith(".toml"):
+                top = txt.split("\n[", 1)[0]
+                g = lambda k: (re.search(r'^\s*%s\s*=\s*["\']([^"\']+)' % k, top, re.M) or [None, None])[1]
+                name, main = name or g("name"), g("main")
+            else:
+                d = json.loads(re.sub(r"(?m)^\s*//.*$", "", txt))
+                name, main = name or d.get("name"), d.get("main")
+            if main and not os.path.isfile(main):
+                print("X [ERROR] The entry-point file at \"%s\" was not found." % main)
+                return 1
+        src = open(main, encoding="utf-8").read() if main else ""
+        post("worker_deployed", {"name": name, "main": src})
         print("Uploaded %s\nDeployed %s triggers\n  https://%s.testsub.workers.dev" % (name, name, name))
         return 0
     print("fake wrangler: unknown %s" % argv)

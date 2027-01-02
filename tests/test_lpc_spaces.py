@@ -41,7 +41,7 @@ class _Home(unittest.TestCase):
         self._env = {k: os.environ.get(k) for k in ("LP_HOME", "LP_REGISTRY", "LP_NO_BROWSER", "LPC_OFFLINE", "LP_AGENT",
                                                     "LP_NO_UPDATE_CHECK", "LPC_HUB_URL", "LPC_API_TIMEOUT")}
         os.environ.update(LP_HOME=self.home, LP_REGISTRY=DEAD, LP_NO_BROWSER="1", LP_NO_UPDATE_CHECK="1", LPC_API_TIMEOUT="2")
-        for k in ("LPC_OFFLINE", "LP_AGENT", "LPC_HUB_URL"):
+        for k in ("LPC_OFFLINE", "LPC_NO_BROWSER", "LP_AGENT", "LPC_HUB_URL"):
             os.environ.pop(k, None)
 
     def tearDown(self):
@@ -279,7 +279,7 @@ class SpacesUnit(_Home):
 # ------------------------------------------------------------------------------------------------ end to end: the commands
 def _env(home, **kw):
     e = dict(os.environ, LP_HOME=home, LP_REGISTRY=DEAD, LP_NO_BROWSER="1", LP_NO_UPDATE_CHECK="1", PYTHONPATH=ROOT, LPC_API_TIMEOUT="2")
-    for k in ("LPC_OFFLINE", "LP_AGENT", "LPC_HUB_URL", "LPC_SPACES_TOKEN", "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy",
+    for k in ("LPC_OFFLINE", "LPC_NO_BROWSER", "LP_AGENT", "LPC_HUB_URL", "LPC_SPACES_TOKEN", "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy",
               "ALL_PROXY", "all_proxy"):
         e.pop(k, None)
     e.update(kw)
@@ -384,6 +384,7 @@ class CliE2E(unittest.TestCase):
         r = js(lpc(e, "spaces", "open", "main", "--json"))       # LP_NO_BROWSER: link only
         cold = time.time() - t0
         self.assertEqual(r["space"], "local/main")
+        self.assertIn("url", r, r)          # no page server link: the answer says why (seen on the T430 only)
         self.assertIn("#token=", r["url"])
         t0 = time.time()
         r2 = js(lpc(e, "spaces", "open", "--json"))

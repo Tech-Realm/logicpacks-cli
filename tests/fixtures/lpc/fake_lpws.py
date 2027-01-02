@@ -90,6 +90,28 @@ def main():
     _Srv((arg("--host", "127.0.0.1"), port), H).serve_forever()
 
 
+def _alive(pid):
+    """os.kill(pid, 0) is a probe on POSIX only: on Windows signal 0 is CTRL_C_EVENT (or a SystemError)."""
+    if sys.platform.startswith("win"):
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(int(pid), 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
 def hub():
     """Like M3's `lpws hub --open DIR [--kind K] [--no-browser]`: one per user in $HOME/.logicpacks/hub; a live one only
     prints a new link; else this process is the hub. Every call's argv goes to opens.log."""
@@ -105,7 +127,8 @@ def hub():
         return "http://127.0.0.1:%d/pair#token=%s%s" % (port, secrets.token_urlsafe(24), "&open=" + o if o else "")
     try:
         v = json.load(open(os.path.join(d, "hub.json")))
-        os.kill(v["pid"], 0)
+        if not _alive(v["pid"]):
+            raise OSError("hub gone")
         with urllib.request.urlopen("http://127.0.0.1:%d/healthz" % v["port"], timeout=1) as r:
             if json.load(r).get("hub"):
                 print("LogicPacks is open: " + link(v["port"]), flush=True)

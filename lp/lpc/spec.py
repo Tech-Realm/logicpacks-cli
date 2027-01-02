@@ -124,9 +124,9 @@ TABLE = {
     },
     "doctor": {
         "summary": "what this computer has: binaries, keys (never shown), tools, ports, the LogicPacks API",
-        "usage": "lpc doctor",
+        "usage": "lpc doctor [--fetch]",
         "args": [],
-        "options": [],
+        "options": [{"flag": "--fetch", "help": "first download the native parts this lpc pins (sha256-checked)"}],
         "json": {"checks": "[{group, name, ok, detail}]"},
         "exits": COMMON_EXITS,
         "prompts": None,
@@ -215,6 +215,16 @@ TABLE = {
         "exits": COMMON_EXITS + ["not_signed_in", "api_unavailable"],
         "prompts": None,
         "example": "lpc whoami --json",
+    },
+    "credits": {
+        "summary": "your LogicPacks credits: AI, Studio and GPU (the credits part of lpc whoami)",
+        "usage": "lpc credits [--cached]",
+        "args": [],
+        "options": [{"flag": "--cached", "help": "no network: what lpc knew last"}],
+        "json": {"handle": "account handle", "plan": "plan name", "credits": "{ai, studio, gpu}"},
+        "exits": COMMON_EXITS + ["not_signed_in", "api_unavailable"],
+        "prompts": None,
+        "example": "lpc credits --json",
     },
     "spaces": {
         "summary": "your spaces (notes): list, open, search, new",

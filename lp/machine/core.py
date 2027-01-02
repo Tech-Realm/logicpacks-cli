@@ -512,6 +512,9 @@ def live(mid):
 
 
 # ------------------------------------------------------------------ reaper
+_BRIDGED = ("runpod", "lambda", "tensordock", "modal")
+
+
 def reap(verbose=False, orphan_every=0):
     """Destroy what must not keep running: past deadline, self-ended, orphaned paid instances. Cheap; runs on every
     lp machine call and from the reaper timer (lp machine reaper install). orphan_every: seconds between sweeps for
@@ -523,6 +526,14 @@ def reap(verbose=False, orphan_every=0):
         by.setdefault(r["provider"], []).append(r)
     names = set(by) | {"vast"}  # always sweep Vast for boxes this ledger rented and lost, or past their own deadline
     for name in names:
+        if name in _BRIDGED:     # RunPod, Lambda, TensorDock, Modal rented by lpc gpu (lp/gpuprov/bridge.py): deadline stop
+            try:
+                from ..gpuprov import bridge
+                actions += bridge.reap(by.get(name, []), check_gone=not orphan_every)
+            except Exception as e:
+                if verbose:
+                    say("reap %s: %s" % (name, e))
+            continue
         try:
             prov = providers.get(name)
             if name == "vast" and not by.get("vast"):

@@ -5,7 +5,9 @@
   lpc spaces open [NAME]          open the space in the Spaces page (browser); --no-open prints the link; --json the notes too
   lpc spaces search WORDS         search the notes of every space (same as lpc note search)
   lpc spaces serve                the local Spaces API + page the hub's Spaces tile uses (127.0.0.1, token)
+  lpc spaces claim                register this computer's spaces key for your account's @handle (sync + shared spaces)
   lpc spaces stop                 stop the background Spaces page server
+  lpc spaces import-check DIR     read-only dry run: would this notes folder (or $LPC_NOTES_DIR) map cleanly into a space?
 
 Options: --json (one JSON object on stdout, human text on stderr), --offline (no network; or LPC_OFFLINE=1),
 --refresh (ask the API again now), --no-open. Errors in --json: {"ok": false, "error": {"code", "message", "hint"}, "exit_code"}.
@@ -24,19 +26,23 @@ EXIT_OK = 0
 
 SPEC = {
     "summary": "your spaces (notebooks; the same ledgers as lp and the Mac app), local first: ls, new, open, search, serve",
-    "usage": "lpc spaces [ls|new NAME|open [NAME]|search WORDS|serve|stop]",
+    "usage": "lpc spaces [ls|new NAME|open [NAME]|search WORDS|claim|serve|stop|import-check DIR]",
     "args": [{"name": "NAME", "help": "space: main (default) | slug | owner/slug", "default": "main"}],
     "subcommands": {"ls": "every space here (+ shared ones when the API answers)", "new": "a new local space (--path adopts a folder, --sync)",
                     "open": "open the space in the Spaces page (the hub tile); --json lists its notes",
                     "search": "ranked note search over every space (= lpc note search)",
                     "serve": "the local Spaces API + page the hub's Spaces tile proxies (127.0.0.1, X-LPC-Token)",
-                    "stop": "stop the background Spaces page server"},
+                    "claim": "register this computer's spaces signing key for your account's @handle (--handle H, --force)",
+                    "stop": "stop the background Spaces page server",
+                    "import-check": "read-only dry run: how a notes folder (DIR or $LPC_NOTES_DIR) maps into a space; writes nothing"},
     "options": [{"flag": "--offline", "help": "no network (local copies only)"}, {"flag": "--refresh", "help": "ls: ask the API now"},
                 {"flag": "--path DIR", "help": "new: adopt this notes folder (never rewritten)"},
-                {"flag": "--sync", "help": "new: keep the space on your LogicPacks account too"}],
-    "json": {"spaces": "[{id, owner, slug, title, notes, local, synced, role, group, path}] (new/open answer {space, path, notes, url})",
+                {"flag": "--sync", "help": "new: keep the space on your LogicPacks account too"},
+                {"flag": "--name SLUG", "help": "import-check: the space name the adopt would use (default notes)"}],
+    "json": {"spaces": "[{id, owner, slug, title, notes, local, synced, role, group, path}] (new/open answer {space, path, notes, url}; open --no-open --json: page instead of url)",
              "api": "online | offline | skipped (the LogicPacks API, for shared spaces)", "handle": "owner of your spaces here",
-             "signed_in": "false: local spaces only (owner local)"},
+             "signed_in": "false: local spaces only (owner local)", "account": "signed-in account handle or null",
+             "sync": "ready | claim_needed | mismatch | local (claim answers {handle, claimed, already, local_spaces})"},
     "exits": ["ok", "error", "usage", "not_found", "not_signed_in", "api_unavailable", "forbidden"],
     "prompts": None,
     "example": "lpc spaces ls --json",
@@ -170,6 +176,8 @@ def _ls_text(r):
         lines.append("%-32s %-7s %5d notes  %s" % (v["id"], v.get("role") or "-", v.get("notes") or 0, state))
     if r["api"] == "offline":
         lines.append("(the LogicPacks API did not answer: shared spaces show their local copies)")
+    elif r.get("hint"):
+        lines.append("(%s)" % r["hint"])
     elif not r["signed_in"]:
         lines.append("(not signed in: local spaces only; lpc login shows the ones shared with you)")
     return "\n".join(lines)
@@ -221,6 +229,8 @@ def _open(argv):
         if not no_open():
             spaces_api.open_browser(url)
             r["opened"] = True
+    else:                       # --no-open --json (an agent reading notes): no page server is started, and the answer says so
+        r["page"] = "not started (--no-open with --json); lpc spaces open %s without --no-open starts it and prints its link" % r["space"]
 
     def text(r):
         lines = ["%s  (%d notes%s)  %s" % (r["space"], r["total"], ", local only" if r["local"] else "", r["path"])]
@@ -262,6 +272,37 @@ def _serve(argv):
     return spaces_api.serve(host=a.host, port=a.port, token=a.token, idle_min=a.idle_min, state=a.state, as_json=json_mode())
 
 
+def _import_check(argv):
+    p = parser("lpc spaces import-check")
+    _common(p)
+    p.add_argument("dir", nargs="?", help="notes folder (required unless LPC_NOTES_DIR is set)")
+    p.add_argument("--name", default="notes", help="space name the adopt would use")
+    p.add_argument("--limit", type=int, default=10, help="sample paths per issue")
+    p.add_argument("--no-api", action="store_true", help="do not ask the LogicPacks API")
+    a = p.parse_args(argv)
+    from . import spaces_import
+    if not (a.dir or spaces_import.default_source()):
+        raise Usage("which notes folder? lpc spaces import-check DIR (or set LPC_NOTES_DIR)")
+    r = spaces_import.check(a.dir, name=a.name, limit=a.limit, api=not a.no_api)
+    return emit(r, None, spaces_import.text)
+
+
+def _claim(argv):
+    p = parser("lpc spaces claim")
+    _common(p)
+    p.add_argument("--handle", help="the @handle to claim (default: the signed-in account's)")
+    p.add_argument("--force", action="store_true", help="switch from another handle this computer already signs as")
+    a = p.parse_args(argv)
+    from . import spaces
+    r = spaces.claim_handle(a.handle, force=a.force)
+
+    def text(r):
+        if r.get("already"):
+            return "spaces here already sign as @%s" % r["handle"]
+        return "spaces here now sign as @%s" % r["handle"] + ("\n(%s)" % r["note"] if r.get("note") else "")
+    return emit(r, None, text)
+
+
 def _stop(argv):
     p = parser("lpc spaces stop")
     _common(p)
@@ -270,7 +311,8 @@ def _stop(argv):
     return emit(spaces_api.stop_background(), None, lambda r: "stopped" if r.get("stopped") else "not running")
 
 
-ACTIONS = {"ls": _ls, "new": _new, "open": _open, "search": _search, "serve": _serve, "stop": _stop}
+ACTIONS = {"ls": _ls, "new": _new, "open": _open, "search": _search, "claim": _claim, "serve": _serve, "stop": _stop,
+           "import-check": _import_check}
 
 
 def _run(argv):
@@ -281,7 +323,7 @@ def _run(argv):
         return EXIT_OK
     fn = ACTIONS.get(argv[0])
     if not fn:
-        raise Usage("unknown action %r: ls | new | open | search | serve | stop" % argv[0])
+        raise Usage("unknown action %r: ls | new | open | search | claim | serve | stop | import-check" % argv[0])
     return fn(argv[1:])
 
 

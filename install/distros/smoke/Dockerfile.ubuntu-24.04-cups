@@ -1,0 +1,14 @@
+# lpc install smoke: Ubuntu 24.04 desktop-like, with cups-bsd (its /usr/sbin/lpc is the CUPS printer tool) and
+# "pipx install logicpacks". The clash step must name /usr/sbin/lpc and still find LogicPacks' lpc first, because a
+# login shell puts ~/.local/bin before /usr/sbin.
+FROM ubuntu:24.04
+ARG WHEEL
+ENV DEBIAN_FRONTEND=noninteractive LPC_SMOKE_METHOD=pipx LPC_SMOKE_EXPECT_OTHER=/usr/sbin/lpc
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 pipx ca-certificates cups-bsd >/dev/null \
+ && rm -rf /var/lib/apt/lists/*
+RUN useradd -m -s /bin/sh agent
+COPY ${WHEEL} /opt/wheel/
+USER agent
+ENV HOME=/home/agent PATH=/home/agent/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WORKDIR /home/agent
+RUN pipx install /opt/wheel/${WHEEL}

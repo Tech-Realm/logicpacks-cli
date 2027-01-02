@@ -151,6 +151,13 @@ class Lock:
                 if time.time() - t0 > self.wait:
                     raise TimeoutError("another lpc is starting this server (lock %s)" % self.path)
                 time.sleep(0.02)
+            except PermissionError:
+                # Windows: creating a file that another process is still deleting (or has open while it is being
+                # created) fails with EACCES, not EEXIST. It clears in milliseconds: wait like a held lock, and only a
+                # lasting one is a real permission problem.
+                if os.name != "nt" or time.time() - t0 > self.wait:
+                    raise
+                time.sleep(0.02)
 
     def _stale(self):
         try:

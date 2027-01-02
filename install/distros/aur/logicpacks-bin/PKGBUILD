@@ -1,0 +1,85 @@
+# Maintainer: TechRealm <security@logicpacks.io>
+# LogicPacks (the `lpc` and `logicpacks` commands + the Python SDK) from the prebuilt PyPI wheel: no build step.
+# pkgver and sha256sums are filled by ../update_aur.py from the release files: do not edit them by hand.
+pkgname=logicpacks-bin
+_pyname=logicpacks
+pkgver=1.0.46
+pkgrel=8
+pkgdesc="LogicPacks lpc: local workspaces, coding agent, image and video gen in one CLI"
+arch=('any')
+url="https://logicpacks.io"
+license=('Apache-2.0')
+depends=('python' 'python-cryptography')
+makedepends=('python-installer')
+optdepends=('git: lpc push and pack history'
+            'github-cli: lpc push creates the GitHub repo'
+            'cloudflared: lpc share links'
+            'uv: Jupyter and Python workspaces')
+# lpc lives in _lpcdir, not /usr/bin: Arch's cups owns /usr/bin/lpc (the printer tool). /etc/profile.d/logicpacks.sh and
+# fish's vendor_conf.d put _lpcdir first on PATH for non-root shells; logicpacks.install says so after install.
+_lpcdir="/usr/lib/logicpacks/bin"
+install=logicpacks.install
+provides=('logicpacks' 'lpc')
+conflicts=('logicpacks')
+noextract=("${_pyname}-${pkgver}-py3-none-any.whl")
+source=("https://files.pythonhosted.org/packages/py3/${_pyname::1}/${_pyname}/${_pyname}-${pkgver}-py3-none-any.whl"
+        "lpc.1"
+        "lpc.bash"
+        "_lpc"
+        "lpc.fish"
+        "logicpacks.sh"
+        "logicpacks.fish")
+sha256sums=('833907355d67ef0d2adbae2529cc74cda138ec30bb5e8f81b63f43f970023193'
+            'c54fca23e4de0978de6a7c47fc31cf51ff703bbf2b40e3bc5c40bd93cef69aba'
+            '8e7300052ad2148d28a0ae9731009f390f62c8f4ad7deaa74d1603b30d8cd367'
+            '55e38764fbd62bbf9df9c488312bf305fe16a4f6d96f4a8ef97fde58f5c734cd'
+            'fe2fcc9ceeb774621d743532fe1d705848bfcb8b281fa86bdb4fad6518e45f12'
+            '895d7d570960330aa8847ca31645ef66fe60d5800b0b1ff63df82a0fd32010e0'
+            '0cc85f2af4a3c26454112b2c4ea25d69ebc183e53a0e63d713759c2722127bd8')
+
+# Man pages and shell completions: the ones shipped inside the package win; the files next to this PKGBUILD
+# (copied from the repo's generated docs/lpc/man + install/distros/completions by ../update_aur.py, or the small
+# hand-written fallback) come next. Nothing is installed for a release that has no `lpc` command yet.
+_install_extras() {
+  local _root="$1" _f _n
+  if [ ! -e "${pkgdir}/usr/bin/lpc" ]; then
+    echo "  this release has no lpc command: skipping the lpc man page and completions" >&2
+    return 0
+  fi
+  local _man=() _bash=() _zsh=() _fish=()
+  while IFS= read -r _f; do
+    _n="${_f##*/}"
+    case "${_n}" in __init__.py|*.py|*.pyc|*.md|*.txt) continue ;; esac
+    case "${_f}" in
+      */man/*.1|*/man1/*.1) _man+=("${_f}") ;;
+      */completion*/*.bash|*/completion*/bash/*) _bash+=("${_f}") ;;
+      */completion*/*.fish|*/completion*/fish/*) _fish+=("${_f}") ;;
+      */completion*/_*|*/completion*/zsh/*) _zsh+=("${_f}") ;;
+    esac
+  done < <(find "${_root}" -type f \( -path '*/man/*' -o -path '*/man1/*' -o -path '*/completion*/*' \) | LC_ALL=C sort)
+  [ ${#_man[@]} -gt 0 ] || _man=("${srcdir}/lpc.1")
+  [ ${#_bash[@]} -gt 0 ] || _bash=("${srcdir}/lpc.bash")
+  [ ${#_zsh[@]} -gt 0 ] || _zsh=("${srcdir}/_lpc")
+  [ ${#_fish[@]} -gt 0 ] || _fish=("${srcdir}/lpc.fish")
+  for _f in "${_man[@]}"; do install -Dm644 "${_f}" "${pkgdir}/usr/share/man/man1/${_f##*/}"; done
+  for _f in "${_bash[@]}"; do _n="${_f##*/}"; install -Dm644 "${_f}" "${pkgdir}/usr/share/bash-completion/completions/${_n%.bash}"; done
+  for _f in "${_zsh[@]}"; do _n="${_f##*/}"; install -Dm644 "${_f}" "${pkgdir}/usr/share/zsh/site-functions/_${_n#_}"; done
+  for _f in "${_fish[@]}"; do _n="${_f##*/}"; install -Dm644 "${_f}" "${pkgdir}/usr/share/fish/vendor_completions.d/${_n%.fish}.fish"; done
+  # the bash file completes both names; give `logicpacks` its own entry when the package did not
+  if [ ! -e "${pkgdir}/usr/share/bash-completion/completions/logicpacks" ]; then
+    ln -s lpc "${pkgdir}/usr/share/bash-completion/completions/logicpacks"
+  fi
+}
+
+package() {
+  python -m installer --destdir="${pkgdir}" "${_pyname}-${pkgver}-py3-none-any.whl"
+  local _site
+  _site="$(python -c 'import site; print(site.getsitepackages()[0])')"
+  _install_extras "${pkgdir}${_site}/lp"
+  if [ -e "${pkgdir}/usr/bin/lpc" ]; then
+    install -d "${pkgdir}${_lpcdir}"
+    mv "${pkgdir}/usr/bin/lpc" "${pkgdir}${_lpcdir}/lpc"
+    install -Dm644 "${srcdir}/logicpacks.sh" "${pkgdir}/etc/profile.d/logicpacks.sh"
+    install -Dm644 "${srcdir}/logicpacks.fish" "${pkgdir}/usr/share/fish/vendor_conf.d/logicpacks.fish"
+  fi
+}

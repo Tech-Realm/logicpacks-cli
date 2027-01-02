@@ -2,6 +2,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 
 DEFAULT_REGISTRY = "https://api.logicpacks.io"
@@ -68,16 +69,132 @@ def path(*parts):
     return p
 
 
+def _replace_retry(src, dst, tries=20, delay=0.02):
+    """os.replace, retried on Windows while another process holds dst open."""
+    for i in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if not IS_WIN or i == tries - 1:
+                raise
+            time.sleep(min(delay * (2 ** i), 0.25))
+
+
+_WIN_SID = []
+
+
+def _win_user_sid():
+    """The string SID of the user this process runs as (S-1-5-21-...), or None. Cached."""
+    if _WIN_SID:
+        return _WIN_SID[0]
+    import ctypes
+    from ctypes import wintypes
+    a32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.LocalFree.argtypes = [wintypes.HLOCAL]
+    a32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    a32.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.DWORD)]
+    a32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)]
+    tok = wintypes.HANDLE()
+    if not a32.OpenProcessToken(k32.GetCurrentProcess(), 0x0008, ctypes.byref(tok)):   # TOKEN_QUERY
+        return None
+    try:
+        n = wintypes.DWORD()
+        a32.GetTokenInformation(tok, 1, None, 0, ctypes.byref(n))                    # TokenUser: ask the size
+        buf = ctypes.create_string_buffer(n.value or 256)
+        if not a32.GetTokenInformation(tok, 1, buf, len(buf), ctypes.byref(n)):
+            return None
+        psid = ctypes.cast(buf, ctypes.POINTER(ctypes.c_void_p))[0]                 # TOKEN_USER.User.Sid
+        out = wintypes.LPWSTR()
+        if not a32.ConvertSidToStringSidW(psid, ctypes.byref(out)):
+            return None
+        try:
+            _WIN_SID.append(out.value)
+        finally:
+            k32.LocalFree(out)
+    finally:
+        k32.CloseHandle(tok)
+    return _WIN_SID[0]
+
+
+def win_make_private(p):
+    """Windows: give file p a protected DACL (no inherited entries) that lets only this user and SYSTEM in, the
+    Windows form of 0600. A file under a folder shared with other users (C:\\lp, a group share) otherwise inherits
+    read access for them. True when set; False where it cannot be (no ACLs: FAT, some network drives)."""
+    import ctypes
+    from ctypes import wintypes
+    try:
+        sid = _win_user_sid()
+        if not sid:
+            return False
+        a32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.LocalFree.argtypes = [wintypes.HLOCAL]
+        a32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.ULONG)]
+        a32.SetFileSecurityW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_void_p]
+        sd = ctypes.c_void_p()
+        if not a32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                "D:P(A;;FA;;;%s)(A;;FA;;;SY)" % sid, 1, ctypes.byref(sd), None):   # SDDL_REVISION_1; FA: full access
+            return False
+        try:
+            # DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION
+            return bool(a32.SetFileSecurityW(os.path.abspath(p), 0x00000004 | 0x80000000, sd))
+        finally:
+            k32.LocalFree(sd)
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
 def write_private(p, data, mode="w"):
-    """Write a file readable only by the user (0600 on POSIX)."""
-    tmp = p + ".tmp"
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
-    fd = os.open(tmp, flags, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(data.encode("utf-8") if isinstance(data, str) else data)
-    os.replace(tmp, p)
+    """Atomically write a file readable only by the user (0600 on POSIX; on Windows a protected DACL: this user + SYSTEM).
+
+    A unique temp file is made in the same directory with O_CREAT|O_EXCL
+    (and O_NOFOLLOW where the OS has it) at 0600, so the secret is never in a
+    world-readable file, a planted symlink or a temp file shared with another
+    writer. It is written, flushed and fsynced, then renamed over p. The temp
+    file is removed on any error. mode is "w" (text, UTF-8) or "wb" (bytes).
+    """
+    if mode not in ("w", "wb"):
+        raise ValueError("write_private mode must be 'w' or 'wb', got %r" % (mode,))
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    elif not isinstance(data, (bytes, bytearray, memoryview)):
+        raise TypeError("write_private needs str or bytes")
+    d, base = os.path.split(os.path.abspath(p))
+    # mkstemp: O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW|O_BINARY, mode 0600, random name.
+    fd, tmp = tempfile.mkstemp(prefix="." + base + ".", suffix=".tmp", dir=d)
+    try:
+        if sys.platform.startswith("win"):
+            win_make_private(tmp)          # before a byte is written; the rename keeps it
+        with os.fdopen(fd, "wb") as f:
+            if not IS_WIN and hasattr(os, "fchmod"):
+                os.fchmod(f.fileno(), 0o600)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        _replace_retry(tmp, p)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
     if not IS_WIN:
-        os.chmod(p, 0o600)
+        try:
+            dfd = os.open(d, os.O_RDONLY)
+        except OSError:
+            return
+        try:
+            os.fsync(dfd)
+        except OSError:
+            pass
+        finally:
+            os.close(dfd)
 
 
 def load_json(p, default=None):
@@ -149,6 +266,54 @@ def pid_alive(pid):
         return True
     except OSError:
         return False
+
+
+def _win_no_syn_retries(sock):
+    """Windows: a connect to a closed port is not refused at once. The RST to the SYN is taken as a maybe and the SYN is
+    sent again (about 2 s on a loopback port). SIO_TCP_INITIAL_RTO with TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS turns that
+    off for this socket. Only used for loopback addresses, where a SYN is never lost. True when set."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        ws2 = ctypes.WinDLL("ws2_32", use_last_error=True)
+        ws2.WSAIoctl.argtypes = [ctypes.c_size_t, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                                 wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p, ctypes.c_void_p]
+
+        class RTO(ctypes.Structure):     # TCP_INITIAL_RTO_PARAMETERS
+            _fields_ = [("Rtt", ctypes.c_ushort), ("MaxSynRetransmissions", ctypes.c_ubyte)]
+        arg = RTO(0xFFFF, 0xFE)          # TCP_INITIAL_RTO_UNSPECIFIED_RTT, TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS
+        n = wintypes.DWORD()
+        return ws2.WSAIoctl(sock.fileno(), 0x98000011, ctypes.byref(arg), ctypes.sizeof(arg), None, 0, ctypes.byref(n),
+                            None, None) == 0   # SIO_TCP_INITIAL_RTO
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
+def connect_tcp(host, port, timeout=None):
+    """socket.create_connection((host, port), timeout), except that on Windows a closed loopback port is refused at once
+    (see _win_no_syn_retries) instead of after about 2 s. The connected socket, or OSError."""
+    import socket
+    if not IS_WIN:
+        return socket.create_connection((host, port), timeout)
+    import ipaddress
+    last = None
+    for fam, typ, proto, _cn, addr in socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM):
+        s = socket.socket(fam, typ, proto)
+        try:
+            if timeout is not None:
+                s.settimeout(timeout)
+            try:
+                loop = ipaddress.ip_address(addr[0].split("%", 1)[0]).is_loopback
+            except ValueError:
+                loop = False
+            if loop:
+                _win_no_syn_retries(s)
+            s.connect(addr)
+            return s
+        except OSError as e:
+            last = e
+            s.close()
+    raise last or OSError("getaddrinfo returned nothing for %s" % host)
 
 
 def now():

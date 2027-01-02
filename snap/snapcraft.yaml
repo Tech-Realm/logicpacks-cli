@@ -1,0 +1,57 @@
+# Snap for lpc (the LogicPacks local CLI, PyPI package `logicpacks`). Docs: install/distros/snap/README.md
+# (why it is classic, build notes). This file lives at <repo>/snap/snapcraft.yaml on purpose: snapcraft mounts the
+# project folder (the repo root) into its LXD/Multipass build instance and remote-build uploads that same folder,
+# so `source: .` is the repo root with pyproject.toml in every build mode.
+# Build from the REPO ROOT: snapcraft pack   (the release lead publishes; helpers never upload)
+name: lpc
+title: lpc (LogicPacks CLI)
+summary: 'LogicPacks lpc: local workspaces, coding agent, image and video gen in one CLI'
+description: |
+  lpc opens a LogicPacks workspace for any folder on your own machine, like `code .`:
+  multiplayer coding, Creative Studio (image and video gen), terminal, Jupyter and Python,
+  GPU rent and connect, deploy and share links. `lpc login` links a LogicPacks account for
+  credits; your own AI keys work without one. The logicpacks command (the LogicPacks CLI
+  and Python SDK) is included.
+version: '1.1.1'
+license: Apache-2.0
+website: https://logicpacks.io
+source-code: https://github.com/Tech-Realm/logicpacks-cli
+issues: https://github.com/Tech-Realm/logicpacks-cli/issues
+contact: https://github.com/Tech-Realm/logicpacks-cli/issues
+base: core24
+grade: stable
+confinement: classic
+platforms:
+  amd64:
+  arm64:
+
+parts:
+  logicpacks:
+    plugin: python
+    source: .
+    source-type: local
+    python-packages:
+      - pip
+    build-attributes:
+      - enable-patchelf
+    build-environment:
+      - PARTS_PYTHON_INTERPRETER: python3.12
+      - PARTS_PYTHON_VENV_ARGS: --copies
+    stage-packages:
+      - python3.12-minimal
+      - libpython3.12-minimal
+      - libpython3.12-stdlib
+      - python3.12-venv
+    prime:
+      - -usr/share/doc
+      - -usr/share/man
+
+# The venv's console scripts start with `#!/usr/bin/env python3.12`. A classic snap runs with the user's own PATH, so
+# that shebang would find the host's Python (or none: "env: 'python3.12': No such file or directory", seen when the
+# packed snap ran in a clean ubuntu:24.04). Start them with the snap's own interpreter instead; snap-exec expands $SNAP.
+# Not via `environment: PATH`: that would leak the snap's python/pip into the user's terminal and tools that lpc starts.
+apps:
+  lpc:
+    command: bin/python3 $SNAP/bin/lpc
+  logicpacks:
+    command: bin/python3 $SNAP/bin/logicpacks

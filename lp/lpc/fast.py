@@ -149,7 +149,12 @@ def try_reuse(kind, argv, label=None):
         pid, port, state = int(e["pid"]), int(e["port"]), e["state"]
         if e.get("pair") not in (None, "auth.json"):
             return None
-        os.kill(pid, 0)
+        if sys.platform.startswith("win"):            # not reached today (try_reuse returns early there); os.kill(pid, 0)
+            from lp.util import pid_alive as _w       # is no probe on Windows (signal 0 is CTRL_C_EVENT)
+            if not _w(pid):
+                return None
+        else:
+            os.kill(pid, 0)
     except (OSError, ValueError, KeyError, TypeError):
         return None
     if not healthy(port, e.get("health") or "/healthz"):

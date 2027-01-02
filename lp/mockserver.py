@@ -20,7 +20,9 @@ import sys
 import threading
 import time
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+
+from lp.fasthttp import FastHTTPServer as ThreadingHTTPServer
 
 FAMILY = {"stripe": "stripe", "openai": "openai", "groq": "openai", "xai": "openai", "mistral": "openai", "deepseek": "openai",
           "openrouter": "openai", "together": "openai", "perplexity": "openai", "vercel-ai-gateway": "openai", "anthropic": "anthropic",

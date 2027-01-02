@@ -95,11 +95,14 @@ class Vast:
                 msg = self._scrub(e.read().decode("utf-8", "replace"))[:500]
                 if e.code == 429 or e.code >= 500:
                     last = VastError("vast %s %s: HTTP %d %s" % (method, path, e.code, msg))
+                    last.unreachable = "HTTP %d, busy or down" % e.code
                     time.sleep(2 + attempt * 3)
                     continue
                 raise VastError("vast %s %s: HTTP %d %s" % (method, path, e.code, msg))
             except (urllib.error.URLError, OSError) as e:
                 last = VastError("vast %s %s: %s" % (method, path, self._scrub(e)))
+                why = getattr(e, "reason", e)
+                last.unreachable = self._scrub(str(getattr(why, "strerror", None) or why))[:120]   # callers can say "could not reach Vast.ai"
                 if not safe:
                     raise last
                 time.sleep(2 + attempt * 3)

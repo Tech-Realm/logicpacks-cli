@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+# Template: fill with fill_manifests.py (version, url, sha256). Do not submit with {{...}} placeholders.
+PackageIdentifier: TechRealm.LogicPacks
+PackageVersion: "{{VERSION}}"
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: "{{EXE}}"
+    PortableCommandAlias: lpc
+# lpc.exe finds python\python.exe next to itself (<launcher_dir>): add the install folder to PATH instead of a
+# Links symlink, whose folder has no python\ beside it.
+ArchiveBinariesDependOnPath: true
+Commands:
+  - lpc
+MinimumOSVersion: 10.0.17763.0
+InstallModes:
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: "{{RELEASE_DATE}}"
+Installers:
+  - Architecture: "{{ARCH}}"
+    InstallerUrl: "{{URL}}"
+    InstallerSha256: "{{SHA256}}"
+ManifestType: installer
+ManifestVersion: 1.10.0

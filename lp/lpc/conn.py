@@ -193,11 +193,24 @@ def cf_token():
     t = t or os.environ.get("CLOUDFLARE_API_TOKEN")
     if not t and rec.get("how") == "wrangler":
         from lp import cflogin
-        t = cflogin.token()
+        try:
+            t = cflogin.token()
+        except LpError as e:
+            # cflogin says "run `lp cloudflare login`" with exit 1; lpc's answer is the same as having no connection at all:
+            # exit 9 (missing_dependency) and `lpc connect cloudflare` (which re-allows and refreshes the wrangler sign-in)
+            raise LpError("Cloudflare is not connected (%s): run `lpc connect cloudflare`" % _cf_why(e), code=9)
     if not t:
         raise LpError("Cloudflare is not connected: run `lpc connect cloudflare`", code=9)
     _CF["token"] = t
     return t
+
+
+def _cf_why(e):
+    """cflogin's reason, without its `lp cloudflare login` advice (lpc gives its own)."""
+    from lp import cflogin
+    if str(e) == cflogin.NOT_HERE:
+        return "this LogicPacks home may not use this computer's wrangler sign-in yet"
+    return "the wrangler sign-in on this computer is signed out or expired"
 
 
 def cf(method, path, body=None, token=None, raw=None, ctype=None, query=None):
@@ -384,7 +397,7 @@ def connect_cloudflare(token_stdin=False, token_env=None, wrangler=None, json_ou
         _say("No Node.js here for the wrangler sign-in. Make a token at:\n  %s" % CF_TOKEN_LINK)
         return connect_cloudflare(wrangler=False)
     cflogin.allow("lpc connect cloudflare")
-    st = cflogin.ensure(cflogin.Out(json_out), wait=True)
+    st = cflogin.ensure(_cf_out(cflogin, json_out), wait=True)
     if st.get("state") != "connected":
         raise LpError(st.get("error") or "the Cloudflare sign-in did not finish")
     if not st.get("account"):
@@ -393,6 +406,18 @@ def connect_cloudflare(token_stdin=False, token_env=None, wrangler=None, json_ou
     rec = {"how": "wrangler", "account": st.get("account"), "accounts": (st.get("accounts") or [])[:20], "since": util.now()}
     _save_rec("cloudflare", rec)
     return rec
+
+
+def _cf_out(cflogin, json_out):
+    """cflogin's progress printer, with its lp command names said as lpc's (`lp cloudflare login` -> `lpc connect cloudflare`)."""
+    from . import out
+
+    class Out(cflogin.Out):
+        def __call__(self, ev, text=None):
+            if not self.json:
+                text = out.lpc_words(text if text is not None else cflogin._text(ev)) or ""
+            return super().__call__(ev, text)
+    return Out(json_out)
 
 
 def device_flow(client_id, scopes="repo workflow", out=_say, sleep=time.sleep):

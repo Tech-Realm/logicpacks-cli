@@ -32,6 +32,8 @@ import time
 from . import cloudflared
 
 TEMP_NOTE = "temporary link (trycloudflare), our own links come back when LogicPacks API is online"
+API_DOWN = "The LogicPacks API is not answering right now, so there is no link on our domain."
+API_NO_LINK = "The LogicPacks API did not hand out a link on our domain."
 QUICK_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 IS_WIN = sys.platform.startswith("win")
 API_TIMEOUT = 4
@@ -95,9 +97,9 @@ def pid_alive(pid):
         return False
     if pid <= 0:
         return False
-    if IS_WIN:
-        r = subprocess.run(["tasklist", "/FI", "PID eq %d" % pid, "/NH"], capture_output=True, text=True)
-        return str(pid) in r.stdout
+    if IS_WIN:      # OpenProcess + GetExitCodeProcess (no tasklist run, whose output matched pid 12 inside 1234)
+        from lp.util import pid_alive as _w
+        return _w(pid)
     try:
         os.kill(pid, 0)
         return True
@@ -107,7 +109,18 @@ def pid_alive(pid):
         return False
 
 
+def _reap(pid):
+    """A child of this process that ended stays a zombie (and 'alive' to os.kill(pid, 0)) until it is waited for."""
+    if IS_WIN:
+        return
+    try:
+        os.waitpid(int(pid), os.WNOHANG)
+    except (ChildProcessError, OSError, ValueError):
+        pass
+
+
 def kill(pid, wait=5.0):
+    _reap(pid)
     if not pid_alive(pid):
         return
     try:
@@ -118,8 +131,12 @@ def kill(pid, wait=5.0):
     except OSError:
         return
     t0 = time.time()
-    while pid_alive(pid) and time.time() - t0 < wait:
+    while time.time() - t0 < wait:
+        _reap(pid)
+        if not pid_alive(pid):
+            break
         time.sleep(0.1)
+    _reap(pid)
     if pid_alive(pid) and not IS_WIN:
         try:
             os.kill(int(pid), signal.SIGKILL)
@@ -316,6 +333,24 @@ def _registry():
     return client.Registry(base=base.rstrip("/"), timeout=API_TIMEOUT)
 
 
+def _api_why(e):
+    """The plain sentence for why the API gave no link: its own answer (lpd says e.g. "Share links on our domain are switched
+    off right now ..."), else that it did not answer. Never the request or its headers (they carry the key)."""
+    import urllib.error
+    if isinstance(e, urllib.error.HTTPError):
+        try:
+            j = json.loads(e.read(1 << 14).decode("utf-8", "replace") or "{}")
+        except (OSError, ValueError):
+            j = {}
+        msg = j.get("error") if isinstance(j, dict) else None
+        if isinstance(msg, dict):
+            msg = msg.get("message")
+        if isinstance(msg, str) and msg.strip():
+            return re.sub(r"[\x00-\x1f\x7f]", " ", msg.strip())[:300]
+        return "The LogicPacks API said %d to the share link request." % e.code
+    return API_DOWN
+
+
 def api_tunnel(label):
     """A named tunnel on our domain from the LogicPacks API, or None when it does not answer / says no (we never wait long)."""
     WHY["text"] = None
@@ -326,9 +361,12 @@ def api_tunnel(label):
         if reg is None:
             return None
         t = reg.post("/v1/share/tunnels", {"label": label[:60]})
-    except Exception:
+    except Exception as e:
+        # signed in, but the API gave no link: its own sentence, else that it did not answer (--json never shows why: null)
+        WHY["text"] = _api_why(e) or WHY["text"] or API_DOWN
         return None
     if not isinstance(t, dict) or not (t.get("token") and t.get("hostname") and t.get("id")):
+        WHY["text"] = WHY["text"] or API_NO_LINK
         return None
     t.setdefault("url", "https://" + t["hostname"])
     return t
@@ -354,9 +392,12 @@ def api_delete(tid):
 
 def _conn():
     try:
-        from lp import conn     # `lpc connect cloudflare` (M6): the person's own Cloudflare token, from the local key store
+        from . import conn      # `lpc connect cloudflare` (M6, lp/lpc/conn.py): the person's own Cloudflare token, from the local key store
     except ImportError:
-        raise ShareError("--domain needs `lpc connect cloudflare` (not in this build yet)")
+        try:
+            from lp import conn  # before M6's modules moved under lp/lpc/
+        except ImportError:
+            raise ShareError("--domain needs `lpc connect cloudflare` (not in this build yet)")
     return conn
 
 
@@ -416,7 +457,9 @@ def domain_cleanup(t, cf=None):
             try:
                 cf(m, p)
                 break
-            except Exception:
+            except Exception as e:
+                if getattr(e, "http", None) == 404:      # gone already (the share process cleaned up before --stop did)
+                    break
                 time.sleep(1)
 
 
@@ -551,6 +594,9 @@ def share(path=".", role="viewer", domain=None, say=None, cf=None, account=None,
             domain_cleanup(tunnel, cf)
         if mode == "named" and tunnel:
             api_delete(tunnel["id"])
+        if ent.get("ours") and ent.get("pid"):       # an lpws started only for this share goes with it
+            kill(ent["pid"])
+            _rm(os.path.join(ent["state"], "lpc-share-server.json"))
         raise
     _write(state_file(folder), {"pid": os.getpid(), "cf_pid": proc.pid, "url": url, "mode": mode, "port": ent["port"],
                                 "bin": ent["bin"], "state": ent["state"], "started": int(time.time()),
@@ -616,14 +662,21 @@ def _out():
         return None
 
 
+_LP_CODES = {9: "missing_dependency", 12: "network", 13: "forbidden", 6: "not_found", 8: "conflict", 7: "limit", 11: "timeout"}
+
+
 def _fail(e):
-    """A ShareError / CfError as lpc's documented error (lp/lpc/out.py) when this build has it."""
+    """A ShareError / CfError / lp's LpError (lp/lpc/conn.py: Cloudflare refused or did not answer) as lpc's documented error
+    (lp/lpc/out.py) when this build has it. Messages from conn are scrubbed of tokens there already."""
     o = _out()
     msg = str(e)
+    lp_code = getattr(e, "code", None) if not isinstance(e, (ShareError, cloudflared.CfError)) else None
+    if o is not None and isinstance(lp_code, int):
+        raise o.Fail(_LP_CODES.get(lp_code, "error"), msg)
     if o is None:
         sys.stderr.write("lpc share: %s\n" % msg)
         return 1
-    code = ("conflict" if "shared already" in msg else "not_found" if ("not shared right now" in msg or "no such" in msg.lower()) else
+    code = ("conflict" if ("shared already" in msg or "already has a DNS record" in msg) else "not_found" if ("not shared right now" in msg or "no such" in msg.lower()) else
             "missing_dependency" if ("not on this computer" in msg or "cloudflared build" in msg) else
             "network" if "download" in msg else "timeout" if "did not connect" in msg or "did not answer" in msg else "error")
     raise o.Fail(code, msg)
@@ -672,6 +725,11 @@ def run(argv):
         s = share(folder, role=a.role or "viewer", domain=a.domain, say=(lambda *x: sys.stderr.write(" ".join(map(str, x)) + "\n")) if js else _say,
                   roles=[a.role] if a.role else None, name=a.name)
     except (ShareError, cloudflared.CfError) as e:
+        return _fail(e)
+    except Exception as e:
+        from lp.util import LpError
+        if not isinstance(e, LpError):
+            raise
         return _fail(e)
     return serve_forever(s, emit if js else None)
 

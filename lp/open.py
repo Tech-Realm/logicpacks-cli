@@ -412,6 +412,7 @@ def up(root, keys_mode="ask", wire="auto", out=print, start=True):
     rd = run_dir(root)
     if run.get("setup") and not os.path.exists(os.path.join(rd, "setup.done")):
         out("  setup: %s" % run["setup"])
+        # lpc-posix-ok: the pack's own run.setup command, run by the platform shell on purpose
         r = subprocess.run(run["setup"], shell=True, cwd=root, env=env, capture_output=True, text=True, timeout=1800)
         with open(os.path.join(rd, "setup.log"), "w", encoding="utf-8") as f:
             f.write(r.stdout + r.stderr)
@@ -435,6 +436,7 @@ def up(root, keys_mode="ask", wire="auto", out=print, start=True):
         return res
     logf = open(os.path.join(rd, "app.log"), "ab")
     kw = {"start_new_session": True} if not util.IS_WIN else {"creationflags": 0x00000200}
+    # lpc-posix-ok: the pack's own run.start command, run by the platform shell on purpose
     p = subprocess.Popen(run["start"], shell=True, cwd=root, env=env, stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, **kw)
     logf.close()   # the app has its own handle; ours would keep app.log locked on Windows
     util.save_json(os.path.join(rd, "app.json"), {"pid": p.pid, "session": sess, "url": url, "started": util.now()})

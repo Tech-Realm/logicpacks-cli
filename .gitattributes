@@ -1,3 +1,8 @@
-# Shell scripts run on Linux/macOS machines (and in Git Bash): keep LF even in a Windows checkout
+# The public tree is checked out on Windows too (CI, contributors): keep every text file LF there as well, so generated
+# files, checksums, man pages and shell scripts are byte-identical on all three OS. Only Windows batch files get CRLF.
+* text=auto eol=lf
 *.sh text eol=lf
 lp/machine/images/** text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.reg -text

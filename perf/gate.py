@@ -176,8 +176,15 @@ class Fake:
 
             do_GET = do_POST = do_DELETE = do_PUT = _answer
 
-        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
-        self.srv.daemon_threads = True
+        class Srv(http.server.ThreadingHTTPServer):
+            daemon_threads = True
+
+            def server_bind(self):          # no socket.getfqdn() reverse lookup: ~30 s on macOS CI runners
+                import socketserver
+                socketserver.TCPServer.server_bind(self)
+                self.server_name, self.server_port = self.server_address[:2]
+
+        self.srv = Srv(("127.0.0.1", 0), H)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.url = "http://127.0.0.1:%d" % self.srv.server_address[1]
 

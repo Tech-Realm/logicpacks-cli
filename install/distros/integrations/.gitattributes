@@ -1,0 +1,2 @@
+# .reg files keep their Windows line endings byte for byte
+*.reg -text

@@ -45,6 +45,15 @@ def state_path():
     return util.path("run", "spaces-api.json")
 
 
+def _limit(q, default):
+    """?limit=N as 1..1000 (a 40-digit N made sqlite overflow: a 500)."""
+    try:
+        n = int(q.get("limit") or default)
+    except ValueError:
+        raise ValueError("limit: a whole number")
+    return max(1, min(n, 1000))
+
+
 class _Handler(BaseHTTPRequestHandler):
     server_version = "lpc-spaces"
     protocol_version = "HTTP/1.1"
@@ -130,7 +139,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _get(self, path, q):
         from . import spaces
-        lim = int(q.get("limit") or 50)
+        lim = _limit(q, 50)
         if path == "/api/spaces":
             return dict(spaces.list_spaces(refresh=q.get("refresh") == "1"), ok=True)
         if path == "/api/space":
@@ -141,7 +150,7 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/api/note":
             return spaces.read_note(q.get("ref") or q.get("note") or "", space=q.get("space"), sync=q.get("sync") != "0")
         if path == "/api/search":
-            return spaces.search(q.get("q") or "", space=q.get("space"), limit=int(q.get("limit") or 20), category=q.get("category"))
+            return spaces.search(q.get("q") or "", space=q.get("space"), limit=_limit(q, 20), category=q.get("category"))
         return None
 
     def _write(self, method, path, b):
@@ -258,7 +267,7 @@ def running():
     return None
 
 
-def ensure_background(idle_min=60, wait=5.0):
+def ensure_background(idle_min=60, wait=20.0):
     """A Spaces server for this LP_HOME, reused when one runs. -> {port, token, url}"""
     st = running()
     if st:
@@ -278,14 +287,16 @@ def ensure_background(idle_min=60, wait=5.0):
     env = dict(os.environ)
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    subprocess.Popen([sys.executable, "-m", "lp.lpc.cmd_spaces", "serve", "--idle-min", str(idle_min), "--state", sp, "--json"],
-                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, close_fds=True, **kw)
+    proc = subprocess.Popen([sys.executable, "-m", "lp.lpc.cmd_spaces", "serve", "--idle-min", str(idle_min), "--state", sp,
+                             "--json"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, close_fds=True, **kw)
     log.close()
     t0 = time.time()
     while time.time() - t0 < wait:
         st = util.load_json(sp, {}) or {}
         if st.get("port") and _health(st["port"], 0.3):
             return st
+        if proc.poll() is not None:         # it exited: no use waiting (a slow, busy machine only makes a live one late)
+            break
         time.sleep(0.05)
     raise OSError("the Spaces page server did not start (log: %s)" % util.path("run", "spaces-api.log"))
 
@@ -306,6 +317,18 @@ def stop_background():
         if not _health(st["port"], 0.2):
             break
         time.sleep(0.05)
+    # The server drops its state file (port + page token) as it exits; taskkill /F on Windows gives it no chance, and
+    # the token stayed on disk. Once that pid is gone, drop the file when it still names it (never a newer server's).
+    from lp import util
+    t0 = time.time()
+    while util.pid_alive(st["pid"]) and time.time() - t0 < 3.0:
+        time.sleep(0.02)
+    try:
+        cur = util.load_json(state_path(), {}) or {}
+        if cur.get("pid") == st["pid"] and not util.pid_alive(st["pid"]):
+            os.remove(state_path())
+    except OSError:
+        pass
     return {"ok": True, "stopped": True, "pid": st["pid"]}
 
 
@@ -322,6 +345,8 @@ def page_url(space, start=True):
 
 
 def open_browser(url):
+    if any((os.environ.get(k) or "").strip().lower() not in ("", "0", "false", "no", "off") for k in ("LPC_NO_BROWSER", "LP_NO_BROWSER")):
+        return                  # headless / tests: the link is printed, nothing is opened
     import webbrowser
     try:
         webbrowser.open(url)

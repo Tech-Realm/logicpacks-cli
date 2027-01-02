@@ -81,6 +81,7 @@ class PackInit(unittest.TestCase):
         from lp.lpc import hubinfo
         fake = types.ModuleType("lp.lpc.account")
         fake.summary = lambda: {"signed_in": True, "handle": "lpqa98", "plan": "access", "credits": {"ai_usd": 4.5}, "api": True}
+        old_mod = sys.modules.get("lp.lpc.account")
         sys.modules["lp.lpc.account"] = fake
         import lp.lpc as pkg
         old = getattr(pkg, "account", None)
@@ -95,7 +96,10 @@ class PackInit(unittest.TestCase):
             fake.summary = lambda: {"signed_in": False}
             self.assertEqual(hubinfo.info()["text"], "Using your own keys")
         finally:
-            del sys.modules["lp.lpc.account"]
+            if old_mod is None:                 # put back exactly what was there (later tests patch the real one)
+                del sys.modules["lp.lpc.account"]
+            else:
+                sys.modules["lp.lpc.account"] = old_mod
             if old is None:
                 del pkg.account
             else:

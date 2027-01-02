@@ -19,6 +19,10 @@ SPEC = {
 
 
 def run(argv):
+    bad = [a for a in argv if a != "--list"]
+    if bad:                      # the request comes on stdin / $LPC_TOOL_REQ; anything on the command line is a usage error
+        from . import out
+        raise out.Fail("usage", "unknown argument %s" % out.shown_arg(bad[0]), hint="lpc tool --list, or the JSON request on stdin")
     if "--list" in argv:
         sys.stdout.write(json.dumps({"ok": True, "destructive": sorted(conntools.DESTRUCTIVE)}) + "\n")
         return 0

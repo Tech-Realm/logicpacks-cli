@@ -1,13 +1,13 @@
 """lpc gpu: argv -> session/providers. main(argv) returns an exit code; `lpc gpu ...` (and python -m lp.gpurent) call it.
 
-    lpc gpu RTX4090 [--provider vast|pool] [--max-price 0.6] [--hours 4] [--idle 30 | --no-idle-stop]
+    lpc gpu RTX4090 [--provider vast|runpod|lambda|tensordock|modal|pool] [--max-price 0.6] [--hours 4] [--idle 30 | --no-idle-stop]
                     [--image pytorch|cuda|base] [--disk 30] [--yes] [--open] [--keep] [-- COMMAND...]
         (with -- COMMAND: runs it on the GPU, prints its output, then stops the GPU unless --keep)
     lpc gpu ls [--all] [--json]
     lpc gpu stop <id> | --all
     lpc gpu ssh <id> [--ask-stop]
     lpc gpu prices [<gpu>]
-    lpc gpu connect vast
+    lpc gpu connect vast|runpod|lambda|tensordock
 """
 import argparse
 import json
@@ -24,7 +24,7 @@ SUBS = ("ls", "list", "stop", "ssh", "prices", "offers", "connect", "help")
 def _p_start():
     ap = argparse.ArgumentParser(prog="lpc gpu", description="rent a GPU with your own provider key and open a terminal on it")
     ap.add_argument("gpu", nargs="?", default="any", help="RTX4090, 3090, A100, H100, ... or any (the cheapest)")
-    ap.add_argument("--provider", choices=["vast", "pool", "runpod"], help="default: the cheapest ready one")
+    ap.add_argument("--provider", choices=list(providers.ORDER), help="default: the cheapest ready one")
     ap.add_argument("--max-price", type=float, help="most $/h to pay (default: lp machine config max_price_usd_h)")
     ap.add_argument("--hours", type=float, help="it stops at the latest after this long (default: lp machine config max_hours)")
     ap.add_argument("--idle", type=int, default=30, metavar="MIN", help="stop after this many idle minutes (default 30; 0 = off)")
@@ -47,7 +47,7 @@ def _info(rec):
     return {"id": rec["id"], "provider": rec.get("provider"), "provider_id": rec.get("provider_id"), "gpu": rec.get("gpu"),
             "price_per_hour": rec.get("dph"), "state": rec.get("state"), "ssh": ssh, "stop": "lpc gpu stop %s" % rec["id"],
             "cost_so_far": round(records.cost(rec), 4), "deadline": rec.get("deadline"),
-            "idle_stop_minutes": rec.get("idle_stop_minutes"), "end_reason": rec.get("end_reason")}
+            "idle_stop_minutes": rec.get("idle_stop_minutes") or None, "end_reason": rec.get("end_reason")}
 
 
 def cmd_start(argv, json_out=False, yes=False):
@@ -59,12 +59,19 @@ def cmd_start(argv, json_out=False, yes=False):
             raise LpError("nothing after --: lpc gpu RTX4090 -- nvidia-smi", code=2)
     a = _p_start().parse_args(argv)
     json_out = json_out or a.json
+    for flag, v in (("--hours", a.hours), ("--max-price", a.max_price)):
+        if v is not None and not v > 0:        # also catches nan
+            raise LpError("%s must be more than 0 (got %g)" % (flag, v), code=2)
     idle = 0 if a.no_idle_stop else max(0, int(a.idle))
     if 0 < idle < 5:
         raise LpError("--idle must be 0 (off) or at least 5 minutes", code=2)
     attach = not (json_out or remote)
-    r = session.start(a.gpu, provider=a.provider, max_price=a.max_price, hours=a.hours, idle_minutes=idle, image=a.image,
-                      disk_gb=a.disk, yes=a.yes or yes, open_hub=a.open, attach=attach)
+    from ..machine import policy
+    try:
+        r = session.start(a.gpu, provider=a.provider, max_price=a.max_price, hours=a.hours, idle_minutes=idle, image=a.image,
+                          disk_gb=a.disk, yes=a.yes or yes, open_hub=a.open, attach=attach)
+    except policy.SpendRefused as e:      # lp machine's spend guard speaks of --max-hours; lpc gpu's flag is --hours
+        raise LpError(str(e).replace("--max-hours", "--hours"), code=4)
     if r.get("state") == "declined":
         if json_out:
             print(json.dumps({"rented": False}))
@@ -101,22 +108,52 @@ def _rows(show_all=False):
     notes = []
     p = providers.get("vast")
     if p.ready()[0]:
-        notes += p.adopt()
-        try:
-            listed = {str(i["id"]) for i in p.api.instances()}
+        try:        # one list call; adopt() and the gone-check below share it (a down Vast gives one plain note, not two)
+            inst = p.api.instances()
         except LpError as e:
-            listed = None
-            notes.append("could not ask Vast: %s" % str(e)[:120])
+            inst = None
+            why = getattr(e, "unreachable", None) or str(e)[:120]
+            notes.append("Vast.ai did not answer (%s): these rows are this computer's records, not checked with Vast" % why)
+        listed = None
+        if inst is not None:
+            notes += p.adopt(inst)
+            listed = {str(i["id"]) for i in inst}
         if listed is not None:
             for r in records.live():
                 if r.get("provider") == "vast" and r.get("provider_id") and str(r["provider_id"]) not in listed:
-                    records.mark_ended(r, "ended on the box (idle auto-stop or deadline) or by Vast")
+                    records.mark_ended(r, "ended on the box (idle auto-stop or deadline) or by Vast", on_its_own=True)
                     notes.append("%s has ended on its own (idle auto-stop, deadline or the provider)" % r["id"])
+    notes += _bridged_rows()
     from ..machine import store
     recs = store.all_records() if show_all else records.live()
     if show_all:
         recs = [r for r in recs if records.mine(r) or r.get("dph")]
     return recs, notes
+
+
+def _bridged_rows():
+    """RunPod, Lambda, TensorDock, Modal (lp/gpuprov/bridge.py): find boxes this computer lost track of, stop what is past its
+    deadline, and mark the rentals that ended on their own"""
+    from ..gpuprov import bridge
+    notes = []
+    for n in bridge.NAMES:
+        p = providers.get(n)
+        if p.ready()[0]:
+            notes += p.adopt()
+    notes += bridge.reap(check_gone=True)
+    return notes
+
+
+def _deadlines():
+    """cheap: no provider call unless a rental of RunPod/Lambda/TensorDock/Modal is past its deadline"""
+    try:
+        from ..gpuprov import bridge
+        due = [r for r in records.live() if r.get("provider") in bridge.SPECS and r.get("deadline")
+               and util.now() > int(r["deadline"]) + bridge.DEADLINE_SLACK]
+        for n in bridge.reap(due) if due else []:
+            sys.stderr.write("lpc: %s\n" % n)
+    except Exception as e:
+        sys.stderr.write("lpc: deadline check failed: %s\n" % util.term_safe(str(e))[:160])
 
 
 def cmd_ls(argv, json_out=False, yes=False):
@@ -129,7 +166,7 @@ def cmd_ls(argv, json_out=False, yes=False):
     out = [{"id": r["id"], "provider": r.get("provider"), "provider_id": r.get("provider_id"), "gpu": r.get("gpu"),
             "dph": r.get("dph"), "cost_usd": round(records.cost(r), 4), "state": r.get("state"),
             "started": r.get("billing_start") or r.get("created"), "deadline": r.get("deadline"),
-            "idle_stop_minutes": r.get("idle_stop_minutes"), "end_reason": r.get("end_reason")} for r in recs]
+            "idle_stop_minutes": r.get("idle_stop_minutes") or None, "end_reason": r.get("end_reason")} for r in recs]
     if a.json:
         print(json.dumps({"rentals": out, "notes": notes}, indent=1))
         return 0
@@ -200,7 +237,7 @@ def cmd_ssh(argv, json_out=False, yes=False):
 def cmd_prices(argv, json_out=False, yes=False):
     ap = argparse.ArgumentParser(prog="lpc gpu prices")
     ap.add_argument("gpu", nargs="?", default="any")
-    ap.add_argument("--provider", choices=["vast", "pool", "runpod"])
+    ap.add_argument("--provider", choices=list(providers.ORDER))
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     a.json = a.json or json_out
@@ -230,6 +267,8 @@ def dispatch(argv, json_out=False, yes=False):
     if sub == "connect":
         from . import connect
         return connect.main(rest)
+    if sub in (None, "prices", "offers", "ls", "list"):
+        _deadlines()
     fn = {"ls": cmd_ls, "list": cmd_ls, "stop": cmd_stop, "ssh": cmd_ssh, "prices": cmd_prices, "offers": cmd_prices}.get(sub, cmd_start)
     return fn(rest, json_out=json_out, yes=yes)
 

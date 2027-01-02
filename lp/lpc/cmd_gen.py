@@ -24,6 +24,26 @@ from ..util import LpError
 GATEWAY_WAIT = 6.0     # seconds the LogicPacks API gets to answer before own keys are used
 
 
+def use_account_gateway(kind):
+    """Credits go to the gateway the lpc account names (account.credentials(kind).ai_base: lpd's /v1/gen pass-through, LP_AI_URL,
+    or <api>/ai/v1; release-window/lpc-account.md), not to lp's own default (LP_REGISTRY/ai). Only when lp's shared gateway
+    client resolved the same key as the lpc account; LOGICPACKS_BASE_URL (set by a workspace) wins. Never raises."""
+    if os.environ.get("LOGICPACKS_BASE_URL"):
+        return
+    c = _credentials(kind)
+    if c is None or not c.signed_in or not c.ai_base:
+        return
+    try:
+        from .. import aiapi
+        g = aiapi.gateway()
+        g.resolve()
+        if g.key and g.key == c.key and g.base != c.ai_base:
+            g.base = c.ai_base
+            aiapi._models.update(at=0, rows=None)
+    except Exception:
+        pass
+
+
 def gateway_models(kind, wait=GATEWAY_WAIT):
     """The gateway's image/video models when signed in and it answers within `wait` seconds; [] otherwise (never raises)."""
     try:
@@ -34,6 +54,7 @@ def gateway_models(kind, wait=GATEWAY_WAIT):
             return []
     except Exception:
         return []
+    use_account_gateway(kind)
     box = {}
 
     def ask():
@@ -83,9 +104,20 @@ def pick(kind, model=None, prefer=None):
         if own:
             return "own", own[0]["id"]
     if prefer == "credits":
-        raise LpError("LogicPacks credits are not available right now (sign in with lp login; the LogicPacks API may not be answering)")
-    raise LpError("no %s model you can use here. Add your own key (lp keys add OPENAI_API_KEY, GEMINI_API_KEY, REPLICATE_API_TOKEN or "
-                  "FAL_KEY, or set one in the environment), or sign in to LogicPacks for credits (lp login)" % kind)
+        if not _signed_in():       # signed out is exit 3 everywhere, like -m <credits model> (lead, 1.1.1)
+            raise NoRoute("Not signed in to LogicPacks: run `lpc login` for credits, or use your own key (--own or an own:... model)")
+        raise LpError("LogicPacks credits are not available right now (the LogicPacks API may not be answering)")
+    raise LpError("no %s model you can use here. Add your own key (lpc keys add openai|google|replicate|fal, or set OPENAI_API_KEY, "
+                  "GEMINI_API_KEY, REPLICATE_API_TOKEN or FAL_KEY in the environment), or sign in to LogicPacks for credits (lpc login)" % kind)
+
+
+def _signed_in():
+    """A LogicPacks key is here (lpc login, or LOGICPACKS_API_KEY). Unknown counts as signed in (the old message)."""
+    try:
+        from . import account
+        return account.signed_in()
+    except Exception:  # noqa: BLE001
+        return True
 
 
 class NoRoute(LpError):
@@ -128,6 +160,7 @@ def generate(kind, prompt, model=None, prefer=None, out=None, ratio=None, second
         return ownmedia.video(prompt, mid, seconds, ratio, out, rs, wait=wait, on_progress=on_progress, folder=folder)
     if refs or start:
         raise LpError("references and start frames go with own-key models here (-m own:...); on credits use Creative Studio (lpc creative .)")
+    use_account_gateway(kind)
     if kind == "image":
         dest = out or ownmedia.out_path(None, "image", prompt, "png", folder)
         os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
@@ -206,7 +239,7 @@ def _do(a, quiet=False):
     prefer = "own" if a.own else "credits" if a.credits else None
     if a.models:
         ms = models(a.kind, prefer)
-        return {"models": ms}, (_models_text(ms) or "no %s models here yet: add your own key (lp keys add OPENAI_API_KEY ...) or sign in (lpc login)" % a.kind)
+        return {"models": ms}, (_models_text(ms) or "no %s models here yet: add your own key (lpc keys add openai ...) or sign in (lpc login)" % a.kind)
     tty = sys.stderr.isatty() and not quiet
 
     def prog(state, p):
@@ -224,10 +257,29 @@ def _do(a, quiet=False):
     return d, "started %s on %s: %s" % (d.get("label") or d.get("model"), "your own key" if d.get("own_key") else "credits", d.get("status"))
 
 
+def _allowance_cls():
+    """lp/agent.py's Allowance, imported only when an error is on its way out (an except clause evaluates it then)."""
+    from ..agent import Allowance
+    return Allowance
+
+
+def _allowance(e):
+    """lp/agent.py's Allowance (the gateway said no: not signed in, no tokens, a limit) as an LpError of this module.
+    It is not an LpError, so it used to leave `lpc gen --model <credits model>` as a traceback with exit 1."""
+    msg = str(e)
+    if msg.lower().startswith("not signed in"):
+        return NoRoute("Not signed in to LogicPacks: run `lpc login` for credits, or use your own key (an own:... model)")
+    err = LpError(msg)
+    err.code = "limit"
+    return err
+
+
 def fail_code(e):
     """lpc's exit-code name (lp/lpc/out.py EXIT) for an error here."""
     if isinstance(e, NoRoute):
         return "not_signed_in"
+    if getattr(e, "code", None) == "limit":
+        return "limit"
     return {"byok_key": "forbidden", "byok_billing": "limit", "byok_limit": "limit", "network": "network", "byok_model": "not_found",
             "missing": "missing_dependency"}.get(getattr(e, "code", None), "error")
 
@@ -244,10 +296,13 @@ def run(argv):
     if not a.kind:
         raise out.Fail("usage", 'lpc gen image|video "PROMPT"', hint="lpc gen image --help")
     try:
-        d, text = _do(a, quiet=out.json_mode())
+        try:
+            d, text = _do(a, quiet=out.json_mode())
+        except _allowance_cls() as e:
+            raise _allowance(e)
     except LpError as e:
         code = fail_code(e)
-        hint = "lpc login, or lp keys add OPENAI_API_KEY" if code in ("not_signed_in", "missing_dependency") else None
+        hint = "lpc login, or lpc keys add openai" if code in ("not_signed_in", "missing_dependency") else None
         raise out.Fail(code, str(e), hint=hint)
     out.emit(d, human=lambda _d: text)
     return 0
@@ -261,7 +316,10 @@ def main(argv=None):
         ap.print_help()
         return 2
     try:
-        d, text = _do(a, quiet=a.json)
+        try:
+            d, text = _do(a, quiet=a.json)
+        except _allowance_cls() as e:
+            raise _allowance(e)
     except LpError as e:
         if a.json:
             print(json.dumps({"error": str(e), "code": fail_code(e)}))

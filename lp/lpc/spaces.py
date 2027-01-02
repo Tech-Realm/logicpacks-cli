@@ -55,6 +55,107 @@ def offline():
     return os.environ.get("LPC_OFFLINE") == "1"
 
 
+# ------------------------------------------------------------------------------------------------ identity (docs/dev/lpc-spaces-identity-contract.md)
+def account_handle():
+    """The LogicPacks account this computer is signed in to (lpc login / lp login), or None. Not the same thing as handle():
+    spaces sign their sync calls with a per-computer ed25519 key registered for a handle (the claim)."""
+    h = (util.config().get("login") or {}).get("handle")
+    if not h:
+        try:
+            from . import account
+            if account.signed_in():
+                h = account.load().get("handle")
+        except Exception:  # noqa: BLE001 (a broken account cache must not break local spaces)
+            h = None
+    h = str(h or "").strip().lstrip("@").lower()
+    return h or None
+
+
+def identity_state():
+    """{handle, account, sync, hint}: who spaces act as here. sync: ready | claim_needed | mismatch | local."""
+    from lp import client
+    h = util.config().get("handle") or None
+    acct = account_handle()
+    key = client.have_identity()
+    hint = None
+    if h and key:
+        state = "ready" if (not acct or acct == h) else "mismatch"
+        if state == "mismatch":
+            hint = ("spaces here sign as @%s but this computer is signed in to @%s; lpc spaces claim --handle %s --force switches "
+                    "(the @%s spaces stay on this computer)" % (h, acct, acct, h))
+    elif acct:
+        state = "claim_needed"
+        hint = "signed in as @%s; spaces sync needs this computer's signing key: lpc spaces claim" % acct
+    else:
+        state = "local"
+        hint = "not signed in: local spaces only (lpc login, then lpc spaces claim, for synced and shared spaces)"
+    return {"handle": h, "account": acct, "sync": state, "hint": hint}
+
+
+def claim_handle(name=None, force=False):
+    """Register this computer's spaces signing key for a handle (the account's handle by default), like `lp login --handle`
+    without the prompts: POST /v1/users {handle, pubkey}, signed with that key. A handle whose key lives on another computer
+    answers 409 with a code: approve it there (lp device approve CODE), then claim again here. Local spaces (owner local) are
+    never renamed or uploaded by a claim."""
+    from lp import client, keycmds
+    acct = account_handle()
+    h = str(name or acct or "").strip().lstrip("@").lower()
+    if not h:
+        try:
+            from . import account
+            keyed = account.signed_in()
+        except Exception:  # noqa: BLE001
+            keyed = False
+        if keyed:          # signed in, but the account's handle comes from the API, which did not answer
+            raise ApiDown("the LogicPacks API is not answering, so this account's handle is not known yet; try again in a "
+                          "minute (or lpc spaces claim --handle NAME). Your spaces keep working locally")
+        raise NotSignedIn("no LogicPacks account here to claim a handle for: lpc login (or lpc spaces claim --handle NAME)")
+    if h == LOCAL_OWNER:
+        raise Refused("'local' marks spaces that live only on this computer, so it cannot be a spaces handle")
+    if not keycmds.HANDLE_RE.match(h):
+        raise LpError("'%s' is not a handle: 3-30 characters, a-z first, then a-z 0-9 _" % h)
+    cur = util.config().get("handle")
+    if cur and client.have_identity():
+        if cur == h:
+            return {"ok": True, "handle": h, "account": acct, "claimed": False, "already": True}
+        if not force:
+            raise Refused("spaces on this computer already sign as @%s; lpc spaces claim --handle %s --force switches "
+                          "(the @%s spaces stay here)" % (cur, h, cur))
+    if offline():
+        raise ApiDown("claiming a handle needs the LogicPacks API (offline is set); your spaces keep working locally")
+    _, sk, pk = client.identity(create=True)
+    try:
+        client.Registry(timeout=REMOTE_TIMEOUT).request("POST", "/v1/users", {"handle": h, "pubkey": client.b64e(pk)},
+                                                        sign_with=(h, sk))
+    except LpError as e:
+        m = str(e)
+        if "unreachable" in m or "timed out" in m.lower() or re.search(r": 5\d\d ", m):
+            raise ApiDown("the LogicPacks API did not answer, so @%s is not claimed yet; your spaces keep working locally "
+                          "(lpc spaces claim again later)" % h)
+        code = re.search(r"approve (\d{4}-\d{4})", m)
+        if " 409 " in m and code:
+            err = Refused("@%s already has a signing key on another computer. On that computer run: lp device approve %s "
+                          "(within 15 minutes), then run lpc spaces claim here again" % (h, code.group(1)))
+            err.code = code.group(1)
+            raise err
+        raise
+    c = util.config()
+    c["handle"] = h
+    util.save_config(c)
+    try:
+        os.remove(_remote_cache_path())
+    except OSError:
+        pass
+    left = sorted(sid for sid in local_spaces() if sid.split("/")[0] == LOCAL_OWNER)
+    out = {"ok": True, "handle": h, "account": acct, "claimed": True, "already": False, "local_spaces": left}
+    if acct and acct != h:
+        out["note"] = "claimed @%s, which is not the signed-in account @%s" % (h, acct)
+    elif left:
+        out["note"] = ("spaces you made before signing in stay on this computer as %s (never uploaded by a claim)"
+                       % ", ".join(left))
+    return out
+
+
 def is_local(sid):
     if sid.split("/")[0] == LOCAL_OWNER:
         return True
@@ -165,7 +266,22 @@ def list_spaces(refresh=False, counts=True):
             idx.close()
     order = {"own": 0, "shared": 1, "public": 2}
     sp = sorted(out.values(), key=lambda v: (order.get(v.get("group"), 3), v["slug"] != "main", v["id"]))
-    return {"spaces": sp, "api": api, "handle": me, "signed_in": signed_in()}
+    ident = identity_state()
+    out = {"spaces": sp, "api": api, "handle": me, "signed_in": signed_in(), "account": ident["account"], "sync": ident["sync"]}
+    if ident["sync"] in ("claim_needed", "mismatch"):
+        out["hint"] = ident["hint"]
+    return out
+
+
+def _safe_name(n, raw):
+    """A space id becomes a folder (~/.logicpacks/ledgers/<owner>/<slug>): at most owner/slug, no '..', '.', empty or
+    hidden part, no backslash or NUL. Otherwise `space: "../../x"` (the Spaces API, lpc note --space) would write notes and
+    a git repo into any folder of the computer."""
+    parts = n.split("/")
+    bad = len(parts) > 2 or "\\" in n or "\x00" in n or re.match(r"^[A-Za-z]:", n) or \
+        any(not p.lstrip("@") or p.lstrip("@").startswith(".") for p in parts)
+    if bad:
+        raise LpError("space name %r: use main, a slug (a-z 0-9 -) or owner/slug" % (raw,))
 
 
 def resolve(name=None, must_exist=False):
@@ -174,16 +290,19 @@ def resolve(name=None, must_exist=False):
     n = (name or "main").strip().lstrip("@").lower()
     if n == "core":
         return ledger.CORE
+    _safe_name(n, name)
     me = handle()
     if "/" in n:
         o, s = n.split("/", 1)
         return "%s/%s" % (o.lstrip("@"), s)
     mine = "%s/%s" % (me, n)
     loc = local_spaces()
-    if mine in loc or n == "main":
+    if mine in loc:
         return mine
-    if "%s/%s" % (LOCAL_OWNER, n) in loc:
+    if "%s/%s" % (LOCAL_OWNER, n) in loc:      # made before you signed in (or claimed): it stays your default until <you>/<n> exists
         return "%s/%s" % (LOCAL_OWNER, n)
+    if n == "main":
+        return mine
     others = [sid for sid in loc if sid.split("/", 1)[1] == n]
     if len(others) == 1:
         return others[0]
@@ -269,6 +388,9 @@ def _after_write(sid, msg, out):
     s = try_sync(sid)
     if s is not None:
         out["sync"] = "ok" if s.get("ok") else "later"
+        if s.get("set_aside"):     # lp/ledger.py kept edits it may not send in .ledger/drafts/: say so, never drop it silently
+            out["set_aside"] = s["set_aside"]
+            out["sync"] = "set_aside"
         if not s.get("ok"):
             out["note_sync"] = "saved here; it syncs when the LogicPacks API answers (%s)" % s.get("error", "")
     reindex(sid)
@@ -291,8 +413,11 @@ def new_space(name, title=None, path=None, sync=False):
     if sync:
         if offline():
             raise ApiDown("a synced space needs the LogicPacks API (offline is set); make it local now: lpc spaces new %s" % slug)
+        claimed = None
         if not signed_in():
-            raise NotSignedIn("a synced space needs your LogicPacks account: lpc login (or make it local: lpc spaces new %s)" % slug)
+            if not account_handle():
+                raise NotSignedIn("a synced space needs your LogicPacks account: lpc login (or make it local: lpc spaces new %s)" % slug)
+            claimed = claim_handle()       # signed in to the account but no spaces key here yet: claim the account's handle
         import argparse
         import contextlib
         import io
@@ -309,7 +434,10 @@ def new_space(name, title=None, path=None, sync=False):
         res = json.loads(buf.getvalue())
         sid = res["id"]
         reindex(sid)
-        return {"ok": True, "space": sid, "path": res["path"], "local": False, "synced": True, "notes": res.get("notes", 0)}
+        r = {"ok": True, "space": sid, "path": res["path"], "local": False, "synced": True, "notes": res.get("notes", 0)}
+        if claimed and claimed.get("claimed"):
+            r["claimed"] = claimed["handle"]
+        return r
     sid = "%s/%s" % (handle(), slug)
     c = util.config()
     led = c.setdefault("ledgers", {})
@@ -443,6 +571,9 @@ def new_note(title, body="", space=None, category=None, tags=None, link=None, vi
     ledger.no_secrets(title + "\n" + body, "the note")
     sid = resolve(space)
     _need_role(sid, "write")
+    if not is_local(sid):
+        try_sync(sid)      # first, like edit/comment: a role that changed (read -> write) is recorded before the new note exists,
+        #                    so the sync after the write does not set the new note aside as an edit made under the old role
     root = ensure_space(sid)
     name = ledger.slugify(title)
     p = os.path.join(root, name + ".md")

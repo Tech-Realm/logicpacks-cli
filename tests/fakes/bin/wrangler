@@ -1,0 +1,3 @@
+#!/bin/sh
+# test fake (tests/fakes/bin/wrangler.py): see tests/fakes/bins.py
+exec "${FAKE_BINS_PYTHON:-python3}" "$(dirname "$0")/wrangler.py" "$@"

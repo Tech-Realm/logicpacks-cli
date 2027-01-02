@@ -162,14 +162,20 @@ def frontmatter(text):
     return fm, body
 
 
+def _one_line(v):
+    """A frontmatter value stays on its line: a newline in a title/category/tags would add keys of its own (a forged
+    author: line) or end the frontmatter early ("---")."""
+    return re.sub(r"[\r\n\u2028\u2029\x85]+", " ", str(v)).strip()
+
+
 def render(fm, body):
     lines = ["---"]
     for k in ("title", "category", "tags", "author", "links", "created", "updated"):
         if fm.get(k):
-            lines.append("%s: %s" % (k, fm[k]))
+            lines.append("%s: %s" % (k, _one_line(fm[k])))
     for k, v in fm.items():
         if k not in ("title", "category", "tags", "author", "links", "created", "updated") and v not in (None, ""):
-            lines.append("%s: %s" % (k, v))
+            lines.append("%s: %s" % (_one_line(k), _one_line(v)))
     lines.append("---")
     return "\n".join(lines) + "\n" + body.lstrip("\n")
 

@@ -1,4 +1,5 @@
-"""`lpc connect cloudflare|github|ls|rm`: the person's own Cloudflare and GitHub, kept in the local key store (see conn.py)."""
+"""`lpc connect cloudflare|github|ls|rm`: the person's own Cloudflare and GitHub, kept in the local key store (see conn.py).
+`lpc connect vast|runpod|lambda|tensordock`: a GPU provider key into the local vault (lp/gpurent/connect.py)."""
 from lp.util import LpError
 
 from . import _args, conn, out
@@ -6,10 +7,12 @@ from . import _args, conn, out
 SPEC = {
     "summary": "connect your own Cloudflare or GitHub (kept in the local key store, never printed): Cloudflare by wrangler sign-in"
                " (a link and a code) or a token; GitHub from your gh login, a code you approve on github.com, or a token. ls / rm too",
-    "usage": "lpc connect cloudflare|github [--token-stdin | --token-env VAR] | lpc connect ls | lpc connect rm NAME [--logout]",
-    "args": [{"name": "WHAT", "help": "cloudflare | github | ls | rm", "default": "ls"}, {"name": "NAME", "help": "for rm: cloudflare | github"}],
+    "usage": "lpc connect cloudflare|github [--token-stdin | --token-env VAR] | lpc connect vast|runpod|lambda|tensordock "
+             "[--token-stdin | --token-env VAR] [--no-check] | lpc connect ls | lpc connect rm NAME [--logout]",
+    "args": [{"name": "WHAT", "help": "cloudflare | github | vast | runpod | lambda | tensordock | ls | rm", "default": "ls"}, {"name": "NAME", "help": "for rm: cloudflare | github"}],
     "subcommands": {"cloudflare": "wrangler sign-in, or a token; JSON {connected, how, account {id, name}, hint}",
                     "github": "your gh login, else a code you approve on github.com, or a token; JSON {connected, how, login, scopes, hint}",
+                    "vast": "a GPU provider key (also runpod, lambda, tensordock) into the local vault; JSON {connected, stored}",
                     "ls": "what is connected (the default)", "rm": "forget a connection; JSON {removed, had}"},
     "options": [{"flag": "--token-stdin", "help": "read the token from stdin (never pass a token as an argument)"},
                 {"flag": "--token-env VAR", "help": "read the token from this environment variable"},
@@ -47,7 +50,34 @@ def _ls_text(rows):
     return "\n".join(lines)
 
 
+GPU = ("vast", "runpod", "lambda", "tensordock", "modal")
+_GPU_CODES = {2: "usage", 3: "forbidden", 5: "missing_dependency", 12: "network", 13: "forbidden"}
+
+
+def _gpu(argv):
+    """lpc connect vast|runpod|lambda|tensordock: lp/gpurent/connect.py (the key is never printed)"""
+    import io
+    from ..gpurent import connect as gc
+    if argv[0] == "modal":
+        raise out.Fail("usage", "Modal has no key to store here: it keeps its own token (log in once with modal token new)",
+                       hint="pip install modal, then modal token new")
+    buf = io.StringIO()
+    try:
+        gc.main(list(argv), out=buf)
+    except LpError as e:
+        raise out.Fail(_GPU_CODES.get(getattr(e, "code", 1), "error"), str(e))
+    except SystemExit as e:        # argparse: --help (exit 0, the help on stdout) or a bad option
+        if e.code in (0, None):
+            return 0
+        raise out.Fail("usage", "lpc connect %s [--token-stdin | --token-env VAR] [--no-check]" % argv[0]) from e
+    spec = gc.PROVIDERS[argv[0]]
+    out.emit({"connected": argv[0], "stored": spec["name"]}, human=lambda d: buf.getvalue().rstrip())
+    return 0
+
+
 def run(argv):
+    if argv and argv[0] in GPU:
+        return _gpu(argv)
     a = _args.parse(parser(), argv)
     try:
         if a.what == "ls":

@@ -625,7 +625,8 @@ def serve_stdio(inp=None, out=None):
 
 
 def make_http_server(host="127.0.0.1", port=7490, token=None):
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from http.server import BaseHTTPRequestHandler
+    from lp.fasthttp import FastHTTPServer as ThreadingHTTPServer
     import hmac
 
     class H(BaseHTTPRequestHandler):

@@ -369,10 +369,18 @@ class RemoteMCP1205(unittest.TestCase):
         self.assertEqual(self.post("/register", {"redirect_uris": ["http://127.0.0.1/cb"]}, {"Cf-Connecting-Ip": "5.6.7.8"})[0], 201)
 
     def test_open_repo_missing(self):
-        r = self.tool("open_repo", {"repo": "octocat/does-not-exist-zzz-lpqa"})
+        """No github.com here (the suite's socket guard): the lookup says 404 the way _repo_on_github reports it."""
+        from unittest import mock
+        from registry import mcp_remote
+        seen = []
+
+        def lookup(owner, repo):
+            seen.append((owner, repo))
+            return False, None
+        with mock.patch.object(mcp_remote, "_repo_on_github", lookup), mock.patch.dict(os.environ, {"LP_MCP_OFFLINE": "1"}):
+            r = self.tool("open_repo", {"repo": "octocat/does-not-exist-zzz-lpqa"})
         sc = r["structuredContent"]
-        if sc.get("found") is None:
-            self.skipTest("github.com not reachable")
+        self.assertEqual(seen, [("octocat", "does-not-exist-zzz-lpqa")])
         self.assertFalse(sc["found"])
         self.assertNotIn("steps", sc)
 

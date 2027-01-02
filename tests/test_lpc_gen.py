@@ -22,6 +22,15 @@ PROVIDER_ENV = ("OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "REPLICATE
                 "LOGICPACKS_API_KEY", "LOGICPACKS_BASE_URL", "LP_OWN_MODELS")
 
 
+def _closed_port():
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
 class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -35,6 +44,10 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="lpc-gen-")
         env = {k: v for k, v in os.environ.items() if k not in PROVIDER_ENV}
         env.update(self.fake.env(), LP_HOME=os.path.join(self.tmp, "lphome"), LP_OWN_TICK="0.01")
+        # lpc's background API probe (lp/lpc/api.py --probe) goes to a closed 127.0.0.1 port, never api.logicpacks.io
+        dead = "http://127.0.0.1:%d" % _closed_port()
+        env.setdefault("LPC_API_BASE", dead)
+        env.setdefault("LP_REGISTRY", dead)
         p = mock.patch.dict(os.environ, env, clear=True)
         p.start()
         self.addCleanup(p.stop)
@@ -280,10 +293,14 @@ class Gen(Base):
         with mock.patch("lp.lpc.cmd_gen._credentials", return_value=None):
             rc, _, err = self.run_main("image", "x")
         self.assertEqual(rc, 1)
-        self.assertIn("lp keys add OPENAI_API_KEY", err)
+        self.assertIn("lpc keys add openai", err)
         rc, _, err = self.run_main("image", "x", "--credits")
-        self.assertEqual(rc, 1)
-        self.assertIn("lp login", err)
+        self.assertEqual(rc, 3, err)          # signed out is exit 3 everywhere, a forced --credits too (1.1.1)
+        self.assertIn("lpc login", err)
+        with mock.patch("lp.lpc.cmd_gen._signed_in", return_value=True):     # signed in, credits not there: plain exit 1
+            rc, _, err = self.run_main("image", "x", "--credits")
+        self.assertEqual(rc, 1, err)
+        self.assertIn("not available right now", err)
 
     def test_credits_come_first_when_signed_in_and_the_api_answers(self):
         from lp.lpc import cmd_gen

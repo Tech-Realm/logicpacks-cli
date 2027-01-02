@@ -9,6 +9,7 @@
   state()                {"api": True|False|None, "signed_in": bool, "checked": epoch, "base": url}
 
 LPC_API_BASE (else LP_REGISTRY, else https://api.logicpacks.io) is probed at /v1/health; LPC_API_OFF=1 says it is down.
+The SDK's LOGICPACKS_API=off (or on) settles it here too, without a probe.
 """
 import json
 import os
@@ -53,11 +54,25 @@ def _write(ok):
     return d
 
 
+def _forced():
+    """True/False when LPC_API_OFF or the SDK's LOGICPACKS_API (off/on, logicpacks/_lpc.py api_up) settles it, else None."""
+    if os.environ.get("LPC_API_OFF"):
+        return False
+    v = os.environ.get("LOGICPACKS_API", "").strip().lower()
+    if v in ("off", "0", "no", "down", "false"):
+        return False
+    if v in ("on", "1", "yes", "up", "true"):
+        return True
+    return None
+
+
 def probe(timeout=TIMEOUT):
     """GET <base>/v1/health now; store and return True/False."""
-    if os.environ.get("LPC_API_OFF"):
-        _write(False)
-        return False
+    f = _forced()
+    if f is not None:
+        if f is False:
+            _write(False)
+        return f
     ok = False
     try:
         import urllib.request
@@ -104,8 +119,9 @@ def _kick():
 
 
 def available(wait=False):
-    if os.environ.get("LPC_API_OFF"):
-        return False
+    f = _forced()
+    if f is not None:
+        return f
     d = _read()
     if _fresh(d):
         return bool(d.get("ok"))

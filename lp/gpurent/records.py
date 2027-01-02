@@ -45,10 +45,20 @@ def cost(rec):
     return store.cost_of(rec)
 
 
-def mark_ended(rec, reason):
+def mark_ended(rec, reason, on_its_own=False):
+    """on_its_own: the provider no longer lists the box and lpc did not stop it (the guard's idle stop or deadline, or the
+    provider). lp-guard ends the box at the latest at its deadline, so when lpc only notices later (laptop asleep, next
+    `lpc gpu ls`) the end is the deadline, not now: the cost never goes past price x --hours and the daily cap is not charged
+    for hours that were never billed."""
     rec = store.load(rec["id"])
     if rec.get("state") != "destroyed":
-        rec.update({"state": "destroyed", "ended": rec.get("ended") or util.now(), "end_reason": reason})
+        now = util.now()
+        ended = rec.get("ended") or now
+        dl = rec.get("deadline")
+        if on_its_own and dl and ended > dl:
+            ended = max(int(dl), int(rec.get("billing_start") or rec.get("created") or dl))
+            rec["noticed_ended"] = now
+        rec.update({"state": "destroyed", "ended": ended, "end_reason": reason})
         store.save(rec)
         store.log_event({"event": "destroy", "id": rec["id"], "provider": rec.get("provider"),
                          "provider_id": rec.get("provider_id"), "reason": reason, "dph": rec.get("dph"),

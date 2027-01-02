@@ -22,9 +22,15 @@ class ChildPath(unittest.TestCase):
         os.chmod(os.path.join(fake, "lp"), 0o755)
         self.env = dict(os.environ, LP_HOME=os.path.join(self.home, "h"), LP_NO_UPDATE_CHECK="1", LP_NO_NOTICES="1",
                         LP_MASTER_BACKEND="file", PYTHONPATH=ROOT,
-                        LP_KEYD_PORT=str(free_port()), LP_RELAY_PORT=str(free_port()), PATH=fake + os.pathsep + "/usr/bin:/bin")
+                        LP_KEYD_PORT=str(free_port()), LP_RELAY_PORT=str(free_port()), PATH=fake + os.pathsep + "/usr/bin:/bin",
+                        LP_KEYD_IDLE="20")     # the keyd `lp run` starts for this temp home ends on its own soon
 
     def tearDown(self):
+        # `lp run` started an on-demand keyd for this temp LP_HOME: stop it before its home goes (it outlived the test)
+        try:
+            subprocess.run([sys.executable, "-m", "lp", "keyd", "stop"], env=self.env, capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
         shutil.rmtree(self.home, ignore_errors=True)
 
     def lp(self, *a, cwd=ROOT):

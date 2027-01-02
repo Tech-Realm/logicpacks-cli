@@ -1,0 +1,11 @@
+# lpc install smoke: Alpine (musl), quick start "pipx install logicpacks".
+FROM alpine:latest
+ARG WHEEL
+ENV LPC_SMOKE_METHOD=pipx
+RUN apk add -q --no-cache python3 pipx ca-certificates
+RUN adduser -D -s /bin/sh agent
+COPY ${WHEEL} /opt/wheel/
+USER agent
+ENV HOME=/home/agent PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin
+WORKDIR /home/agent
+RUN pipx install /opt/wheel/${WHEEL}

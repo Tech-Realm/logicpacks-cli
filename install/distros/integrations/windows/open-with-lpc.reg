@@ -1,0 +1,22 @@
+Windows Registry Editor Version 5.00
+
+; "Open with LogicPacks" for folders in Explorer, for this Windows user only (HKCU, no admin needed).
+; Runs: lpc.exe "<folder>". lpc.exe must be on PATH (pip install logicpacks puts it in Python's Scripts folder).
+; install-context-menu.ps1 writes the same keys with the full path to lpc.exe and an icon; prefer it.
+; Remove with remove-open-with-lpc.reg or install-context-menu.ps1 -Uninstall.
+; Windows 11 lists it under "Show more options".
+
+; Right-click on a folder. %V is the folder path.
+[HKEY_CURRENT_USER\Software\Classes\Directory\shell\LogicPacks]
+@="Open with LogicPacks"
+
+[HKEY_CURRENT_USER\Software\Classes\Directory\shell\LogicPacks\command]
+@="lpc.exe \"%V\""
+
+; Right-click on the empty area inside an open folder. %V is that folder. "\." keeps a drive root
+; (C:\) from ending in \" , which Windows would read as an escaped quote; lpc turns C:\foo\. back into C:\foo.
+[HKEY_CURRENT_USER\Software\Classes\Directory\Background\shell\LogicPacks]
+@="Open with LogicPacks"
+
+[HKEY_CURRENT_USER\Software\Classes\Directory\Background\shell\LogicPacks\command]
+@="lpc.exe \"%V\\.\""

@@ -146,6 +146,8 @@ class Routing(Base):
         self.assertEqual(self.A.ai_base({}), "http://127.0.0.1:9/ai/v1")
         self.assertEqual(self.A.ai_base({"api_base": "http://127.0.0.1:9", "ai_base": "http://gw:1/ai/v1/"}), "http://gw:1/ai/v1")
         self.assertEqual(self.A.ai_base({"api_base": "http://elsewhere", "ai_base": "http://gw:1/ai/v1"}), "http://127.0.0.1:9/ai/v1")
+        # lpd's pass-through (GET /v1/lpc/account names it): an OpenAI base that does not end in /v1, used as it is
+        self.assertEqual(self.A.ai_base({"api_base": "http://127.0.0.1:9", "ai_base": "http://127.0.0.1:9/v1/gen"}), "http://127.0.0.1:9/v1/gen")
         with mock.patch.dict(os.environ, LP_AI_URL="https://ai.example/ai"):
             self.assertEqual(self.A.ai_base({}), "https://ai.example/ai/v1")
 

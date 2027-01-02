@@ -1,0 +1,72 @@
+# lpc
+
+> lpc is LogicPacks on your own computer: `lpc .` opens a folder's workspace (code, Creative Studio, terminal, agent) in the browser from a local server. It works with your own AI keys and local models; LogicPacks credits turn on when you sign in. Install: `pipx install logicpacks` (gives `lpc`).
+
+## Driving lpc from an agent
+
+- Add `--json` to any command: stdout is exactly one JSON object, logs go to stderr.
+- lpc never prompts without a TTY; a step that needs a confirm exits 5. Rerun with `--yes` only when the person asked for that action.
+- Add `--no-open` so lpc prints links instead of opening a browser.
+- `lpc agent-help --json` prints this whole reference as a schema.
+- Errors: `{"ok": false, "exit_code": N, "error": {"code": "...", "message": "...", "hint": "..."}}`.
+
+## Global flags
+
+- `--json`: one JSON object on stdout, nothing else; human text on stderr; implies --no-input
+- `--yes`: answer yes to every confirm (alias -y)
+- `--no-input`: never prompt; a needed answer fails with exit 5 (implied when stdin is not a TTY)
+- `--no-open`: never open a browser; print the link instead
+
+## Commands
+
+- `lpc code [DIR]`: the coding workspace for a folder in the browser; a running one is reused. JSON: `kind`, `folder`, `url`, `port`, `pid`, `reused`, `ms`, `opened`.
+- `lpc creative [DIR] [--port N] [--status | --stop]`: Creative Studio (images and video) for a folder in the browser, on your own provider keys or LogicPacks credits; a running one is reused. JSON: `url`, `pair`, `port`, `pid`, `reused`, `ms`, `opened`, `dir`, `running`, `stopped`.
+- `lpc gpu [GPU] [--max-price N] [--hours N] [--idle MIN | --no-idle-stop] [--image pytorch|cuda|base] [--open] [--keep] [-- COMMAND...] | lpc gpu ls|stop ID|--all|ssh ID|prices [GPU]|connect vast|runpod|lambda|tensordock`: rent a GPU with your own provider key (or LogicPacks credits) and open a terminal on it; on exit it asks to stop it (stop is the default) and shows the cost. Agents: --yes --json -- COMMAND runs it and stops; --yes --json alone leaves it running (ssh in the answer) until lpc gpu stop ID, the idle stop or --hours. JSON: `id`, `provider`, `provider_id`, `gpu`, `price_per_hour`, `state`, `ssh`, `stop`, `cost_so_far`, `deadline`, `idle_stop_minutes`, `remote_exit_code`, `output`. Confirms: renting (costs money: shows the price per hour first) and, when the terminal ends, "Stop the GPU? (cost so far $x)" (stop is the default; without a terminal it stops) (`--yes`).
+- `lpc deploy [DIR] [--name NAME] [--domain HOST] [--branch B] [--replace] [--no-verify] [--wait S]`: deploy the folder to your Cloudflare: a static site / Vite / Next export to Pages, a Worker (wrangler.toml or worker.js) to Workers; --domain attaches a host on your zone; prints the live URL and checks it answers HTTP 200. JSON: `kind`, `url`, `project`, `worker`, `verified`, `status`, `domain_url`, `domain_verified`.
+- `lpc push [DIR] [--name NAME] [--org ORG] [--private|--public] [-m MSG]`: push the folder to GitHub with your connection or gh login: git init, a sane .gitignore and the first commit when needed, makes the repo when missing (private unless you say public), never pushes .env or key files, refuses when a secret is found. JSON: `repo`, `url`, `created`, `private`, `branch`, `commit`. Confirms: the visibility of a new repo (private or public), once (`--yes`).
+- `lpc share [DIR] [--domain HOST] [--role viewer|developer|full] [--name NAME] | lpc share [DIR] --stop | --people | --approve ID | --kick ID | --invite ROLE`: a link to this folder's workspace for a friend, served from this computer through a Cloudflare tunnel (runs until Ctrl-C or --stop). JSON: `url`, `mode`, `note`, `why`, `links`, `folder`, `people`, `stopped`.
+- `lpc connect cloudflare|github [--token-stdin | --token-env VAR] | lpc connect vast|runpod|lambda|tensordock [--token-stdin | --token-env VAR] [--no-check] | lpc connect ls | lpc connect rm NAME [--logout]`: connect your own Cloudflare or GitHub (kept in the local key store, never printed): Cloudflare by wrangler sign-in (a link and a code) or a token; GitHub from your gh login, a code you approve on github.com, or a token. ls / rm too. JSON: `connections`. Confirms: a hidden token prompt on a TTY when no other way to sign in is there (`--yes`).
+- `lpc gen image|video "PROMPT" [-m MODEL] [-o FILE] [--ratio R] [-s SECONDS] [--ref FILE]... [--start FILE] [--own|--credits]`: make a picture or a video from the terminal, on your own provider key or LogicPacks credits; saved in ./creative/. JSON: `file`, `model`, `label`, `provider`, `own_key`, `credits`, `bytes`, `models`.
+- `lpc doctor [--fetch]`: what this computer has: binaries, keys (never shown), tools, ports, the LogicPacks API. JSON: `checks`.
+- `lpc update [--version V]`: get the newest native binaries for this computer (sha256-checked). JSON: `version`, `files`.
+- `lpc stop [DIR] [--all] [--kind KIND]`: stop the local servers of a folder (or all of them). JSON: `stopped`.
+- `lpc version`: lpc and binaries versions. JSON: `version`, `binaries`.
+- `lpc [DIR] | lpc hub [DIR]`: the LogicPacks page for a folder: code, Creative Studio, terminal, Jupyter, agent (also `lpc .`). JSON: `kind`, `folder`, `url`, `port`, `pid`, `reused`, `ms`, `opened`.
+- `lpc login [--no-open] [--with-key] [--start | --finish] [--force]`: connect your LogicPacks account: the browser signs in (logicpacks.io), lpc finishes by itself; credits and vault keys. JSON: `handle`, `plan`, `credits`, `account_keys`.
+- `lpc logout`: forget the LogicPacks sign-in on this computer (and switch its key off on the account when it can). JSON: `was_signed_in`, `handle`, `key_switched_off`.
+- `lpc whoami [--cached]`: who this computer is on LogicPacks: handle, plan, AI / Studio / GPU credits, the account's key names, the API state. JSON: `signed_in`, `handle`, `plan`, `credits`, `account_keys`, `own_keys`, `api`, `api_base`.
+- `lpc credits [--cached]`: your LogicPacks credits: AI, Studio and GPU (the credits part of lpc whoami). JSON: `handle`, `plan`, `credits`, `checked`, `api`.
+- `lpc init [DIR] [--no-login] [--no-open]`: sign in when needed (asks; --yes signs in) and set the folder up for lpc. JSON: `folder`, `account`, `handle`, `folder_setup`. Confirms: Sign in to LogicPacks? (--yes signs in, --no-login skips) (`--yes`).
+- `lpc spaces [ls|new NAME|open [NAME]|search WORDS|claim|serve|stop|import-check DIR]`: your spaces (notebooks; the same ledgers as lp and the Mac app), local first: ls, new, open, search, serve. JSON: `spaces`, `api`, `handle`, `signed_in`, `account`, `sync`.
+- `lpc note [ls|read NOTE|new TITLE|edit NOTE|search WORDS|comment NOTE TEXT] [--space S]`: notes in your spaces: ls, read, new, edit, search (ranked, with path + snippet), comment. JSON: `space`, `notes`, `categories`, `runs`. Confirms: edit with no change flags at a terminal opens $EDITOR (never with --json or without a TTY) (`--yes`).
+- `lpc agent-help [--llms | --agents-md]`: this reference: every command, flag, exit code and JSON shape (--json: as a schema). JSON: `schema`, `commands`, `global_flags`, `exit_codes`, `error_shape`.
+- `lpc tool < {"name": TOOL, "args": {...}, "cwd": DIR}`: (for the workspace agent) run one Cloudflare/GitHub connection tool: the JSON request in $LPC_TOOL_REQ or on stdin; deletes run only with confirmed=true, which lpws sets after the person confirms on the card. JSON: `result`, `error`.
+- `lpc mail [DIR] | lpc mail add|accounts|remove|folders|ls|read|search|save|summarise|send|draft|drafts ...`: the Email workspace: sign in with IMAP/SMTP (app password) or OAuth, read, search, reply, send with a confirm. JSON: `url`, `port`, `pid`, `reused`, `ms`, `opened`. Confirms: send: the message and 'Send?'; remove: 'Forget this account?' (`--yes`).
+- `lpc keys own ls | lpc keys own add PROVIDER [--stdin | --from-env VAR] [--no-check] | lpc keys own rm PROVIDER | lpc keys own providers`: your own provider keys (OpenAI, Anthropic, Google, OpenRouter, Replicate, Vast, fal, ...) in this computer's vault: lpc gen / gpu / the agent use them with no sign-in; values never printed. JSON: `keys`. Confirms: the key (hidden) on a TTY without --stdin/--from-env; a confirm before replacing or removing a key (`--yes`).
+
+## Exit codes
+
+- 0 `ok`: success
+- 1 `error`: failed (anything not covered below)
+- 2 `usage`: bad command, option or argument
+- 3 `not_signed_in`: needs a LogicPacks sign-in (lpc login)
+- 4 `api_unavailable`: the LogicPacks API is not answering (own keys and local models still work)
+- 5 `needs_confirm`: needs a confirm or an answer, and lpc may not prompt (rerun with --yes or pass the value)
+- 6 `not_found`: the thing named does not exist
+- 7 `limit`: out of credits, over a limit or rate-limited
+- 8 `conflict`: busy or already exists (another lpc holds the lock, name taken)
+- 9 `missing_dependency`: a tool, binary or provider key this needs is not on this computer
+- 10 `unsupported`: not in this build or not on this OS yet
+- 11 `timeout`: timed out waiting
+- 12 `network`: a remote service (GitHub, Cloudflare, a provider) is unreachable
+- 13 `forbidden`: signed in, but the key or role may not do this
+- 130 `interrupted`: stopped by Ctrl-C / SIGINT
+
+## Full reference
+
+- [lpc full reference](https://logicpacks.io/lpc/llms-full.md): every command with its flags, JSON fields and exit codes, how lpc picks your own keys or LogicPacks credits, and recipes an agent can run as written
+
+## Optional
+
+- [lp CLI and packs](https://logicpacks.io/llms.txt): the rest of LogicPacks for agents
+- [Setup](https://logicpacks.io/setup.md)

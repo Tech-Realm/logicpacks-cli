@@ -1,0 +1,42 @@
+#!/bin/bash
+# Nautilus (GNOME Files) script: right-click > Scripts > Open with LogicPacks.
+# Opens each selected folder in LogicPacks; a selected file opens its folder; nothing selected opens the folder
+# shown. Install: copy to ~/.local/share/nautilus/scripts/ and chmod +x (install-linux.sh does it).
+# /usr/sbin/lpc (cups-bsd printer tool) has the same name: never use it.
+lpc_bin=""
+cands=()
+conf="$HOME/.logicpacks/open-with-lpc"     # written by install-linux.sh when it finds lpc
+[ -f "$conf" ] && cands+=("$(head -n 1 "$conf")")
+cands+=("$HOME/.local/bin/lpc")
+IFS=: read -r -a pdirs <<<"$PATH"
+for d in "${pdirs[@]}"; do [ -n "$d" ] && cands+=("$d/lpc"); done
+cands+=(/usr/local/bin/lpc /usr/bin/lpc)
+for c in "${cands[@]}"; do
+  case "$c" in /usr/sbin/*|/sbin/*) continue ;; esac
+  if [ -x "$c" ] && [ ! -d "$c" ]; then lpc_bin="$c"; break; fi
+done
+say() {
+  if command -v notify-send >/dev/null 2>&1; then notify-send "LogicPacks" "$1"
+  elif command -v zenity >/dev/null 2>&1; then zenity --error --title=LogicPacks --text="$1"
+  else printf 'LogicPacks: %s\n' "$1" >&2; fi
+}
+if [ -z "$lpc_bin" ]; then
+  say "lpc was not found. Install it with: pip install logicpacks"
+  exit 1
+fi
+targets=()
+if [ -n "${NAUTILUS_SCRIPT_SELECTED_FILE_PATHS:-}" ]; then
+  while IFS= read -r p; do [ -n "$p" ] && targets+=("$p"); done <<<"$NAUTILUS_SCRIPT_SELECTED_FILE_PATHS"
+fi
+if [ ${#targets[@]} -eq 0 ] && [ $# -gt 0 ]; then
+  for p in "$@"; do case "$p" in /*) targets+=("$p") ;; *) targets+=("$PWD/$p") ;; esac; done
+fi
+[ ${#targets[@]} -eq 0 ] && targets=("$PWD")
+mkdir -p "$HOME/.logicpacks"
+log="$HOME/.logicpacks/open-with.log"
+rc=0
+for f in "${targets[@]}"; do
+  [ -d "$f" ] || f="$(dirname "$f")"
+  if ! "$lpc_bin" "$f" >>"$log" 2>&1; then rc=1; say "lpc could not open $f (details: ~/.logicpacks/open-with.log)"; fi
+done
+exit $rc

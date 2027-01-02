@@ -305,10 +305,20 @@ class TestEveryCommand(Home):
         _fake_bin(self.bindir)
         self.env = dict(os.environ, LPC_BIN_DIR=self.bindir, PYTHONPATH=ROOT,
                         LPC_MANIFEST_URL="file://" + os.path.join(self.tmp, "no-release", "manifest.json"))
+        # `lpc share` with no cloudflared downloads the real one from GitHub (~30 MB, up to 120 s) before it can fail or
+        # print: the hang this suite saw. The fixture's quick-tunnel stand-in keeps the whole run offline.
+        cf = os.path.join(self.bindir, "cloudflared")
+        if not IS_WIN:
+            with open(cf, "w") as f:
+                f.write('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, os.path.join(ROOT, "tests", "fixtures", "llms", "fake_cloudflared.py")))
+            os.chmod(cf, 0o755)
+            self.env["LPC_CLOUDFLARED"] = cf
         self.addCleanup(lambda: self._lpc(["stop", "--all"]))
 
     def _lpc(self, args, env=None, timeout=40):
-        p = subprocess.Popen([sys.executable, "-m", "lp.lpc.main"] + args, cwd=ROOT, env=env or self.env,
+        # cwd: the test's own folder, never the checkout (`lpc init`, push, deploy and share act on "."; with cwd=ROOT
+        # `lpc init` wrote AGENTS.md, CLAUDE.md, PACK.md, .logicpacks/ and a .gitignore block into the repo)
+        p = subprocess.Popen([sys.executable, "-m", "lp.lpc.main"] + args, cwd=self.proj, env=env or self.env,
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             o, e = p.communicate(timeout=timeout)      # stdin stays an open, empty pipe until the end
@@ -319,7 +329,7 @@ class TestEveryCommand(Home):
         return p.returncode, o.decode(), e.decode()
 
     def _args(self, name):
-        if name in ("hub", "code", "creative"):
+        if name in ("hub", "code", "creative", "init"):
             return [self.proj]
         if name == "stop":
             return ["--all"]
@@ -450,7 +460,7 @@ class TestAgentHelp(Home):
             self.assertIn(f, o)
         for name, code in out.CODE.items():
             self.assertRegex(o, r"\n  %d\s+%s\s" % (code, name))
-        self.assertLess(len(o), 16000, "agent-help should stay compact")   # 24 commands incl. gpu, share, mail sub-commands (14.6 KB at b91b9119)
+        self.assertLess(len(o), 16500, "agent-help should stay compact")   # 25 commands incl. gpu, share, mail, keys own, credits (16.2 KB at 1.1.1)
 
     def test_json_schema(self):
         rc, o, _ = self.run_main(["agent-help", "--json"])

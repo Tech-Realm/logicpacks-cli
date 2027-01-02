@@ -687,6 +687,7 @@ def _keys_cmd(a):
     return _lazy("keycmds", "keys_overlay")(a)
 
 
+# lpc-posix-ok: hosted-workspace env file, read only when it exists (absent on laptops)
 def _machine_env(path="/etc/lpm/env"):
     """Inside a LogicPacks machine: LPD_TOKEN, LP_MACHINE and LP_HANDLE from the machine's own env file when this shell
     did not load it (a terminal that is not a login shell, e.g. the Workspace's integrated terminal)."""
@@ -783,9 +784,14 @@ def _safe_err(e):
 
 
 def main(argv=None):
+    from .lpc.out import fix_nul_stdin
+    fix_nul_stdin()           # Windows: stdin from NUL is not a TTY (else prompts wait on a console nobody types into)
     _utf8_streams()
     _machine_env()
     av = list(sys.argv[1:] if argv is None else argv)
+    if av[:1] == ["lpc"]:   # `logicpacks lpc ...` = `lpc ...`, for when the CUPS /usr/sbin/lpc shadows it (lp/lpc/clash.py)
+        from .lpc.main import main as lpc_main
+        return lpc_main(av[1:])
     try:
         _name_streams(av)     # before lp_first_on_path() puts lp's own shim first on PATH
     except Exception:

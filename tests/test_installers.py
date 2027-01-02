@@ -54,7 +54,8 @@ class StaticChecks(unittest.TestCase):
     def test_scripts_say_the_next_step_and_how_to_undo(self):
         for body in (read(SH), read(PS1)):
             self.assertIn("lpc .", body)
-            self.assertIn("doctor --fetch", body)
+            self.assertIn("update --version", body)
+            self.assertNotIn("doctor --fetch", body)   # 1.1.0 shipped that: an option 1.1.0's lpc did not have
             self.assertIn("uv tool install", body)
             self.assertIn("Uninstall", body)
             self.assertNotIn("downloads.logicpacks.io", body)   # the old download host is not a download source
@@ -133,6 +134,24 @@ class PosixEndToEnd(unittest.TestCase):
             self.assertNotIn(MARK, read(rc))
         self.assertFalse(os.path.exists(os.path.join(home, ".logicpacks", "uv")))
         self.assertTrue(os.path.isdir(os.path.join(home, ".logicpacks")))
+
+    def test_warns_when_another_lpc_comes_first(self):
+        """The one clash check (install/distros/clash-check.sh, inlined by meta.py): uv's bin folder is already on PATH
+        but after a folder holding the CUPS printer tool `lpc`; install.sh says so and names the fix. Without it: quiet."""
+        home = tempfile.mkdtemp(dir=self.tmp)
+        cups = os.path.join(home, "sbin")
+        os.makedirs(cups)
+        with open(os.path.join(cups, "lpc"), "w") as f:
+            f.write("#!/bin/sh\necho 'lpc: not implemented by the CUPS version of lpc'\n")
+        os.chmod(os.path.join(cups, "lpc"), 0o755)
+        bin_dir = os.path.join(home, ".local", "bin")
+        p = self.run_sh(home, "--no-modify-path", PATH=":".join([cups, bin_dir, "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("runs %s/lpc here, another program with the same name" % cups, p.stderr)
+        self.assertIn('export PATH="$HOME/.local/bin:$PATH"', p.stderr)
+        p = self.run_sh(home, "--no-modify-path", PATH=":".join([bin_dir, cups, "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("another program with the same name", p.stderr)
 
     def test_failed_native_fetch_warns_but_installs(self):
         home = tempfile.mkdtemp(dir=self.tmp)

@@ -7,11 +7,11 @@
     p.after_ssh(rec, run)         -> checks on the box once ssh answers (Vast: lp-guard must be alive)
     p.stop(rec)                   -> returns only once the provider no longer lists the box (raises otherwise)
     p.gone(rec)                   -> True when the provider no longer has it
-    p.adopt()                     -> notes; puts boxes this computer rented but lost track of (a crash) back into the records
+    p.adopt(listed=None)          -> notes; puts boxes this computer rented but lost track of (a crash) back into the records
 
 Vast: the user's own key (vault VAST_API_KEY, through keyd: the value never reaches this process).
 pool: LogicPacks credits; lights up by itself when the LogicPacks API answers and the user is signed in.
-runpod: the slot is here; renting there comes next.
+runpod, lambda, tensordock, modal: the user's own key/token, through lp/gpuprov/bridge.py (the adapters live in lp/gpuprov).
 """
 import re
 import sys
@@ -56,7 +56,7 @@ class RentalProvider:
     def gone(self, rec):
         raise NotImplementedError
 
-    def adopt(self):
+    def adopt(self, listed=None):
         return []
 
 
@@ -202,14 +202,16 @@ class VastRental(RentalProvider):
         from ..machine.providers.vast import VastProvider
         VastProvider(api=self.api).destroy(rec, "lpc gpu stop")
 
-    def adopt(self):
-        """boxes with this computer's label whose record lost the box id (a crash between rent and save), or lost the record"""
+    def adopt(self, listed=None):
+        """boxes with this computer's label whose record lost the box id (a crash between rent and save), or lost the record.
+        listed: Vast's instance list when the caller already has it"""
         from ..machine.providers.vast import parse_label
         notes = []
-        try:
-            listed = self.api.instances()
-        except LpError as e:
-            return ["vast list failed: %s" % str(e)[:120]]
+        if listed is None:
+            try:
+                listed = self.api.instances()
+            except LpError as e:
+                return ["vast list failed: %s" % str(e)[:120]]
         known = {str(r.get("provider_id")) for r in store.all_records() if r.get("provider_id")}
         for i in listed:
             p = parse_label(i.get("label") or "")
@@ -268,6 +270,20 @@ def logicpacks_api_answers(timeout=2.0):
 
 SSH_RE = re.compile(r"^ssh -p (\d+) (\w+)@([\w.:-]+)$")
 
+# lpd (deployd/gpu.py) answers -> lpc's error kinds (lp/lpc/out.py EXIT) and lp/gpurent's LpError codes (lp/lpc/cmd_gpu.py _MAP)
+_HTTP_KIND = {400: ("usage", 2), 401: ("not_signed_in", 3), 403: ("forbidden", 3), 404: ("not_found", 6), 402: ("limit", 4),
+              429: ("limit", 4), 409: ("conflict", 8)}
+POOL_MAX_MINUTES = 120        # lpd's LPD_GPU_MAX_MINUTES default; GET /v1/gpu/config says the live number
+GPU_DOWN = "LogicPacks GPU is not reachable right now (the LogicPacks API is not answering)"      # never the server's body, an errno or an address (OFF-13)
+API_DOWN = GPU_DOWN + ", so GPU credits are off (your own Vast key still works: lpc connect vast)"
+QUICK_S = 6.0      # GET /prices and /config: give up inside lpc's 8 s offline budget (OFF-14); a launch keeps its long timeout
+
+
+def pool_error(msg, kind, code):
+    e = LpError(msg, code=code)
+    e.lpc = kind
+    return e
+
 
 class PoolRental(RentalProvider):
     name = "pool"
@@ -277,6 +293,8 @@ class PoolRental(RentalProvider):
         self._call = call
         self._signed_in = signed_in
         self._answers = answers
+        self.last_kind = None          # why ready() said no, as an lpc error kind (session.find_offers passes it on)
+        self._max_minutes = None
 
     def call(self, method, path, body=None):
         if self._call:
@@ -284,9 +302,18 @@ class PoolRental(RentalProvider):
         c = _gpu_credentials()
         if c is not None:      # lpc's one place for LogicPacks credentials (release-window/lpc-account.md)
             from .. import deploy as D
-            code, d = D.http(method, c.api_base.rstrip("/") + "/v1/gpu" + path, body, c.headers() if path != "/prices" else {}, timeout=120)
+            try:
+                code, d = D.http(method, c.api_base.rstrip("/") + "/v1/gpu" + path, body, c.headers() if path != "/prices" else {},
+                                 timeout=QUICK_S if method == "GET" else 120)
+            except LpError:               # no answer at all (refused, DNS, cut off, too slow): the API is down, nothing was rented
+                raise pool_error(API_DOWN, "api_unavailable", 12)
             if code >= 300:
-                e = LpError("LogicPacks GPU: %s" % ((d or {}).get("error") if isinstance(d, dict) else d), code=2)
+                why = (d or {}).get("error") if isinstance(d, dict) else d
+                kind, lcode = _HTTP_KIND.get(code, ("api_unavailable", 12) if code >= 500 else ("error", 1))
+                if code >= 500 or kind == "api_unavailable":     # a 5xx body is the server's business, never shown
+                    e = pool_error(API_DOWN, "api_unavailable", 12)
+                else:
+                    e = pool_error("LogicPacks GPU: %s" % util.term_safe(str(why or "HTTP %d" % code))[:400], kind, lcode)
                 e.http = code
                 raise e
             return d
@@ -294,22 +321,51 @@ class PoolRental(RentalProvider):
         return gpu.api(method, path, body, auth=(path != "/prices"))
 
     def ready(self):
+        self.last_kind = None
         if not (self._signed_in or self._answers):
             c = _gpu_credentials()
             if c is not None:
-                return (True, "") if c.route == "credits" else (False, c.why or "LogicPacks credits are not available")
+                if c.route == "credits":
+                    return True, ""
+                st = c.status() if hasattr(c, "status") else None
+                self.last_kind = {"signed_out": "not_signed_in", "offline": "api_unavailable", "no_credits": "limit"}.get(st)
+                if c.why:
+                    return False, c.why
+                if not getattr(c, "signed_in", False):
+                    self.last_kind = self.last_kind or "not_signed_in"
+                    return False, "not signed in to LogicPacks (lpc login)"
+                return False, "LogicPacks credits are not available for GPUs on this account"
         signed = self._signed_in() if self._signed_in else _lp_signed_in()
         if not signed:
+            self.last_kind = "not_signed_in"
             return False, "not signed in to LogicPacks (lp login)"
         up = self._answers() if self._answers else logicpacks_api_answers()
         if not up:
-            return False, "the LogicPacks API does not answer right now"
+            self.last_kind = "api_unavailable"
+            return False, GPU_DOWN
         return True, ""
+
+    def max_minutes(self):
+        """The longest one pool launch may run (lpd's GET /v1/gpu/config max_minutes); 120 when it does not say."""
+        if self._max_minutes is None:
+            try:
+                n = self.call("GET", "/config").get("max_minutes")
+                self._max_minutes = int(n) if isinstance(n, int) and not isinstance(n, bool) and n >= 5 else POOL_MAX_MINUTES
+            except Exception:
+                self._max_minutes = POOL_MAX_MINUTES
+        return self._max_minutes
 
     def offers(self, gpu, disk_gb=30, limit=5):
         from .. import money
         from ..machine.vastapi import normalize_gpu
-        d = self.call("GET", "/prices")
+        try:
+            d = self.call("GET", "/prices")
+        except LpError as e:
+            if getattr(e, "lpc", None) == "api_unavailable" or str(e) == util.CUT or \
+                    str(e).startswith(("cannot reach ", "cannot read the answer")):
+                e.unreachable = GPU_DOWN
+                e.lp_api = True
+            raise
         want = normalize_gpu(gpu) if gpu and gpu not in ("any", "gpu", "cheapest") else None
         out = []
         for r in d.get("models") or []:
@@ -325,13 +381,27 @@ class PoolRental(RentalProvider):
 
     def rent(self, rec, offer, pub, opts):
         from .. import gpu
-        body = {"gpu": offer["gpu"], "minutes": max(1, int(round(float(opts["hours"]) * 60))), "ssh_key": pub}
+        want = int(round(float(opts["hours"]) * 60))
+        most = self.max_minutes()
+        minutes = max(5, min(want, most))       # lpd refuses anything outside 5..max_minutes (400, nothing rented)
+        if minutes < want:
+            sys.stderr.write("lpc: one LogicPacks pool GPU runs at most %d min; it stops by itself then\n" % minutes)
+        body = {"gpu": offer["gpu"], "minutes": minutes, "ssh_key": pub}
         rec.update({"gpu": offer["gpu"], "dph": offer["dph"]})
         records.save(rec)
         d = gpu.send_launch(body, lambda m: sys.stderr.write("lpc: %s\n" % m), call=self.call)
         if not d.get("id"):
             raise LpError("the LogicPacks API started nothing: %s" % (d.get("error") or d.get("message") or "no id"))
-        rec.update({"provider_id": d["id"], "billing_start": util.now()})
+        now = util.now()
+        rec.update({"provider_id": d["id"], "billing_start": now})
+        got = d.get("minutes")
+        if isinstance(got, int) and not isinstance(got, bool) and got > 0:      # what lpd agreed to (the balance can pay for less)
+            if got < minutes:
+                sys.stderr.write("lpc: your GPU credits pay for %d min; it stops by itself then\n" % got)
+            rec.update({"deadline": min(int(rec.get("deadline") or now + got * 60), now + got * 60), "max_hours": round(got / 60.0, 3)})
+        rate = d.get("dph")
+        if isinstance(rate, (int, float)) and not isinstance(rate, bool) and rate > 0:     # the rate this person pays on the host it got
+            rec["dph"] = float(rate)
         records.save(rec)
 
     def poll(self, rec):
@@ -384,27 +454,24 @@ def _lp_signed_in():
         return False
 
 
-# ------------------------------------------------------------------ RunPod (next)
-class RunPodRental(RentalProvider):
-    name = "runpod"
-    title = "RunPod (your key)"
-
-    def ready(self):
-        return False, "RunPod comes next; use Vast for now (lpc connect vast)"
-
-
 # ------------------------------------------------------------------ registry
-ORDER = ("vast", "runpod", "pool")
+# RunPod, Lambda Cloud, TensorDock and Modal are the lp/gpuprov adapters behind this interface (lp/gpuprov/bridge.py).
+ORDER = ("vast", "runpod", "lambda", "tensordock", "modal", "pool")
+NAMES = ORDER
 _MADE = {}
 
 
 def get(name):
-    name = {"logicpacks": "pool", "lp": "pool", "credits": "pool"}.get(name, name)
+    name = {"logicpacks": "pool", "lp": "pool", "credits": "pool", "lambdalabs": "lambda", "lambda_cloud": "lambda"}.get(name, name)
     if name not in _MADE:
-        cls = {"vast": VastRental, "pool": PoolRental, "runpod": RunPodRental}.get(name)
-        if not cls:
-            raise LpError("unknown GPU provider %r (vast, runpod, pool)" % name, code=2)
-        _MADE[name] = cls()
+        cls = {"vast": VastRental, "pool": PoolRental}.get(name)
+        if cls:
+            _MADE[name] = cls()
+        elif name in ORDER:
+            from ..gpuprov import bridge
+            _MADE[name] = bridge.make(name)
+        else:
+            raise LpError("unknown GPU provider %r (%s)" % (name, ", ".join(ORDER)), code=2)
     return _MADE[name]
 
 
@@ -425,4 +492,11 @@ def ready_ones():
         p = get(n)
         r, why = p.ready()
         (ok if r else notes).append((p, why) if r else (p.name, why))
+        if not r and getattr(p, "last_kind", None):
+            LAST_KINDS[p.name] = p.last_kind
+        else:
+            LAST_KINDS.pop(p.name, None)
     return ok, notes
+
+
+LAST_KINDS = {}     # provider name -> why its last ready() said no, as an lpc kind (the pool: not_signed_in, api_unavailable, limit)

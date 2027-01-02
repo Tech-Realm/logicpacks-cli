@@ -27,15 +27,23 @@ def hub_dir():
     return os.path.join(home, ".logicpacks", "hub")
 
 
-def live_hub():
-    """{"pid", "port"} of the running hub, or None."""
+def _hub_json():
+    """(pid, port) the hub wrote to its hub.json, or None."""
     import json
     try:
         with open(os.path.join(hub_dir(), "hub.json"), "rb") as f:
             v = json.loads(f.read() or b"{}")
-        pid, port = int(v["pid"]), int(v["port"])
+        return int(v["pid"]), int(v["port"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def live_hub():
+    """{"pid", "port"} of the running hub, or None."""
+    got = _hub_json()
+    if not got:
+        return None
+    pid, port = got
     if not registry.pid_alive(pid):
         return None
     st, body = registry.http_get(port, "/healthz", timeout=0.5)
@@ -85,7 +93,9 @@ def open_hub(folder, kind=None, no_open=False):
             text = f.read().decode("utf-8", "replace")
         for ln in text.splitlines():
             if ln.startswith(LINE):
-                return ln[len(LINE):].strip(), False, p.pid
+                # the pid the hub wrote to hub.json (before that line): the one `lpc stop` and the next `lpc .` see. It can
+                # differ from p.pid when lpws is a launcher (a pip-made lpws.exe on Windows runs the hub as its child).
+                return ln[len(LINE):].strip(), False, (_hub_json() or (p.pid,))[0]
         if p.poll() is not None:
             if _no_hub(text):
                 return None
@@ -132,5 +142,16 @@ def stop_hub():
     h = live_hub()
     if not h:
         return None
-    registry.stop_entry({"pid": h["pid"]}, drop_file=False)       # the hub removes its own hub.json
+    registry.stop_entry({"pid": h["pid"]}, drop_file=False)       # the hub removes its own hub.json on SIGTERM
+    # Windows has no SIGTERM for it: stop_entry ends the hub with TerminateProcess, which leaves hub.json and url behind.
+    # Once that pid is gone, drop them when they still name it (never a newer hub's).
+    t0 = time.time()
+    while registry.pid_alive(h["pid"]) and time.time() - t0 < 3.0:
+        time.sleep(0.02)
+    if not registry.pid_alive(h["pid"]) and (_hub_json() or (None,))[0] == h["pid"]:
+        for n in ("hub.json", "url"):
+            try:
+                os.remove(os.path.join(hub_dir(), n))
+            except OSError:
+                pass
     return dict(h, kind="hub", folder=hub_dir())

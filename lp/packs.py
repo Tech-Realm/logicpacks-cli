@@ -392,6 +392,7 @@ def run_checks(pack_dir, only=None, use_keys=True, out=sys.stdout, extra_env=Non
         t0 = time.time()
         r = {"name": c.get("name"), "ok": False}
         try:
+            # lpc-posix-ok: the pack's own check command, run by the platform shell on purpose
             p = subprocess.run(c["run"], shell=True, cwd=pack_dir, env=env, capture_output=True,
                                timeout=int(c.get("timeout", 120)))
             so = p.stdout.decode("utf-8", "replace")

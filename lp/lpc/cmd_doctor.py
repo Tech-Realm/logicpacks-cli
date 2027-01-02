@@ -1,4 +1,5 @@
-"""`lpc doctor [--json]`: what lpc can use on this computer. Keys are reported present/absent, never shown."""
+"""`lpc doctor [--json] [--fetch]`: what lpc can use on this computer. Keys are reported present/absent, never shown.
+--fetch first downloads the native parts this lpc pins (BIN_VERSION), sha256-checked: installers and the brew caveat use it."""
 import json
 import os
 import shutil
@@ -61,14 +62,19 @@ def checks():
     s = api.state(wait=True)
     rows.append(("logicpacks", "api", bool(s["api"]), "%s %s" % (s["base"], "answers: credits on" if s["api"] else
                                                                   "not answering: own keys and local models only")))
-    rows.append(("logicpacks", "signed in", s["signed_in"], "yes" if s["signed_in"] else "no (lp login)"))
+    rows.append(("logicpacks", "signed in", s["signed_in"], "yes" if s["signed_in"] else "no (lpc login)"))
     return rows
 
 
 def run(argv):
-    bad = [a for a in argv if a != "--json"]
+    bad = [a for a in argv if a not in ("--json", "--fetch")]
     if bad:
-        raise out.Fail("usage", "unknown option %s" % out.shown_arg(bad[0]), hint="lpc doctor [--json]")
+        raise out.Fail("usage", "unknown option %s" % out.shown_arg(bad[0]), hint="lpc doctor [--json] [--fetch]")
+    if "--fetch" in argv:
+        try:
+            binaries.update(ver=binaries.BIN_VERSION)
+        except binaries.BinError as e:
+            raise out.Fail("network", str(e), hint="lpc tries again on first run")
     rows = checks()
     if "--json" in argv or out.json_mode():
         res = {"checks": [{"group": g, "name": n, "ok": ok, "detail": d} for g, n, ok, d in rows]}

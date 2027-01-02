@@ -476,6 +476,7 @@ def host_adopt(gid):
 
 # ------------------------------------------------------------------ sealer (managed host): the private key lives only here
 def sealer_ask(sock_path, req):
+    # lpc-posix-ok: the sealer runs on a managed Linux key host (lp managed), never on a laptop
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(5)
     try:
@@ -533,6 +534,7 @@ def run_sealer(sock_path, unseal_path, registry_pub=None):
     def serve(path, mode, handler):
         if os.path.exists(path):
             os.remove(path)
+        # lpc-posix-ok: the sealer runs on a managed Linux key host (lp managed), never on a laptop
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         srv.bind(path)
         os.chmod(path, mode)
@@ -931,6 +933,7 @@ def build_pyz(dest):
     shutil.copytree(root, os.path.join(tmp, "lp"), ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     with open(os.path.join(tmp, "__main__.py"), "w") as f:
         f.write("import sys\nfrom lp.cli import main\nsys.exit(main())\n")
+    # lpc-posix-ok: zipapp shebang; Windows runs the .pyz through py/python and ignores it
     zipapp.create_archive(tmp, dest, interpreter="/usr/bin/env python3")
     shutil.rmtree(tmp, ignore_errors=True)
     return dest
@@ -1029,6 +1032,7 @@ def install_over_ssh(target, name=None, keys=(), url=None, port=None, ssh_opts=N
                "created": util.now(), "fixed_url": bool(url)}
     save_hosts(hs)
     register_at_registry(hid, hs[hid])        # registers host_pub so the host may report its tunnel URL
+    # lpc-posix-ok: systemd unit for the remote Linux key host reached over ssh
     unit = UNIT.format(owner=handle, home=home, pp=relay_port - 1, rp=relay_port, py="/usr/bin/env python3",
                        urlarg=(" --url %s" % shlex.quote(url)) if url else "",
                        wanted="multi-user.target" if uid == "0" else "default.target")

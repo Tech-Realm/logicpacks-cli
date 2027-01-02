@@ -56,10 +56,13 @@ def api_base():
 
 
 def ai_base(st=None):
-    """The AI gateway's OpenAI-style base (…/v1): LP_AI_URL, else what the account said, else <api>/ai."""
+    """The AI gateway's OpenAI-style base: LP_AI_URL (+ /v1), else what the account said, used as it is (it is already an
+    OpenAI base: lpd's pass-through is <api>/v1/gen, which takes /images/generations etc. straight after it), else <api>/ai/v1."""
     st = load() if st is None else st
-    b = os.environ.get("LP_AI_URL") or (st.get("ai_base") if st.get("api_base") == api_base() else None) or api_base() + "/ai"
-    b = b.rstrip("/")
+    said = (st.get("ai_base") or "").rstrip("/") if st.get("api_base") == api_base() else ""
+    if said and not os.environ.get("LP_AI_URL"):
+        return said
+    b = (os.environ.get("LP_AI_URL") or api_base() + "/ai").rstrip("/")
     return b if b.endswith("/v1") else b + "/v1"
 
 
@@ -356,8 +359,8 @@ class Credentials:
         self.why = None if self.route != "none" else self._why()
 
     def _why(self):
-        own = {"ai": "your own AI key (lp keys add openai|anthropic|openrouter|gemini) or a local Ollama / LM Studio",
-               "studio": "your own key (lp keys add replicate|openai)", "gpu": "your own Vast key (lp keys add vast)"}.get(self.credit_kind)
+        own = {"ai": "your own AI key (lpc keys add openai|anthropic|openrouter|google) or a local Ollama / LM Studio",
+               "studio": "your own key (lpc keys add replicate|openai)", "gpu": "your own Vast key (lpc connect vast)"}.get(self.credit_kind)
         if not self.signed_in:
             return "Not signed in to LogicPacks: run `lpc login` for credits" + (", or use %s." % own if own else ".")
         if self.api is False:

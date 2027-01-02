@@ -1,0 +1,12 @@
+# lpc install smoke: Ubuntu 24.04, quick start "pipx install logicpacks" (PEP 668 blocks pip --user here).
+FROM ubuntu:24.04
+ARG WHEEL
+ENV DEBIAN_FRONTEND=noninteractive LPC_SMOKE_METHOD=pipx
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 pipx ca-certificates >/dev/null \
+ && rm -rf /var/lib/apt/lists/*
+RUN useradd -m -s /bin/sh agent
+COPY ${WHEEL} /opt/wheel/
+USER agent
+ENV HOME=/home/agent PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin
+WORKDIR /home/agent
+RUN pipx install /opt/wheel/${WHEEL}

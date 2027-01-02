@@ -315,11 +315,24 @@ class KeyHostTests(unittest.TestCase):
         self.assertEqual(self.guest_call(self.bob, "ECHO_KEY", "/m2")[0], 429)
         self.alice.lp("keys", "cap", "ECHO_KEY", "@bob", "--rm")
         # an idle injector stops itself (LP_MANAGED_IDLE=5 here) and comes back on the next call
-        time.sleep(16)
         import socket
         tport = json.load(open(os.path.join(self.mdata, "tenants.json")))["alice"]["port"]
-        with self.assertRaises(OSError):
-            socket.create_connection(("127.0.0.1", tport), timeout=1).close()   # stopped: costs nothing while idle
+
+        def listening():
+            try:
+                socket.create_connection(("127.0.0.1", tport), timeout=1).close()
+                return True
+            except OSError:
+                return False
+        # wait for it (was one fixed 16 s sleep: flaky on a busy machine). A probe is a connection, which counts as use and
+        # restarts the 5 s idle clock, so probe only every 8 s
+        stopped = False
+        for _ in range(6):
+            time.sleep(8)
+            if not listening():
+                stopped = True
+                break
+        self.assertTrue(stopped, "the idle injector on port %d did not stop (LP_MANAGED_IDLE=5)" % tport)   # costs nothing while idle
         self.assertEqual(self.guest_call(self.bob, "ECHO_KEY", "/wake")[0], 200)
         # sealed managed host: calls refused (no key in memory), nothing leaks
         subprocess.run([sys.executable, "-m", "lp", "keyhost", "seal", "--unseal-socket", self.usock], env=self.menv, cwd=ROOT)

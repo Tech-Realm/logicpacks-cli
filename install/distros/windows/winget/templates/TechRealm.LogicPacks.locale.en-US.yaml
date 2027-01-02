@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+# Template: fill with fill_manifests.py (version, url, sha256). Do not submit with {{...}} placeholders.
+PackageIdentifier: TechRealm.LogicPacks
+PackageVersion: "{{VERSION}}"
+PackageLocale: en-US
+Publisher: TechRealm
+PublisherUrl: https://logicpacks.io
+PublisherSupportUrl: https://github.com/Tech-Realm/logicpacks-cli/issues
+PackageName: LogicPacks
+PackageUrl: https://logicpacks.io
+License: Apache-2.0
+LicenseUrl: https://github.com/Tech-Realm/logicpacks-cli/blob/main/LICENSE
+ShortDescription: "LogicPacks lpc: local workspaces, coding agent, image and video gen in one CLI"
+Description: "lpc opens a LogicPacks workspace for any folder on your own machine, like `code .`: multiplayer coding, Creative Studio (image and video gen), terminal, Jupyter and Python, GPU rent and connect, deploy and share links. `lpc login` links a LogicPacks account for credits; your own AI keys work without one. The logicpacks command (the LogicPacks CLI and Python SDK) is included."
+Moniker: lpc
+Tags:
+  - lpc
+  - logicpacks
+  - cli
+  - ai
+  - coding-agent
+  - workspace
+  - image-generation
+  - video-generation
+  - gpu
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

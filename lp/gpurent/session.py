@@ -114,10 +114,11 @@ def ask_yes(question, default=True, ask=None, kind="rent"):
 def no_provider_text(notes):
     lines = ["No GPU provider is set up yet. Connect your own Vast.ai account (the key stays in your local vault, never printed):",
              "  lpc connect vast",
-             "Get a key at https://cloud.vast.ai/manage-keys/ (it needs credit on the account)."]
+             "Get a key at https://cloud.vast.ai/manage-keys/ (it needs credit on the account).",
+             "Other providers with your own account: lpc connect runpod | lambda | tensordock; Modal: pip install modal, then modal token new."]
     for n, why in notes:
         if n == "pool":
-            lines.append("LogicPacks credits: %s." % why)
+            lines.append("LogicPacks credits: %s." % why.rstrip("."))
     return "\n".join(lines)
 
 
@@ -128,21 +129,46 @@ def find_offers(gpu, provider=None, disk_gb=30, limit=5):
         p = providers.get(provider)
         ok, why = p.ready()
         if not ok:
-            raise LpError("%s: %s" % (p.title, why), code=5)
+            e = LpError("%s: %s" % (p.title, why), code=5)
+            e.lpc = getattr(p, "last_kind", None)      # the pool says why: not signed in, API down, no credits left
+            raise e
         ready, notes = [(p, "")], []
     else:
         ready, notes = providers.ready_ones()
         if not ready:
+            if providers.LAST_KINDS.get("pool") == "api_unavailable":    # credits are the route and the API is why (OFF-15: exit 4)
+                e = LpError(providers.API_DOWN[0].upper() + providers.API_DOWN[1:] + ".", code=14)
+                e.lpc = "api_unavailable"
+                raise e
             raise LpError(no_provider_text(notes), code=5)
-    offers, errs = [], []
+    offers, errs, kinds, down, lp_down = [], [], set(), 0, 0
     for p, _ in ready:
         try:
             offers += p.offers(gpu, disk_gb=disk_gb, limit=limit)
         except LpError as e:
-            errs.append("%s: %s" % (p.title, str(e).splitlines()[0][:200]))
+            kinds.add(getattr(e, "lpc", None))
+            why = getattr(e, "unreachable", None)
+            if why:
+                down += 1
+                lp_down += bool(getattr(e, "lp_api", False))
+                errs.append("%s did not answer (%s)" % (p.title, why))
+            else:
+                errs.append("%s: %s" % (p.title, str(e).splitlines()[0][:200]))
     offers.sort(key=lambda o: o["dph"])
     if not offers and errs:
-        raise LpError("could not get GPU offers:\n  " + "\n  ".join(errs))
+        if lp_down == len(errs):  # only the LogicPacks credits pool was asked and its API is down (lpc exit 4, api_unavailable)
+            e = LpError(providers.GPU_DOWN + ": nothing was rented. Your own Vast key still works without it (lpc connect vast).", code=14)
+            e.lpc = "api_unavailable"
+            raise e
+        if down == len(errs):     # every provider is unreachable: a network problem (lpc exit 12), nothing was rented
+            e = LpError("could not reach the GPU provider: nothing was rented.\n  " + "\n  ".join(errs)
+                        + "\n  Check your network and try again (lpc gpu prices shows offers once it answers).", code=12)
+            e.lpc = "network"
+            raise e
+        e = LpError("could not get GPU offers:\n  " + "\n  ".join(errs))
+        if len(kinds) == 1:
+            e.lpc = kinds.pop()   # the pool names lpc's kind itself (not signed in, API down, no credits left, conflict)
+        raise e
     return offers, errs
 
 
@@ -215,6 +241,9 @@ def start(gpu, provider=None, max_price=None, hours=None, idle_minutes=30, image
     p = providers.get(o["provider"])
     idle_txt = ("auto-stop after %d min idle, and at the latest at %s (%g h)" % (idle_minutes, hhmm(time.time() + mh * 3600), mh)
                 if idle_minutes else "idle auto-stop OFF; it stops at the latest at %s (%g h)" % (hhmm(time.time() + mh * 3600), mh))
+    box_idle = getattr(p, "idle_stop", True)      # RunPod, Lambda, TensorDock: no idle auto-stop on the box (lp/gpuprov/bridge.py)
+    if not box_idle and hasattr(p, "stop_text"):
+        idle_txt = p.stop_text(idle_minutes, hhmm(time.time() + mh * 3600), mh) or idle_txt
     say("%s on %s: %s/h%s%s" % (o["gpu"], p.title, money(o["dph"]),
                                 ("  ·  " + o["where"]) if o.get("where") else "",
                                 ("  ·  reliability %.1f%%" % (float(o["reliability"]) * 100)) if o.get("reliability") else ""), out)
@@ -225,7 +254,7 @@ def start(gpu, provider=None, max_price=None, hours=None, idle_minutes=30, image
     now = util.now()
     rec = {"id": records.new_id(), "image": records.IMAGE, "lpc": True, "provider": p.name, "state": "creating", "created": now,
            "max_price": mp, "max_hours": mh, "deadline": now + int(mh * 3600),
-           "idle_minutes": idle_minutes or int(mh * 60), "idle_stop_minutes": idle_minutes, "gpu_request": gpu,
+           "idle_minutes": idle_minutes or int(mh * 60), "idle_stop_minutes": idle_minutes if box_idle else None, "gpu_request": gpu,
            "label": None}
     records.save(rec)
     opts = {"max_price": mp, "hours": mh, "idle_minutes": idle_minutes, "image": image}
@@ -359,7 +388,7 @@ def session(rec, ask_stop=True, out=None, ask=None):
     except LpError:
         gone = False
     if gone:
-        records.mark_ended(rec, "ended on the box (idle auto-stop or deadline) or by the provider")
+        records.mark_ended(rec, "ended on the box (idle auto-stop or deadline) or by the provider", on_its_own=True)
         keys.forget_host(rec["id"])
         rec = records.load(rec["id"])
         say("The GPU has already stopped (%s). Final cost: %s." % (rec["end_reason"], money(records.cost(rec))), out)

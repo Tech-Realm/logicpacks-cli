@@ -1,0 +1,54 @@
+{
+  "_note": "lpc speed TARGETS for perf/lpc/measure.py (not a release gate yet: status 'target'; measure.py --strict makes an over-target exit 1). Each metric: the stat compared (p50 by default) and ms per OS (darwin | linux | windows) or 'any'. A metric without a target for the current OS is reported as no_budget. Cold/reuse targets are set for the Mac (LPC-BRIEF speed budget); other OSes report the numbers only.",
+  "status": "target",
+  "metrics": {
+    "cold_ready_ms": {
+      "kind": "target",
+      "stat": "p50",
+      "ms": {
+        "darwin": 300
+      },
+      "what": "lpc code DIR, no server running: spawn until the printed URL answers HTTP 200"
+    },
+    "reuse_ready_ms": {
+      "kind": "target",
+      "stat": "p50",
+      "ms": {
+        "darwin": 100
+      },
+      "what": "lpc code DIR again while its server runs: spawn until HTTP 200"
+    },
+    "help_ms": {
+      "kind": "target",
+      "stat": "p50",
+      "ms": {
+        "any": 150
+      },
+      "what": "lpc --help wall time"
+    },
+    "version_ms": {
+      "kind": "target",
+      "stat": "p50",
+      "ms": {
+        "any": 150
+      },
+      "what": "lpc --version wall time (python start + imports)"
+    },
+    "hub_cold_ready_ms": {
+      "kind": "target",
+      "stat": "p50",
+      "ms": {
+        "darwin": 300
+      },
+      "what": "lpc DIR (the LogicPacks page), no hub running: spawn until HTTP 200 (--hub)"
+    },
+    "hub_reuse_ready_ms": {
+      "kind": "target",
+      "stat": "p50",
+      "ms": {
+        "darwin": 100
+      },
+      "what": "lpc DIR again while the hub runs: spawn until HTTP 200 (--hub)"
+    }
+  }
+}

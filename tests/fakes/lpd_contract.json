@@ -1,0 +1,845 @@
+{
+ "cases": {
+  "account": {
+   "exact": {
+    "ai_known": true,
+    "credits.ai_usd": 5.0,
+    "credits.studio_usd": 2.0,
+    "handle": "lpqa_fake",
+    "plan": "access",
+    "share.live_left": 3,
+    "share.mints_left_today": 20,
+    "share.on": true
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "ai_base": "string",
+    "ai_known": "bool",
+    "credits": {
+     "ai_usd": "number",
+     "compute_credits": "number",
+     "gpu_credits": "number",
+     "studio_usd": "number"
+    },
+    "handle": "string",
+    "keys": [],
+    "plan": "string",
+    "share": {
+     "live_left": "number",
+     "mints_left_today": "number",
+     "on": "bool"
+    }
+   },
+   "status": 200
+  },
+  "account_after_share": {
+   "exact": {
+    "ai_known": true,
+    "credits.ai_usd": 5.0,
+    "credits.studio_usd": 1.86,
+    "handle": "lpqa_fake",
+    "plan": "access",
+    "share.live_left": 1,
+    "share.mints_left_today": 17,
+    "share.on": true
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "ai_base": "string",
+    "ai_known": "bool",
+    "credits": {
+     "ai_usd": "number",
+     "compute_credits": "number",
+     "gpu_credits": "number",
+     "studio_usd": "number"
+    },
+    "handle": "string",
+    "keys": [],
+    "plan": "string",
+    "share": {
+     "live_left": "number",
+     "mints_left_today": "number",
+     "on": "bool"
+    }
+   },
+   "status": 200
+  },
+  "account_badkey": {
+   "exact": {
+    "error": "That LogicPacks key is not valid.",
+    "kind": "invalid_token"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string",
+    "kind": "string"
+   },
+   "status": 401
+  },
+  "account_gw_down": {
+   "exact": {
+    "ai_known": false,
+    "credits.ai_usd": null,
+    "credits.studio_usd": null,
+    "handle": "lpqa_fake",
+    "plan": "free",
+    "share.live_left": 3,
+    "share.mints_left_today": 20,
+    "share.on": true
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "ai_base": "string",
+    "ai_known": "bool",
+    "credits": {
+     "ai_usd": "null",
+     "compute_credits": "number",
+     "gpu_credits": "number",
+     "studio_usd": "null"
+    },
+    "handle": "string",
+    "keys": [],
+    "plan": "string",
+    "share": {
+     "live_left": "number",
+     "mints_left_today": "number",
+     "on": "bool"
+    }
+   },
+   "status": 200
+  },
+  "account_nokey": {
+   "exact": {
+    "error": "no key or token sent: send it as Authorization: Bearer <key> (or sign in with: logicpacks deploy login logicpacks)"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string"
+   },
+   "status": 401
+  },
+  "gen_badkey": {
+   "exact": {
+    "kind": "invalid_key"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": {
+     "code": "string",
+     "message": "string"
+    },
+    "kind": "string"
+   },
+   "status": 401
+  },
+  "gen_check": {
+   "exact": {
+    "media.on": true,
+    "ok": true,
+    "plan": "access",
+    "studio_usd": 2.0
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "account": "string",
+    "balance_usd": "number",
+    "buckets": {
+     "creative": {
+      "left_credits": "number"
+     }
+    },
+    "media": {
+     "on": "bool"
+    },
+    "ok": "bool",
+    "payg": {
+     "left_usd": "number"
+    },
+    "plan": "string",
+    "studio_usd": "number",
+    "valid": "bool"
+   },
+   "status": 200
+  },
+  "gen_delete": {
+   "exact": {
+    "error": "not found"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string"
+   },
+   "status": 404
+  },
+  "gen_dotdot": {
+   "exact": {
+    "error": "not found"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string"
+   },
+   "status": 404
+  },
+  "gen_gw_down": {
+   "exact": {
+    "error": "The AI gateway isn't answering right now. Your own keys keep working; try credits again in a minute.",
+    "kind": "gateway_down"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string",
+    "kind": "string",
+    "retry_after": "number"
+   },
+   "status": 503
+  },
+  "gen_image": {
+   "exact": {
+    "model": "fake-image-1"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type",
+    "X-LP-Charged-USD"
+   ],
+   "shape": {
+    "created": "number",
+    "data": [
+     {
+      "b64_json": "string",
+      "revised_prompt": "string"
+     }
+    ],
+    "model": "string"
+   },
+   "status": 200
+  },
+  "gen_models": {
+   "exact": {
+    "data.0.kind": "chat",
+    "data.0.label": "Default",
+    "object": "list"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "data": [
+     {
+      "id": "string",
+      "kind": "string",
+      "label": "string",
+      "price_usd": {
+       "in": "number",
+       "out": "number"
+      },
+      "provider": "string",
+      "unit": "string"
+     }
+    ],
+    "object": "string"
+   },
+   "status": 200
+  },
+  "gen_nokey": {
+   "exact": {
+    "error": "send your LogicPacks key: Authorization: Bearer lpk_...",
+    "kind": "token_required"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string",
+    "kind": "string"
+   },
+   "status": 401
+  },
+  "gen_unlisted": {
+   "exact": {
+    "error": "not found"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string"
+   },
+   "status": 404
+  },
+  "gen_video": {
+   "exact": {
+    "model": "fake-video-1",
+    "seconds": 2,
+    "status": "queued"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type",
+    "X-LP-Charged-USD"
+   ],
+   "shape": {
+    "created_at": "number",
+    "id": "string",
+    "model": "string",
+    "seconds": "number",
+    "status": "string"
+   },
+   "status": 200
+  },
+  "gen_video_content": {
+   "body": {
+    "bytes": 40,
+    "content_type": "video/mp4"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "status": 200
+  },
+  "gen_video_state": {
+   "exact": {
+    "model": "fake-video-1",
+    "seconds": 2,
+    "status": "completed"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "content_url": "string",
+    "created_at": "number",
+    "id": "string",
+    "model": "string",
+    "progress": "number",
+    "seconds": "number",
+    "status": "string"
+   },
+   "status": 200
+  },
+  "probe_after_share": {
+   "exact": {
+    "ai_credits_usd": 5.0,
+    "ai_ready": true,
+    "api": "lpd",
+    "handle": "lpqa_fake",
+    "ok": true,
+    "payg_left_usd": 1.25,
+    "share_tunnels_left": 1,
+    "signed_in": true
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "ai_credits_usd": "number",
+    "ai_ready": "bool",
+    "api": "string",
+    "gpu_credits": "number",
+    "handle": "string",
+    "ok": "bool",
+    "payg_left_usd": "number",
+    "share_tunnels_left": "number",
+    "signed_in": "bool",
+    "time": "number"
+   },
+   "status": 200
+  },
+  "probe_badkey": {
+   "exact": {
+    "ai_credits_usd": null,
+    "ai_ready": null,
+    "api": "lpd",
+    "handle": null,
+    "ok": true,
+    "payg_left_usd": null,
+    "refused": 401,
+    "share_tunnels_left": null,
+    "signed_in": false,
+    "why": "That LogicPacks key is not valid."
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "ai_credits_usd": "null",
+    "ai_ready": "null",
+    "api": "string",
+    "gpu_credits": "null",
+    "handle": "null",
+    "ok": "bool",
+    "payg_left_usd": "null",
+    "refused": "number",
+    "share_tunnels_left": "null",
+    "signed_in": "bool",
+    "time": "number",
+    "why": "string"
+   },
+   "status": 200
+  },
+  "probe_gw_down": {
+   "exact": {
+    "ai_credits_usd": null,
+    "ai_ready": null,
+    "api": "lpd",
+    "handle": "lpqa_fake",
+    "ok": true,
+    "payg_left_usd": null,
+    "share_tunnels_left": 3,
+    "signed_in": true
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "ai_credits_usd": "null",
+    "ai_ready": "null",
+    "api": "string",
+    "gpu_credits": "number",
+    "handle": "string",
+    "ok": "bool",
+    "payg_left_usd": "null",
+    "share_tunnels_left": "number",
+    "signed_in": "bool",
+    "time": "number"
+   },
+   "status": 200
+  },
+  "probe_key": {
+   "exact": {
+    "ai_credits_usd": 5.0,
+    "ai_ready": true,
+    "api": "lpd",
+    "handle": "lpqa_fake",
+    "ok": true,
+    "payg_left_usd": 1.25,
+    "share_tunnels_left": 3,
+    "signed_in": true
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "ai_credits_usd": "number",
+    "ai_ready": "bool",
+    "api": "string",
+    "gpu_credits": "number",
+    "handle": "string",
+    "ok": "bool",
+    "payg_left_usd": "number",
+    "share_tunnels_left": "number",
+    "signed_in": "bool",
+    "time": "number"
+   },
+   "status": 200
+  },
+  "probe_nokey": {
+   "exact": {
+    "ai_credits_usd": null,
+    "ai_ready": null,
+    "api": "lpd",
+    "handle": null,
+    "ok": true,
+    "payg_left_usd": null,
+    "share_tunnels_left": null,
+    "signed_in": false
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "ai_credits_usd": "null",
+    "ai_ready": "null",
+    "api": "string",
+    "gpu_credits": "null",
+    "handle": "null",
+    "ok": "bool",
+    "payg_left_usd": "null",
+    "share_tunnels_left": "null",
+    "signed_in": "bool",
+    "time": "number"
+   },
+   "status": 200
+  },
+  "share_bad_id": {
+   "exact": {
+    "error": "A LogicPacks key can't do this. It can use GPUs (launch, status, stop), your workspaces (list, start, stop) and your own apps (deploy, sites, status, logs, env, rollback, domains, delete).",
+    "kind": "not_for_keys"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string",
+    "kind": "string"
+   },
+   "status": 403
+  },
+  "share_bad_name": {
+   "exact": {
+    "error": "A share name is 3-40 letters a-z, digits and single dashes, not starting or ending with a dash.",
+    "kind": "bad_name"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string",
+    "kind": "string"
+   },
+   "status": 400
+  },
+  "share_badkey": {
+   "exact": {
+    "error": "That LogicPacks key is not valid.",
+    "kind": "invalid_token"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string",
+    "kind": "string"
+   },
+   "status": 401
+  },
+  "share_beat": {
+   "exact": {
+    "ok": true
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "expires_at": "number",
+    "id": "string",
+    "ok": "bool"
+   },
+   "status": 200
+  },
+  "share_beat_ended": {
+   "exact": {
+    "error": "This share link has ended; start the share again.",
+    "kind": "ended"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string",
+    "kind": "string"
+   },
+   "status": 410
+  },
+  "share_delete": {
+   "exact": {
+    "deleted": true,
+    "ok": true
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "deleted": "bool",
+    "id": "string",
+    "ok": "bool"
+   },
+   "status": 200
+  },
+  "share_delete_again": {
+   "exact": {
+    "deleted": true,
+    "ok": true
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "deleted": "bool",
+    "id": "string",
+    "ok": "bool"
+   },
+   "status": 200
+  },
+  "share_get": {
+   "exact": {
+    "label": "My App!",
+    "name": "my-app-<6 hex>",
+    "state": "live"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "born": "number",
+    "expires_at": "number",
+    "hostname": "string",
+    "id": "string",
+    "label": "string",
+    "last_beat": "number",
+    "name": "string",
+    "state": "string",
+    "url": "string"
+   },
+   "status": 200
+  },
+  "share_get_ended": {
+   "exact": {
+    "label": "My App!",
+    "name": "my-app-<6 hex>",
+    "state": "deleted"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "born": "number",
+    "expires_at": "number",
+    "hostname": "string",
+    "id": "string",
+    "label": "string",
+    "last_beat": "number",
+    "name": "string",
+    "state": "string",
+    "url": "string"
+   },
+   "status": 200
+  },
+  "share_list": {
+   "exact": {
+    "day_max": 20,
+    "domain": "-lpc.example.test",
+    "live_left": 2,
+    "live_max": 3,
+    "mints_left_today": 19,
+    "tunnels.0.label": "My App!",
+    "tunnels.0.name": "my-app-<6 hex>",
+    "tunnels.0.state": "live"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "day_max": "number",
+    "domain": "string",
+    "live_left": "number",
+    "live_max": "number",
+    "mints_left_today": "number",
+    "tunnels": [
+     {
+      "born": "number",
+      "expires_at": "number",
+      "hostname": "string",
+      "id": "string",
+      "label": "string",
+      "last_beat": "number",
+      "name": "string",
+      "state": "string",
+      "url": "string"
+     }
+    ]
+   },
+   "status": 200
+  },
+  "share_live_max": {
+   "exact": {
+    "error": "You have 3 share links open, the most at once. Stop one (lpc share --stop) or wait until one ends.",
+    "kind": "share_live_max",
+    "live_max": 3
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string",
+    "kind": "string",
+    "live_max": "number",
+    "retry_after": "number"
+   },
+   "status": 429
+  },
+  "share_mint": {
+   "exact": {
+    "label": "My App!",
+    "name": "my-app-<6 hex>",
+    "state": "live"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "born": "number",
+    "expires_at": "number",
+    "hostname": "string",
+    "id": "string",
+    "label": "string",
+    "last_beat": "number",
+    "name": "string",
+    "state": "string",
+    "token": "string",
+    "url": "string"
+   },
+   "status": 201
+  },
+  "share_named": {
+   "exact": {
+    "label": "Demo",
+    "name": "parity-demo",
+    "state": "live"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "born": "number",
+    "expires_at": "number",
+    "hostname": "string",
+    "id": "string",
+    "label": "string",
+    "last_beat": "number",
+    "name": "string",
+    "state": "string",
+    "token": "string",
+    "url": "string"
+   },
+   "status": 201
+  },
+  "share_named_taken": {
+   "exact": {
+    "error": "parity-demo-lpc.example.test is taken; pick another name.",
+    "kind": "name_taken"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string",
+    "kind": "string"
+   },
+   "status": 409
+  },
+  "share_nokey": {
+   "exact": {
+    "error": "no key or token sent: send it as Authorization: Bearer <key> (or sign in with: logicpacks deploy login logicpacks)"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string"
+   },
+   "status": 401
+  },
+  "share_reserved": {
+   "exact": {
+    "error": "api-lpc.example.test is taken; pick another name.",
+    "kind": "name_taken"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string",
+    "kind": "string"
+   },
+   "status": 409
+  },
+  "share_third": {
+   "exact": {
+    "label": "third",
+    "name": "third-<6 hex>",
+    "state": "live"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "born": "number",
+    "expires_at": "number",
+    "hostname": "string",
+    "id": "string",
+    "label": "string",
+    "last_beat": "number",
+    "name": "string",
+    "state": "string",
+    "token": "string",
+    "url": "string"
+   },
+   "status": 201
+  },
+  "share_unknown": {
+   "exact": {
+    "error": "No such share link.",
+    "kind": "not_found"
+   },
+   "headers": [
+    "Access-Control-Allow-Origin",
+    "Content-Type"
+   ],
+   "shape": {
+    "error": "string",
+    "kind": "string"
+   },
+   "status": 404
+  }
+ },
+ "source": "lpd (deployd/mlpc.py, mtunnel.py) at lpc/api 0e8741a7"
+}

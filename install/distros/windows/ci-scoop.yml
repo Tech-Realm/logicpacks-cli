@@ -1,0 +1,59 @@
+# DRAFT, not wired into any repo's .github/workflows. Copy to the CI repo (tests only, never release files) to run.
+# Installs lpc on a real Windows runner from the LOCAL Scoop manifest, both ways (uv and pip --user), then uninstalls.
+name: distro-scoop
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["install/distros/windows/**"]
+jobs:
+  scoop:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [uv, pip]
+    env:
+      LPC_SCOOP_METHOD: ${{ matrix.method }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check manifests (stdlib)
+        shell: pwsh
+        run: |
+          python install/distros/windows/winget/fill_manifests.py --check install/distros/windows/winget/templates --json; if ($LASTEXITCODE -ne 2) { throw "templates must fail strict check (placeholders)" }
+          python -m unittest tests.test_distro_windows -v
+      - name: Pinned wheel must ship lpc (fails until scoop/lpc.json is bumped to 1.1.0: fill_manifests.py --scoop 1.1.0)
+        shell: pwsh
+        run: |
+          python install/distros/windows/winget/fill_manifests.py --scoop-status --json
+          if ($LASTEXITCODE -ne 0) { throw "the Scoop manifest pins a logicpacks wheel without lpc: run fill_manifests.py --scoop <version>" }
+      - name: Install Scoop
+        shell: pwsh
+        run: |
+          Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
+          Invoke-Expression "& {$(Invoke-RestMethod https://get.scoop.sh)} -RunAsAdmin"
+          Join-Path (Resolve-Path ~).Path 'scoop\shims' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Install uv (uv leg)
+        if: matrix.method == 'uv'
+        shell: pwsh
+        run: scoop install main/uv
+      - name: scoop install the local manifest
+        shell: pwsh
+        run: |
+          scoop install ./install/distros/windows/scoop/lpc.json
+          if ($LASTEXITCODE -ne 0) { throw "scoop install failed" }
+          Get-Content "$(scoop prefix lpc)\install-method.txt"
+      - name: Run the shims
+        shell: pwsh
+        run: |
+          logicpacks --version
+          if ($LASTEXITCODE -ne 0) { throw "logicpacks shim failed" }
+          lpc --version
+          if ($LASTEXITCODE -ne 0) { throw "lpc shim failed ($LASTEXITCODE)" }
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          scoop uninstall lpc
+          if (Get-Command logicpacks -ErrorAction SilentlyContinue) { throw "logicpacks still on PATH after uninstall" }

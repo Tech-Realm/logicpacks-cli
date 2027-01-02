@@ -61,12 +61,14 @@ def server_env():
     env = dict(os.environ)
     env["LPC_TOOL_CMD"] = subprocess.list2cmdline([sys.executable, "-m", "lp.lpc.main", "tool"]) if paths.IS_WIN else \
         " ".join(_shq(a) for a in (sys.executable, "-m", "lp.lpc.main", "tool"))
+    # lpws hub runs `<LPC_PYTHON> -m lp.lpc.*` for the Spaces and Email tiles, the account line, lpc login and the first-open
+    # pack init; without it those tiles said "comes with lpc: open this page with lpc" even when lpc opened the page
+    if not env.get("LPC_PYTHON"):
+        env["LPC_PYTHON"] = sys.executable
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     env["PYTHONPATH"] = os.pathsep.join([root] + [p for p in [os.environ.get("PYTHONPATH")] if p])   # this lp, for that command
-    # lpws hub runs lpc's Python parts with it: first-open pack init (lp.lpc.packinit), Email, Spaces, login, own-key offer.
-    # Without it the hub reports "lp": false and pack init falls back to a command that does not exist (e2e-swarm bug
-    # lpc-hub-pack-init-needs-lpc-python).
-    env["LPC_PYTHON"] = sys.executable
+    # (also first-open pack init via lp.lpc.packinit and the own-key offer: without LPC_PYTHON the hub reports "lp": false,
+    # e2e-swarm bug lpc-hub-pack-init-needs-lpc-python). Always set; a caller's own LPC_PYTHON is kept, PYTHONPATH is this lp.
     return env
 
 
@@ -118,6 +120,43 @@ def pair_link(kind, entry):
     return k.link.format(port=entry["port"], token=tok[0].strip())
 
 
+def local_state(folder):
+    """lpws local mode's state folder for `folder` (local.rs state_for: ~/.logicpacks/ws/<first 16 hex of sha256(canonical path)>).
+    The hub's code child lives there and writes server.json; lpc's code server uses the same folder, so `lpc`, `lpc code .` and
+    `lpc share` find the hub's lpws and the hub takes over lpc's (one lpws per folder: the owner's page and the share's People
+    are the same store)."""
+    import hashlib
+    p = registry.folder_of(folder)
+    if paths.IS_WIN:                               # Rust's canonicalize: \\?\C:\... (or \\?\UNC\...), hashed with / separators
+        if not p.startswith("\\\\?\\"):
+            p = ("\\\\?\\UNC\\" + p[2:]) if p.startswith("\\\\") else "\\\\?\\" + p
+        p = p.replace("\\", "/")
+    return paths.ws_dir(hashlib.sha256(p.encode("utf-8", "surrogateescape")).hexdigest()[:16])
+
+
+def _adopt(folder, kind, k):
+    """A registry entry for a healthy lpws that already serves `folder` from local_state() (server.json, written by lpws
+    itself once it listens), else None."""
+    if kind != "code":
+        return None
+    import json
+    state = local_state(folder)
+    try:
+        with open(os.path.join(state, "server.json"), "rb") as f:
+            v = json.loads(f.read() or b"{}")
+        pid, port = int(v["pid"]), int(v["port"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if registry.folder_of(v.get("root") or "") != folder or not registry.pid_alive(pid):
+        return None
+    if registry.http_get(port, k.health, timeout=0.5)[0] != 200:
+        return None
+    return registry.write(folder, kind, {"pid": pid, "port": port, "bin": binaries.resolve(k.binary), "state": state,
+                                         "health": k.health, "started": int(v.get("started") or time.time()),
+                                         "pair": "auth.json" if k.pair_file else "cmd", "bin_version": binaries.version(),
+                                         "adopted": True})
+
+
 def ensure(folder, kind):
     """(entry, reused) for a healthy server of `kind` on `folder`: the live one, else a new one."""
     folder = registry.folder_of(folder)
@@ -134,8 +173,11 @@ def ensure(folder, kind):
         old = registry.read(folder, kind)
         if old and registry.pid_alive(old.get("pid")):
             registry.stop_entry(dict(old, _file=registry.state_file(folder, kind)))   # alive but not answering: replace it
+        e = _adopt(folder, kind, k)                # the hub's code child (or `lpws serve --local`) already serves it
+        if e:
+            return e, True
         b = binaries.resolve(k.binary)
-        state = paths.ws_dir(registry.key(folder, kind))
+        state = local_state(folder) if kind == "code" else paths.ws_dir(registry.key(folder, kind))
         last = None
         for _ in range(3):                         # a port taken between free_port() and the bind: try another
             port = registry.free_port()

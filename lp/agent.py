@@ -667,6 +667,7 @@ class Tools:
             pass
 
     def t_bash(self, command, timeout=120):
+        # lpc-posix-ok: the agent's bash tool runs its command in the platform shell (cmd.exe on Windows); the prompt names sys.platform
         r = self._shell(command, timeout, shell=True)
         m = re.search(r"^\s*cd\s+([^;&|]+?)\s*$", command)   # a lone `cd dir` moves the session's folder
         if m and "[exit code" not in r:

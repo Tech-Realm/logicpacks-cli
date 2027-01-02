@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chocolatey package for lpc (the LogicPacks local CLI, PyPI package `logicpacks`).
+     Build: choco pack install/distros/chocolatey/lpc.nuspec  (the release lead publishes; helpers never push). -->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>lpc</id>
+    <version>1.1.1</version>
+    <title>lpc (LogicPacks CLI)</title>
+    <authors>TechRealm</authors>
+    <owners>TechRealm</owners>
+    <projectUrl>https://logicpacks.io</projectUrl>
+    <packageSourceUrl>https://github.com/Tech-Realm/logicpacks-cli/tree/main/install/distros/chocolatey</packageSourceUrl>
+    <projectSourceUrl>https://github.com/Tech-Realm/logicpacks-cli</projectSourceUrl>
+    <docsUrl>https://logicpacks.io/docs</docsUrl>
+    <bugTrackerUrl>https://github.com/Tech-Realm/logicpacks-cli/issues</bugTrackerUrl>
+    <licenseUrl>https://github.com/Tech-Realm/logicpacks-cli/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <tags>lpc logicpacks cli ai coding-agent workspace image-generation video-generation gpu</tags>
+    <summary>LogicPacks lpc: local workspaces, coding agent, image and video gen in one CLI</summary>
+    <description><![CDATA[
+lpc opens the LogicPacks hub for the current folder (`lpc .`): a local coding workspace, Creative Studio
+(image and video gen), terminal, Jupyter and Python, all running on your own machine.
+
+This package installs the `logicpacks` Python package for the current user with `uv tool` (when uv is on PATH)
+or `pip install --user`, then adds `lpc` and `logicpacks` shims. It changes nothing else system-wide.
+It needs Python 3.9+ (py launcher or python.exe) or uv already installed.
+
+Uninstall removes the shims and the user install of `logicpacks`. Your files in %USERPROFILE%\.logicpacks stay.
+]]></description>
+    <releaseNotes>https://logicpacks.io/changelog</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

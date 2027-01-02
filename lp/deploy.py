@@ -8,6 +8,7 @@ Bring your own Cloudflare Pages instead with --cloudflare (then your token stays
   lp login                                  sign in in the browser (CI: the LOGICPACKS_API_KEY secret)
   logicpacks deploy [--path P]              detect frontend / backend / both, deploy, print the URL
   logicpacks deploy --cloudflare            frontend to YOUR Cloudflare Pages (logicpacks deploy login cloudflare first)
+                                            (a Worker folder, wrangler.toml with main or a worker.js, to YOUR Cloudflare Workers)
   logicpacks deploy ls                      all your apps: URL, state, size, last deploy, how many of your app slots are used
   logicpacks deploy status | logs | rollback | delete | stop | start
   logicpacks deploy env set KEY=VALUE ... | env unset KEY | env ls
@@ -39,7 +40,7 @@ from . import __version__, net, util
 from .util import LpError
 
 API = os.environ.get("LPD_API") or "https://deploy.logicpacks.io"
-CF = "https://api.cloudflare.com/client/v4"
+CF = os.environ.get("LP_CF_API") or os.environ.get("LPC_CF_API") or "https://api.cloudflare.com/client/v4"   # LP_CF_API: tests point it at a fake
 CF_KEY = "LPD_CLOUDFLARE_TOKEN"
 LPD_KEY = "LPD_TOKEN"
 CONF = os.path.join(".logicpacks", "deploy.json")
@@ -162,6 +163,7 @@ def lpd_token():
     return t
 
 
+# lpc-posix-ok: hosted-workspace env file, read under try/except OSError (absent on laptops)
 def signin_kind(path="/etc/lpm/env"):
     """Which sign-in lpd_token() picks here, in the same order and without its value. kind: workspace (the workspace's own), token (a deploy
     sign-in of an account), key (a LogicPacks key) or None. Only for showing: what a sign-in may do is decided by the server."""
@@ -1290,6 +1292,9 @@ def cmd_deploy(a):
         return cmd_sealed_preview(a)
     root = _root(a)
     conf = load_conf(root)
+    wk = _worker_here(a, root, conf)
+    if wk and _worker_route(a, conf):
+        return _deploy_worker(a, root, conf, wk)
     fe, be = detect(root)
     if getattr(a, "root", None):
         d = os.path.normpath(os.path.join(root, a.root))
@@ -1317,6 +1322,13 @@ def cmd_deploy(a):
         fe = frontend_at(os.path.join(root, conf["frontend_dir"])) or fe
     if conf.get("backend_dir") and not a.frontend_only:
         be = backend_at(os.path.join(root, conf["backend_dir"])) or be
+    if not fe and not be and wk:
+        raise LpError("this folder is a Cloudflare Worker (%s), which LogicPacks hosting does not run.\nFix: lp deploy --cloudflare "
+                      "(your own Cloudflare Workers; sign in once with lp cloudflare login)"
+                      % os.path.basename(wk.get("config") or wk.get("file")), code=2)
+    if wk and be and not getattr(a, "hosted", False):
+        sys.stderr.write("note: this folder is also a Cloudflare Worker (%s); `lp deploy --cloudflare` puts it on your Cloudflare "
+                         "Workers instead of LogicPacks Deploy\n" % os.path.basename(wk.get("config") or wk.get("file")))
     if not fe and not be:
         raise LpError("nothing to deploy found in . or %s (found: %s).\nFix: a frontend (Vite / static / "
                       "Next static export) or a backend: Go, Rust, Rails, Django, FastAPI / Flask, Express & co., Bun, Deno, or a Procfile "
@@ -1371,6 +1383,52 @@ def cmd_deploy(a):
         _out(res, "\n".join(lines))
         return 3
     return _out(res, "\n".join(lines))
+
+
+# ------------------------------------------------------------------ a Worker -> user's Cloudflare Workers (lp/shipworkers.py)
+def _worker_here(a, root, conf):
+    """The Worker in root (lp/shipworkers.py detect), else None. A broken Worker config only stops a deploy that goes to Workers."""
+    if getattr(a, "hosted", False) or getattr(a, "backend_only", False) or getattr(a, "frontend_only", False):
+        return None
+    from . import shipworkers
+    try:
+        return shipworkers.detect(root)
+    except LpError:
+        if _worker_route(a, conf):
+            raise
+        return None
+
+
+def _worker_route(a, conf):
+    """--cloudflare (or a folder whose last deploy went to Workers); a folder already on Pages stays there unless it was a Worker."""
+    if getattr(a, "hosted", False):
+        return False
+    if conf.get("worker_on") == "cloudflare":
+        return True
+    return bool(getattr(a, "cloudflare", False)) and conf.get("frontend_on") != "cloudflare"
+
+
+def _wwait(a):
+    w = getattr(a, "worker_wait", None)
+    return 60 if w is None else max(0, w)
+
+
+def _deploy_worker(a, root, conf, wk):
+    """Nothing here calls the LogicPacks API (no app slot, no hosting status): it works while that API is down."""
+    from . import shipworkers
+    res = shipworkers.deploy(root, name=getattr(a, "app", None), branch=getattr(a, "branch", None), check=not getattr(a, "no_verify", False),
+                             wait=_wwait(a), conf=conf, info=wk)
+    conf.update({"worker_on": "cloudflare", "worker": res["name"]})
+    if not conf.get("app") and APP_RE.match(res["name"]):
+        conf["app"] = res["name"]
+    save_conf(root, conf)
+    out = {"app": res["name"], "branch": res["branch"], "production": res["production"], "target": "cloudflare", "kind": "worker",
+           "url": res["url"], "worker": res}
+    if res.get("verified") is False:
+        _out(dict(out, event="not_verified"), shipworkers.text(res))
+        raise LpError("deployed, but %s did not answer HTTP 200 within %d s (last: %s); open it again in a minute"
+                      % (res["url"], _wwait(a), res["status"] or "none"), code=shipworkers.TIMEOUT)
+    return _out(out, shipworkers.text(res))
 
 
 def _pages_ok(a):
@@ -2777,9 +2835,12 @@ def add_parsers(sub):
     x.add_argument("--env-file", help="send these KEY=VALUE lines as the app's env (e.g. .env) before deploying")
     x.add_argument("--path", default=".", help="repo folder (default: .)")
     x.add_argument("--root", help="the backend's folder inside the repo (monorepos); remembered in .logicpacks/deploy.json")
-    x.add_argument("--cloudflare", action="store_true", help="frontend to YOUR Cloudflare Pages (your token) instead of LogicPacks hosting")
+    x.add_argument("--cloudflare", action="store_true", help="frontend to YOUR Cloudflare Pages (your token) instead of LogicPacks hosting; a Worker folder "
+                   "(wrangler.toml with main, or worker.js) to YOUR Cloudflare Workers")
     x.add_argument("--hosted", action="store_true", help="back to LogicPacks hosting after --cloudflare")
     x.add_argument("--no-spa", action="store_true", help="unknown paths answer 404 (404.html) instead of index.html")
+    x.add_argument("--no-verify", action="store_true", help="a Worker (--cloudflare): do not wait for its URL to answer HTTP 200")
+    x.add_argument("--wait", dest="worker_wait", type=int, default=60, metavar="S", help="a Worker (--cloudflare): seconds to wait for HTTP 200 (default 60)")
     x.add_argument("--sealed-preview", metavar="TAR_GZ", help=argparse.SUPPRESS)
     _sizes(x)
     x.set_defaults(fn=run, dcmd=None)

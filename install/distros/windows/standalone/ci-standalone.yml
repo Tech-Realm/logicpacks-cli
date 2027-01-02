@@ -1,0 +1,58 @@
+# DRAFT, not wired into any repo's .github/workflows. Copy to the CI repo (tests only, never release files) to run.
+# Builds the standalone lpc.exe zip on a real Windows runner and runs it the way winget would install it.
+name: distro-standalone
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["install/distros/windows/**", "lp/lpc/**"]
+jobs:
+  standalone:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests (stdlib)
+        shell: pwsh
+        run: python -m unittest tests.test_distro_windows_standalone -v
+      - name: Build the wheel and the zip
+        shell: pwsh
+        run: |
+          python -m pip install --quiet build
+          python -m build --wheel --outdir dist .
+          $whl = (Get-ChildItem dist\logicpacks-*.whl | Select-Object -First 1).FullName
+          python install/distros/windows/standalone/build_zip.py --wheel $whl --out zipout --json --winget-url https://example.invalid/lpc.zip --winget-out wgout
+          if ($LASTEXITCODE -ne 0) { throw "build_zip failed" }
+      - name: Run lpc.exe from a folder with a space (no Python on PATH)
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'Program Files\lpc'
+          $zip = (Get-ChildItem zipout\lpc-*-windows-x64.zip | Select-Object -First 1).FullName
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dest)
+          $env:PATH = "$dest;$env:SystemRoot\System32;$env:SystemRoot"
+          lpc --version
+          if ($LASTEXITCODE -ne 0) { throw "lpc --version failed ($LASTEXITCODE)" }
+          lpc no-such-cmd --json
+          if ($LASTEXITCODE -ne 2) { throw "expected exit 2, got $LASTEXITCODE" }
+          lpc agent-help --json | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "agent-help failed" }
+          & "$dest\python\python.exe" -c "import cryptography; from cryptography.hazmat.primitives.ciphers.aead import AESGCM; AESGCM(AESGCM.generate_key(128))"
+          if ($LASTEXITCODE -ne 0) { throw "embedded Python cannot load cryptography" }
+      - name: Through a symlink (what winget's Links folder would do; expected to fail, see DECISION-winget.md)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'Program Files\lpc'
+          $links = Join-Path $env:RUNNER_TEMP 'links'
+          New-Item -ItemType Directory -Force $links | Out-Null
+          New-Item -ItemType SymbolicLink -Path "$links\lpc.exe" -Target "$dest\lpc.exe" | Out-Null
+          & "$links\lpc.exe" --version
+          Write-Host "symlink exit: $LASTEXITCODE"
+      - name: winget validate (when winget is on the runner)
+        shell: pwsh
+        run: |
+          $m = (Get-ChildItem -Directory -Recurse wgout\manifests | Where-Object { Test-Path "$($_.FullName)\TechRealm.LogicPacks.yaml" } | Select-Object -First 1).FullName
+          python install/distros/windows/winget/fill_manifests.py --check $m --json
+          if ($LASTEXITCODE -ne 0) { throw "manifest check failed" }
+          if (Get-Command winget -ErrorAction SilentlyContinue) { winget validate --manifest $m; if ($LASTEXITCODE -ne 0) { throw "winget validate failed" } } else { Write-Host "winget not on this runner: skipped" }

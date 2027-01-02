@@ -943,6 +943,7 @@ def up(root=None, force=None, per=None, setup=True, reset=False, timeout=None, a
     if setup and run.get("setup") and _read_file(marker) != want:
         out.write("setup: %s\n" % run["setup"])
         out.flush()
+        # lpc-posix-ok: the pack's own run.setup command, run by the platform shell on purpose
         r = subprocess.run(run["setup"], shell=True, cwd=root, env=env, stdout=open(os.path.join(st, "logs", "setup.log"), "ab"),
                            stderr=subprocess.STDOUT)
         if r.returncode != 0:
@@ -970,6 +971,7 @@ def up(root=None, force=None, per=None, setup=True, reset=False, timeout=None, a
         if health:
             ok, code = http_ok(health, 3)
         elif run.get("health_cmd"):
+            # lpc-posix-ok: the pack's own run.health_cmd, run by the platform shell on purpose
             ok = subprocess.run(_sub(run["health_cmd"], env), shell=True, cwd=root, env=env, capture_output=True).returncode == 0
         if ok or not _alive(info["app_pid"]):
             break

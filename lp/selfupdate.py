@@ -58,9 +58,36 @@ def pip_installed():
 
 
 UPGRADE_PIP = "pipx upgrade logicpacks (or: uv tool upgrade logicpacks, pip install -U logicpacks)"
+DISTRO_MARKER = "logicpacks-distro.json"  # written next to lp/ by the .rpm / .deb (install/distros): {"manager", "upgrade"}
+
+
+def distro_package():
+    """{"manager": "rpm", "upgrade": "sudo dnf upgrade logicpacks"} when a distro package owns this lp, else None."""
+    if current_pyz() is not None:
+        return None
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), DISTRO_MARKER)
+    try:
+        with open(path) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict) or not d.get("upgrade"):
+        return None
+    return {"manager": str(d.get("manager") or "system package"), "upgrade": str(d["upgrade"])}
+
+
+def upgrade_hint():
+    """How the user updates this lp: the distro package manager, the Python package tool, or lp self-update."""
+    d = distro_package()
+    if d:
+        return d["upgrade"]
+    return UPGRADE_PIP if pip_installed() else "lp self-update"
 
 
 def cmd_self_update(a):
+    d = distro_package()
+    if d and not a.check:
+        raise LpError("this lp was installed by the %s package; update it with: %s" % (d["manager"], d["upgrade"]))
     if pip_installed() and not a.check:
         raise LpError("this lp was installed as a Python package; update it with: %s" % UPGRADE_PIP)
     m = latest()
@@ -69,7 +96,7 @@ def cmd_self_update(a):
         print("lp %s is current (latest %s)" % (__version__, m["version"]))
         return 0
     if a.check:
-        print("update available: %s -> %s (%s)" % (__version__, m["version"], UPGRADE_PIP if pip_installed() else "lp self-update"))
+        print("update available: %s -> %s (%s)" % (__version__, m["version"], upgrade_hint()))
         return 0
     target = current_pyz()
     if not target:
@@ -112,7 +139,7 @@ def maybe_notify():
     c = util.config()
     v = c.get("update_latest")
     if v and vtuple(v) > vtuple(__version__):
-        sys.stderr.write("lp: update available %s -> %s (%s)\n" % (__version__, v, UPGRADE_PIP if pip_installed() else "lp self-update"))
+        sys.stderr.write("lp: update available %s -> %s (%s)\n" % (__version__, v, upgrade_hint()))
     if time.time() - c.get("update_checked", 0) < 86400:
         return None
 

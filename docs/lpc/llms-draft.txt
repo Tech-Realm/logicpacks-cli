@@ -1,0 +1,64 @@
+# lpc
+
+> lpc is LogicPacks on your own computer: `lpc .` opens a folder's workspace (code, Creative Studio, terminal, Jupyter, agent) in the browser from a local server, and the same command makes images and video, rents GPUs, deploys to Cloudflare, pushes to GitHub, shares a link, reads and sends email and keeps notes in spaces. It runs on your own AI and provider keys; after `lpc login` it also runs on LogicPacks credits. Install: `pipx install logicpacks` (gives `lpc`).
+
+Rules for coding agents:
+
+- Add `--json` to every command: stdout is exactly one JSON object, progress and logs go to stderr.
+- lpc never prompts without a TTY: a step that needs an answer exits 5. Rerun with `--yes` only when the person asked for that action (renting a GPU, sending mail, deleting).
+- Add `--no-open` so lpc prints links instead of opening a browser.
+- Check the exit code first: 0 ok, 2 usage, 3 not signed in, 4 LogicPacks API not answering, 5 needs a confirm, 9 missing tool or key. Full table in the reference below.
+- Keys and tokens are never printed. Refer to them by name; never paste a key into a command line.
+- `lpc agent-help --json` prints every command, flag, exit code and JSON shape as a schema.
+- Mail: a send without a TTY needs `--dry-run` of the same message first, then the same command with `--yes`.
+- `lpc tool` is internal (the workspace agent's tool call); use `lpc deploy`, `lpc push` and `lpc connect` instead.
+
+## Reference
+
+- [lpc full reference for agents](https://logicpacks.io/docs/lpc/llms-full.md): every command with synopsis, flags, JSON fields, exit codes and recipes in one file
+- [Agent help, --json and exit codes](https://logicpacks.io/docs/lpc/agent-help.md): the shared JSON and error shapes, global flags and environment variables
+- [Docs index](https://logicpacks.io/docs/lpc/README.md): every lpc page
+
+## Start
+
+- [Quickstart on macOS](https://logicpacks.io/docs/lpc/quickstart-mac.md): one-line install and first run
+- [Quickstart on Linux](https://logicpacks.io/docs/lpc/quickstart-linux.md): Ubuntu, Debian, Fedora, Arch
+- [Quickstart on Windows](https://logicpacks.io/docs/lpc/quickstart-windows.md): PowerShell install and first run
+- [lpc login, lpc logout, lpc whoami](https://logicpacks.io/docs/lpc/login.md): connect a LogicPacks account for credits and account keys; device flow works headless
+- [lpc init](https://logicpacks.io/docs/lpc/init.md): set a folder up as a pack and connect the account
+
+## Workspaces
+
+- [lpc and lpc . (the hub)](https://logicpacks.io/docs/lpc/hub.md): the page for a folder with code, Creative Studio, terminal, Jupyter, Python and the agent
+- [lpc code](https://logicpacks.io/docs/lpc/code.md): the coding workspace for a folder; a running one is reused
+- [lpc creative](https://logicpacks.io/docs/lpc/creative.md): Creative Studio for a folder
+- [lpc mail](https://logicpacks.io/docs/lpc/mail.md): the Email workspace: inbox, read, search, reply; send after a dry run and a confirm
+- [lpc stop](https://logicpacks.io/docs/lpc/stop.md): stop the local servers of a folder or all of them
+
+## Make and run
+
+- [lpc gen](https://logicpacks.io/docs/lpc/gen.md): image or video from a prompt, written to a path; own keys or credits
+- [lpc gpu](https://logicpacks.io/docs/lpc/gpu.md): rent a GPU (own Vast key or credits), run a command on it or open a terminal; list, stop
+
+## Ship
+
+- [lpc deploy](https://logicpacks.io/docs/lpc/deploy.md): deploy a folder to Cloudflare Pages or Workers with your Cloudflare connection
+- [lpc push](https://logicpacks.io/docs/lpc/push.md): push a folder to GitHub, making the repo when missing
+- [lpc share](https://logicpacks.io/docs/lpc/share.md): a link to a folder's workspace for a friend, viewer or developer
+- [lpc connect](https://logicpacks.io/docs/lpc/connect.md): connect Cloudflare and GitHub; tokens stay in the local key store
+
+## Notes
+
+- [lpc spaces](https://logicpacks.io/docs/lpc/spaces.md): your spaces (notebooks), local first: list, open, search, new
+- [lpc note](https://logicpacks.io/docs/lpc/note.md): read, write, search and comment on notes
+
+## Maintenance
+
+- [lpc doctor](https://logicpacks.io/docs/lpc/doctor.md): what this computer has: binaries, tools, keys by name, ports, the LogicPacks API
+- [lpc update](https://logicpacks.io/docs/lpc/update.md): get the newest native binaries, sha256-checked
+- [lpc version](https://logicpacks.io/docs/lpc/version.md): lpc and binaries versions
+- [Troubleshooting](https://logicpacks.io/docs/lpc/troubleshooting.md): common problems and fixes
+
+## Optional
+
+- [Python SDK cookbook](https://logicpacks.io/docs/lpc/sdk-cookbook.md): the same features from Python

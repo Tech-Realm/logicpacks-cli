@@ -63,12 +63,52 @@ def _on(name):
     return (os.environ.get(name) or "").strip().lower() not in ("", "0", "false", "no", "off")
 
 
+# lp's messages name lp's commands. lpc passes many of them through (lp/cflogin.py, lp/lplogin.py, lp/agent.py), and there
+# `lp login` / `lp cloudflare login` point at a command the person may not have (the wheel ships no `lp` script) or at the
+# wrong sign-in. lpc_words() says them the lpc way. `lp login --handle` (the pack-signing key) has no lpc twin: left alone.
+# Compiled on first use, not at import: `lpc code` / `lpc .` reusing a running server import out.py and nothing heavy
+# (tests/test_lpc.py test_reuse_path_imports_nothing_heavy); re + two lookbehind patterns at import cost that path ms.
+_LP_WORDS_SRC = ((r"(?<![\w./-])lp cloudflare login\b", "lpc connect cloudflare"),
+                 (r"(?<![\w./-])lp login\b(?! --handle)", "lpc login"),
+                 (r"(?<![\w./-])lp keys (?:own )?add\b(?: ([A-Z][A-Z0-9_]+))?", "_keys"))
+_LP_WORDS = []
+# `lp keys add OPENAI_API_KEY` (lp's vault names) -> `lpc keys add openai` (lpc's provider names, lp/lpc/cmd_keys.py)
+_VAULT_TO_PROVIDER = {"OPENAI_API_KEY": "openai", "ANTHROPIC_API_KEY": "anthropic", "GEMINI_API_KEY": "google",
+                      "OPENROUTER_API_KEY": "openrouter", "REPLICATE_API_TOKEN": "replicate", "VAST_API_KEY": "vast",
+                      "FAL_KEY": "fal", "DEEPSEEK_API_KEY": "deepseek", "MISTRAL_API_KEY": "mistral", "GROQ_API_KEY": "groq",
+                      "XAI_API_KEY": "xai"}
+
+
+def _keys_words(m):
+    name = m.group(1)
+    if not name:
+        return "lpc keys add"
+    return "lpc keys add " + _VAULT_TO_PROVIDER.get(name, "<provider>")
+
+
+def lpc_words(text):
+    """lp's sign-in commands in a message, said as lpc's (`lp login` -> `lpc login`, `lp cloudflare login` -> `lpc connect cloudflare`)."""
+    if not text:
+        return text
+    text = str(text)
+    if "lp " not in text:
+        return text
+    if not _LP_WORDS:
+        import re
+        _LP_WORDS.extend((re.compile(rx), _keys_words if to == "_keys" else to) for rx, to in _LP_WORDS_SRC)
+    for rx, to in _LP_WORDS:
+        text = rx.sub(to, text)
+    return text
+
+
 class Fail(Exception):
-    """A command failure with a documented exit code: raise Fail("not_found", "message", hint="what to do")."""
+    """A command failure with a documented exit code: raise Fail("not_found", "message", hint="what to do").
+    Message and hint go through lpc_words(), so an lp error passed through names lpc's commands."""
 
     def __init__(self, code, message, hint=None, **extra):
         if code not in CODE:
             raise ValueError("unknown lpc error code %r" % code)
+        message, hint = lpc_words(message), lpc_words(hint)
         super().__init__(message)
         self.code, self.message, self.hint, self.extra = code, message, hint, extra
 
@@ -235,6 +275,42 @@ def yes():
 
 def no_open():
     return _on("LPC_NO_BROWSER")
+
+
+class _NulStdin:
+    """sys.stdin when it is the NUL device on Windows: isatty() False. NUL is a character device, so Windows (the C
+    runtime's isatty) calls it a TTY; lpc then prompted, and getpass waited for keys on a console nobody types into."""
+
+    def __init__(self, real):
+        self._real = real
+
+    def isatty(self):
+        return False
+
+    def __iter__(self):
+        return iter(self._real)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+def fix_nul_stdin():
+    """Windows: `lpc ... < NUL` (or subprocess.DEVNULL, a service, a scheduled task) is not interactive. A console
+    answers GetConsoleMode; NUL does not. Idempotent; a no-op elsewhere."""
+    if not sys.platform.startswith("win") or sys.stdin is None or isinstance(sys.stdin, _NulStdin):
+        return
+    try:
+        fd = sys.stdin.fileno()
+        if not os.isatty(fd):
+            return
+        import ctypes
+        import msvcrt
+        mode = ctypes.c_ulong()
+        if ctypes.windll.kernel32.GetConsoleMode(ctypes.c_void_p(msvcrt.get_osfhandle(fd)), ctypes.byref(mode)):
+            return
+    except (AttributeError, ValueError, OSError, ImportError):
+        return
+    sys.stdin = _NulStdin(sys.stdin)
 
 
 def stdin_tty():

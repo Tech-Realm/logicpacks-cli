@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=LogicPacks
+GenericName=Workspace
+Comment=Open this folder in LogicPacks: code, Creative Studio, terminal and the agent
+Exec=lpc %f
+Icon=folder-development
+Terminal=false
+StartupNotify=false
+Categories=Development;IDE;
+MimeType=inode/directory;
+Keywords=logicpacks;lpc;workspace;code;
