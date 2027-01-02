@@ -3,6 +3,16 @@
 * text=auto eol=lf
 *.sh text eol=lf
 lp/machine/images/** text eol=lf
+# Derived files (scripts/lpc_regen_all.py writes them with LF): keep LF in a Windows checkout too, so
+# `lpc_regen_all.py --check` compares like with like. Nested .gitattributes still win (install/distros/integrations: *.reg -text).
+lp/lpc/llms.txt text eol=lf
+lp/lpc/AGENTS-snippet.md text eol=lf
+lp/cmdindex.py text eol=lf
+lp/_conv/** text eol=lf
+logicpacks/examples/** text eol=lf
+docs/lpc/** text eol=lf
+install/distros/** text eol=lf
+snap/** text eol=lf
 *.cmd text eol=crlf
 *.bat text eol=crlf
 *.reg -text

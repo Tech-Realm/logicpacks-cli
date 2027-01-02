@@ -3,8 +3,8 @@
 # pkgver and sha256sums are filled by ../update_aur.py from the release files: do not edit them by hand.
 pkgname=logicpacks
 _pyname=logicpacks
-pkgver=1.0.46
-pkgrel=9
+pkgver=1.1.0
+pkgrel=6
 pkgdesc="LogicPacks lpc: local workspaces, coding agent, image and video gen in one CLI"
 arch=('any')
 url="https://logicpacks.io"
@@ -28,11 +28,11 @@ source=("https://files.pythonhosted.org/packages/source/${_pyname::1}/${_pyname}
         "lpc.fish"
         "logicpacks.sh"
         "logicpacks.fish")
-sha256sums=('b51dd531a0d8c5a3f1087250bda8abd57f72a1d8d3d649dbd4786194911faef4'
-            '6d2e02aa69e963509740dcdb5b905af488397a44213d9dbab4e1d751b0136552'
-            'd3899f1f1467a886650aad0a351e01a8bc2575082af5515a4584cf27e7f7a124'
-            '61b47f9d76530b211b34a5aa6b4637ccf572a9c8e97aa42423399db1b52e776e'
-            '6f8b25ed82d19ff2733acafdc7b6ce359108eedf1379c94821cc44a6abffab1f'
+sha256sums=('975030cdb7b37a0eb7adf204e5d50bfe884746662be467497ef3d0d5b02a0b3e'
+            '1221eeca68c0f9c120e9f9ce0712bf27cded7e99841b695ac783d635b5fa05d8'
+            'c5fade4c59f25c07278969814333b8f413ffc70f6fbddf9f4d212727c92462f9'
+            'bd556ce08ae8e146c00aaddfc9e2934cecf12edecfe168b16f2857e9ef2f42bc'
+            '7389def11c5ea815bae9c48f6d7553602555de74c71d0e02c51acb3b89a02e02'
             '895d7d570960330aa8847ca31645ef66fe60d5800b0b1ff63df82a0fd32010e0'
             '0cc85f2af4a3c26454112b2c4ea25d69ebc183e53a0e63d713759c2722127bd8')
 

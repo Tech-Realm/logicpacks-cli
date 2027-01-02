@@ -537,17 +537,26 @@ class FakeOnlyCases:
         # the fake lpws is a Python script: take its own start (measured here) off, as the speed-budget case does
         extra = w.lpws_start_s()
         for env in ({"LPC_API_OFF": "1"}, {}):
-            d, wall = w.json("code", ".", "--no-open", cwd=w.proj, env=env)
-            self.check_open_result(d, "code", w.proj)
-            h, wall_h = w.json(".", "--no-open", cwd=w.proj, env=env)
-            self.check_open_result(h, "hub", w.proj)
-            lpc_part = max(wall - 2 * extra, wall_h - extra)
-            _say("lpc code . + lpc . cold with the API %s: %.0f / %.0f ms wall, fake lpws start %.0f ms" % (
-                "off" if env else "down", wall * 1000, wall_h * 1000, extra * 1000))
-            self.assertLess(lpc_part, COLD_BUDGET_S * SLACK, "a dead API must not slow lpc down (%s): %.0f ms of lpc's "
-                            "own time" % (env, lpc_part * 1000))
-            s, _ = w.json("stop", "--all", env=env)      # the folder's code server and the per-user hub
-            self.assertEqual(sorted(x["kind"] for x in s["stopped"]), ["code", "hub"], s)
+            # best of 3 cold starts: the hosted Intel Macs once took 1.1 s with LPC_API_OFF=1, where no probe runs at
+            # all (load, not the API); a dead API that slows lpc down is slow on every try and still fails
+            best = None
+            for _try in range(3):
+                d, wall = w.json("code", ".", "--no-open", cwd=w.proj, env=env)
+                self.check_open_result(d, "code", w.proj)
+                h, wall_h = w.json(".", "--no-open", cwd=w.proj, env=env)
+                self.check_open_result(h, "hub", w.proj)
+                lpc_part = max(wall - 2 * extra, wall_h - extra)
+                _say("lpc code . + lpc . cold with the API %s: %.0f / %.0f ms wall, fake lpws start %.0f ms" % (
+                    "off" if env else "down", wall * 1000, wall_h * 1000, extra * 1000))
+                s, _ = w.json("stop", "--all", env=env)      # the folder's code server and the per-user hub
+                self.assertEqual(sorted(x["kind"] for x in s["stopped"]), ["code", "hub"], s)
+                best = lpc_part if best is None else min(best, lpc_part)
+                if best < COLD_BUDGET_S * SLACK:
+                    break
+                sys.stderr.write("\nRETRIED hub_code cold start (API %s): %.0f ms of lpc's own time, try %d\n"
+                                 % ("off" if env else "down", lpc_part * 1000, _try + 2))
+            self.assertLess(best, COLD_BUDGET_S * SLACK, "a dead API must not slow lpc down (%s): %.0f ms of lpc's "
+                            "own time (best of 3)" % (env, best * 1000))
 
     def test_dot_cold_start_says_started_not_reused(self):
         """The first `lpc .` starts the hub (reused false); the next one only gets a new link from it (reused true)."""
@@ -611,8 +620,9 @@ class FakeOnlyCases:
         w = self.w
         a, _ = w.json("code", ".", "--no-open", cwd=w.proj)
         h, _ = w.json(".", "--no-open", cwd=w.proj)
-        s, _ = w.json("stop", w.proj, "--kind", "hub")    # the hub is per user, not per folder: nothing for DIR
-        self.assertEqual(s["stopped"], [])
+        s, _ = w.json("stop", w.proj, "--kind", "hub", rc=2)   # the hub is per user, not per folder: usage, add --all
+        self.assertEqual(s["error"]["code"], "usage")
+        self.assertIn("--all", s["error"]["hint"])
         self.assertTrue(_alive(h["pid"]))
         s, _ = w.json("stop", "--all", "--kind", "hub")
         self.assertEqual([x["kind"] for x in s["stopped"]], ["hub"])

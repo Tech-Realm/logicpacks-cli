@@ -34,6 +34,30 @@ def folder_id(root):
     return "%016x" % h
 
 
+def plain_path(p):
+    """The plain Windows spelling of a verbatim path, the same rule as m70's winpath::display: \\\\?\\C:\\x -> C:\\x,
+    \\\\?\\UNC\\srv\\share\\x -> \\\\srv\\share\\x (also the NT spelling \\??\\); device/volume forms stay as they are."""
+    for pre in ("\\\\?\\", "\\??\\"):
+        if p.startswith(pre):
+            rest = p[len(pre):]
+            if len(rest) >= 2 and rest[0].isascii() and rest[0].isalpha() and rest[1] == ":" and (len(rest) == 2 or rest[2] in "\\/"):
+                return rest + "\\" if len(rest) == 2 else rest
+            if rest[:4].upper() == "UNC\\":
+                return "\\\\" + rest[4:]
+            return p
+    return p
+
+
+_NT = os.name == "nt"
+
+
+def resolve(root):
+    """The folder's full path as lpc names it: realpath, and on Windows without the \\\\?\\ prefix (ntpath.realpath keeps it
+    when the input had it), so C:\\proj and \\\\?\\C:\\proj share one run folder, one server and one "dir"."""
+    root = os.path.realpath(root)
+    return plain_path(root) if _NT else root
+
+
 def run_dir(root):
     from .. import util
     return util.path("creative", folder_id(root))
@@ -63,7 +87,7 @@ def _health(port):
 
 def status(root):
     """{running, url, pid, port, dir} of this folder's Creative Studio."""
-    root = os.path.realpath(root)
+    root = resolve(root)
     info = _read_json(os.path.join(run_dir(root), "server.json")) or {}
     h = _health(info["port"]) if info.get("port") else None
     ok = bool(h and h.get("ok") and h.get("pid") == info.get("pid"))
@@ -135,14 +159,14 @@ def _pair(port, run):
 
 
 def stop(root):
-    root = os.path.realpath(root)
+    root = resolve(root)
     run = run_dir(root)
     st = status(root)
     if not st["running"]:
         return {"stopped": False, "was_running": False}
     pid = int(st["pid"])
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(pid), "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["taskkill", "/T", "/PID", str(pid), "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)   # /T: and what m70 started (ffmpeg)
     else:
         import signal
         os.kill(pid, signal.SIGTERM)
@@ -160,7 +184,7 @@ def stop(root):
 def start(root, port=0, wait=15.0):
     """Starts (or reuses) this folder's Creative Studio. Returns {url, pair, pid, port, reused, ms}."""
     t0 = time.time()
-    root = os.path.realpath(root)
+    root = resolve(root)
     if not os.path.isdir(root):
         raise LpError("no such folder: %s" % root)
     run = run_dir(root)

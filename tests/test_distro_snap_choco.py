@@ -26,6 +26,8 @@ import textwrap
 import zipfile
 import unittest
 import xml.etree.ElementTree as ET
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
+import banned_words  # noqa: E402  (the banned words themselves live in the non-exported tests/private/)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHOCO = os.path.join(ROOT, "install", "distros", "chocolatey")
@@ -192,6 +194,13 @@ def _scalar(v):
     return v
 
 
+def _closed(v):
+    """A quoted scalar that starts with ' or " ends on this text (doubled '' and escaped \\" do not close it)."""
+    q, body = v[0], v[1:]
+    body = body.replace("''", "") if q == "'" else body.replace("\\\\", "").replace('\\"', "")
+    return body.endswith(q)
+
+
 def _strip_comment(line):
     q = None
     for k, ch in enumerate(line):
@@ -253,6 +262,15 @@ def parse_yaml(text):
                     i += 1
                 pad = min((len(b) - len(b.lstrip(" ")) for b in buf if b.strip()), default=0)
                 out[key] = "\n".join(b[pad:] for b in buf).strip("\n") + "\n"
+            elif rest[:1] in ("'", '"') and not _closed(rest):
+                # a long quoted scalar folded over more lines (snapcraft writes meta/snap.yaml that way at 80 columns)
+                parts = [rest]
+                while i < len(lines) and lines[i][0] > indent and not _closed(" ".join(parts)):
+                    parts.append(lines[i][2].strip())
+                    i += 1
+                if not _closed(" ".join(parts)):
+                    raise ValueError("line %d: unterminated quoted value for %r" % (i, key))
+                out[key] = _scalar(" ".join(parts))
             elif rest:
                 out[key] = _scalar(rest)
             else:
@@ -378,6 +396,19 @@ class TestSnapcraft(unittest.TestCase):
                                "g": ["p", "q"]})
         with self.assertRaises(ValueError):
             parse_yaml("a: 1\na: 2\n")
+
+    def test_parser_folded_quoted_scalar(self):
+        # what snapcraft 8 writes into the packed meta/snap.yaml for the long summary (folded at 80 columns)
+        packed = ("name: lpc\ntitle: lpc (LogicPacks CLI)\nversion: 1.1.0\n"
+                  "summary: 'LogicPacks lpc: local workspaces, coding agent, image and video gen in one\n  CLI'\n"
+                  "d: \"a \\\" b\n  c\"\ne: 'it''s\n  ok'\nbase: core24\n")
+        doc = parse_yaml(packed)
+        self.assertEqual(doc["summary"], "LogicPacks lpc: local workspaces, coding agent, image and video gen in one CLI")
+        self.assertEqual(doc["d"], 'a \\" b c')
+        self.assertEqual(doc["e"], "it''s ok")
+        self.assertEqual(doc["base"], "core24")
+        with self.assertRaises(ValueError):
+            parse_yaml("s: 'never closed\n  still open\nb: 1\n")
 
     def test_required_top_level_keys(self):
         for key in ("name", "base", "version", "summary", "description", "grade", "confinement", "parts", "apps"):

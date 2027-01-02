@@ -549,9 +549,9 @@ class HubShareZonesE2E(unittest.TestCase):
         p, first, lines, errp = self.start_share(self.proj2, as_json=False, env=env)
         text = "".join(first)
         self.assertIn(TEMP_NOTE_WORDS, text)
-        # why there is no link of ours: the API's own sentence when it sends one (this fake says {"error":"maintenance"}:
-        # share._api_why shows it as is), else that it did not answer
-        self.assertRegex(text, r"maintenance|not answering", "human mode says why there is no link of ours: %r" % text)
+        # human mode says why there is no link of ours: the API's own short reason when its 503 body has one (the fake's
+        # {"error":"maintenance"} shows as "(maintenance)", by design), else "not answering"
+        self.assertRegex(text, r"not answering|\(maintenance\)", "human mode says why there is no link of ours: %r" % text)
         self.assertRegex(text, r"Sharing %s at https://[a-z0-9-]+\.trycloudflare\.com" % re.escape(self.proj2))
         self.assertRegex(text, r"viewer\s+https://")
         self.assertNotIn("503", text, "no raw status codes for people")

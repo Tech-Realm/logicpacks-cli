@@ -44,10 +44,13 @@ EXIT = {
     "timeout": (11, "timed out waiting"),
     "network": (12, "a remote service (GitHub, Cloudflare, a provider) is unreachable"),
     "forbidden": (13, "signed in, but the key or role may not do this"),
+    "name_clash": (14, "another program named lpc comes first in PATH (the CUPS printer command /usr/sbin/lpc)"),
     "interrupted": (130, "stopped by Ctrl-C / SIGINT"),
+    "terminated": (143, "stopped by SIGTERM (SIGHUP: exit 129); what it started was stopped first"),
 }
 CODE = {name: code for name, (code, _m) in EXIT.items()}
 NAME = {code: name for name, (code, _m) in EXIT.items()}
+NAME[129] = "terminated"   # SIGHUP (128 + 1): the same name, its own conventional exit code
 
 GLOBAL_FLAGS = (
     ("--json", "one JSON object on stdout, nothing else; human text on stderr; implies --no-input"),
@@ -72,7 +75,7 @@ _LP_WORDS_SRC = ((r"(?<![\w./-])lp cloudflare login\b", "lpc connect cloudflare"
                  (r"(?<![\w./-])lp login\b(?! --handle)", "lpc login"),
                  (r"(?<![\w./-])lp keys (?:own )?add\b(?: ([A-Z][A-Z0-9_]+))?", "_keys"))
 _LP_WORDS = []
-# `lp keys add OPENAI_API_KEY` (lp's vault names) -> `lpc keys add openai` (lpc's provider names, lp/lpc/cmd_keys.py)
+# lp's keys-add command with a vault name (OPENAI_API_KEY) -> `lpc keys add openai` (lpc's provider names, lp/lpc/cmd_keys.py)
 _VAULT_TO_PROVIDER = {"OPENAI_API_KEY": "openai", "ANTHROPIC_API_KEY": "anthropic", "GEMINI_API_KEY": "google",
                       "OPENROUTER_API_KEY": "openrouter", "REPLICATE_API_TOKEN": "replicate", "VAST_API_KEY": "vast",
                       "FAL_KEY": "fal", "DEEPSEEK_API_KEY": "deepseek", "MISTRAL_API_KEY": "mistral", "GROQ_API_KEY": "groq",
@@ -105,16 +108,18 @@ class Fail(Exception):
     """A command failure with a documented exit code: raise Fail("not_found", "message", hint="what to do").
     Message and hint go through lpc_words(), so an lp error passed through names lpc's commands."""
 
-    def __init__(self, code, message, hint=None, **extra):
+    def __init__(self, code, message, hint=None, exit=None, **extra):
         if code not in CODE:
             raise ValueError("unknown lpc error code %r" % code)
+        if exit is not None and NAME.get(exit) != code:
+            raise ValueError("exit %r is not a code of %r" % (exit, code))
         message, hint = lpc_words(message), lpc_words(hint)
         super().__init__(message)
-        self.code, self.message, self.hint, self.extra = code, message, hint, extra
+        self.code, self.message, self.hint, self.extra, self._exit = code, message, hint, extra, exit
 
     @property
     def exit_code(self):
-        return CODE[self.code]
+        return CODE[self.code] if self._exit is None else self._exit
 
 
 # ------------------------------------------------------------------ secrets on the command line
@@ -388,11 +393,11 @@ def ask(question, default=None, flag=None):
     return a or default
 
 
-def error_obj(code, message, hint=None, command=None, **extra):
+def error_obj(code, message, hint=None, command=None, exit_code=None, **extra):
     e = {"code": code, "message": message}
     if hint:
         e["hint"] = hint
-    d = {"ok": False, "error": e, "exit_code": CODE.get(code, 1)}
+    d = {"ok": False, "error": e, "exit_code": CODE.get(code, 1) if exit_code is None else exit_code}
     if command:
         d["command"] = command
     d.update(extra)
@@ -480,6 +485,33 @@ def _normalize(command, code, captured, tee):
     return obj
 
 
+LOCK_HINT = "another lpc is using it right now: run the same command again in a moment (LPC_LOCK_TIMEOUT sets the wait)"
+
+
+def lock_busy(e):
+    """The LockTimeout behind e (e itself, or what a command turned into Fail("error")/LpError), else None. By class name,
+    so this module stays light (no import of filelock)."""
+    seen = 0
+    while e is not None and seen < 8:
+        if any(k.__name__ == "LockTimeout" for k in type(e).__mro__):
+            return e
+        e = e.__cause__ or e.__context__
+        seen += 1
+    return None
+
+
+def as_fail(e):
+    """e -> a Fail when it is one we document (a busy lock is conflict, exit 8), else None."""
+    if isinstance(e, Fail):
+        if e.code == "error" and lock_busy(e) is not None:
+            return Fail("conflict", e.message, hint=e.hint or LOCK_HINT, **e.extra)
+        return e
+    lt = lock_busy(e)
+    if lt is not None:
+        return Fail("conflict", str(lt), hint=LOCK_HINT)
+    return None
+
+
 def run(command, fn, argv):
     """Run fn(argv) -> exit code under the conventions: Fail -> its code and error shape, Ctrl-C -> 130, and in
     --json mode stdout ends up exactly one JSON object whatever the command printed. Returns the exit code."""
@@ -493,7 +525,10 @@ def run(command, fn, argv):
         try:
             r = fn(argv)
             return 0 if r is None else int(r)
-        except Fail as f:
+        except Exception as e:                 # noqa: BLE001 (a Fail or a busy lock get their code; anything else re-raises)
+            f = as_fail(e)
+            if f is None:
+                raise
             sys.stderr.write("%s: %s\n" % ("lpc" if command in ("lpc", "help") else "lpc " + command, hide(f.message)))
             if f.hint:
                 sys.stderr.write("  hint: %s\n" % hide(f.hint))
@@ -532,13 +567,19 @@ def _run_json(command, fn, argv):
         r = fn(argv)
         code = 0 if r is None else int(r)
     except Fail as f:
+        f = as_fail(f)
         fail, code = f, f.exit_code
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as e:
         code = CODE["interrupted"]
+        if getattr(e, "message", None):        # lp.deploy.StepInterrupted: says what was stopped
+            fail = Fail("interrupted", e.message)
     except SystemExit as e:
         code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+        if getattr(e, "reason", None) == "terminated" and NAME.get(code) == "terminated":   # lp.deploy.StepTerminated
+            fail = Fail("terminated", getattr(e, "message", None) or EXIT["terminated"][1], exit=code)
     except Exception as e:                     # never a traceback on stdout in --json mode
-        fail, code = Fail("error", "%s: %s" % (type(e).__name__, e)), 1
+        fail = as_fail(e) or Fail("error", "%s: %s" % (type(e).__name__, e))
+        code = fail.exit_code
     finally:
         sys.stdout, sys.stderr = real_out, real_err
         early, _EARLY["out"] = _EARLY["done"], None
@@ -550,7 +591,8 @@ def _run_json(command, fn, argv):
             real_err.write("lpc %s: %s\n" % (command, hide(fail.message)))
         return code
     if fail is not None:
-        obj = error_obj(fail.code, hide(fail.message), hide(fail.hint) if fail.hint else None, command, **fail.extra)
+        obj = error_obj(fail.code, hide(fail.message), hide(fail.hint) if fail.hint else None, command, exit_code=fail.exit_code,
+                        **fail.extra)
         prev = buf.getvalue().strip()
         if prev:
             real_err.write(prev + "\n")

@@ -113,11 +113,12 @@ def _alive(pid):
 
 
 def hub():
-    """Like M3's `lpws hub --open DIR [--kind K] [--no-browser]`: one per user in $HOME/.logicpacks/hub; a live one only
-    prints a new link; else this process is the hub. Every call's argv goes to opens.log."""
+    """Like M3's `lpws hub --open DIR [--kind K] [--no-browser]`: one per user in $LP_HOME/hub (else $HOME/.logicpacks/hub,
+    as hub.rs hub_dir); a live one only prints a new link; else this process is the hub. Every call's argv goes to opens.log.
+    FAKE_LPWS_HUB_FAIL=1: exit 1 with an error before listening (a hub that cannot start)."""
     import signal
     import urllib.request
-    d = os.path.join(os.environ["HOME"], ".logicpacks", "hub")
+    d = os.path.join(os.environ["LP_HOME"], "hub") if os.environ.get("LP_HOME") else os.path.join(os.environ["HOME"], ".logicpacks", "hub")
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, "opens.log"), "a") as f:
         f.write(json.dumps(sys.argv[1:]) + "\n")
@@ -135,6 +136,9 @@ def hub():
                 return 0
     except (OSError, ValueError, KeyError):
         pass
+    if os.environ.get("FAKE_LPWS_HUB_FAIL"):
+        sys.stderr.write("lpws hub: cannot listen on 127.0.0.1:7777: fake failure\n")
+        return 1
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):

@@ -42,6 +42,7 @@ DOCTOR = {
     "local ai": {"ollama", "lm studio"},
     "ports": {"127.0.0.1"},
     "servers": None,
+    "network": None,          # `dns` and `<host>:443` (the host lpc asks is set per build)
     "logicpacks": {"api", "signed in"},
 }
 REF_RE = re.compile(r"`([a-z ]+) / ([^`]+)`")

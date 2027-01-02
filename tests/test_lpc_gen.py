@@ -294,6 +294,7 @@ class Gen(Base):
             rc, _, err = self.run_main("image", "x")
         self.assertEqual(rc, 1)
         self.assertIn("lpc keys add openai", err)
+        self.assertNotIn("lp keys add", err)
         rc, _, err = self.run_main("image", "x", "--credits")
         self.assertEqual(rc, 3, err)          # signed out is exit 3 everywhere, a forced --credits too (1.1.1)
         self.assertIn("lpc login", err)
@@ -335,7 +336,8 @@ class Gen(Base):
             ai.return_value.models.side_effect = slow
             t = time.time()
             self.assertEqual(cmd_gen.gateway_models("image", wait=0.3), [])
-            self.assertLess(time.time() - t, 2)
+            # the reach check of 127.0.0.1:9: Windows retries a refused connect for about 2 s, posix answers at once
+            self.assertLess(time.time() - t, 4 if os.name == "nt" else 2)
 
     def test_through_the_lpc_router(self):
         from lp.lpc import main as lpcmain
@@ -381,6 +383,219 @@ class Gen(Base):
         rc, _, err = self.run_main("image", "x")
         self.assertEqual(rc, 3)
         self.assertIn("Sign in first: lpc login", err)
+
+    # ---- signed in with the LogicPacks API down (OFF-09..OFF-12): exit 4 api_unavailable, an own-key hint, no long waits
+    def no_own_keys(self):
+        for n in ("OPENAI_API_KEY", "GEMINI_API_KEY", "REPLICATE_API_TOKEN", "FAL_KEY"):
+            os.environ.pop(n, None)
+
+    def signed_in_gateway(self):
+        class G:
+            key, base = "lpk_x", "http://127.0.0.1:9/ai/v1"
+
+            def resolve(self):
+                pass
+        p = mock.patch("lp.agent.Gateway", G)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def api_down(self):
+        """lpc's probe and the gateway's own short try both say down (no sockets)."""
+        from lp.lpc import cmd_gen
+        for name in ("_probe", "_reach"):
+            p = mock.patch.object(cmd_gen, name, return_value=False)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_probe_that_says_down_skips_the_gateway_listing(self):
+        import time
+        from lp.lpc import cmd_gen
+        self.signed_in_gateway()
+        self.api_down()
+        with mock.patch.object(studio, "_ai") as ai:
+            ai.return_value.models.side_effect = AssertionError("the gateway is not listed when it does not answer")
+            t = time.time()
+            self.assertEqual(cmd_gen.gateway_models("video"), [])
+            self.assertLess(time.time() - t, 1)
+        self.assertEqual(cmd_gen._GW["state"], "down")
+
+    def test_a_fresh_run_probes_the_gateways_host_in_this_process(self):
+        from lp.lpc import api, cmd_gen
+        self.signed_in_gateway()
+        os.environ["LPC_API_BASE"] = "http://127.0.0.1:9"
+        seen = []
+        with mock.patch.object(api, "_read", return_value={}), mock.patch.object(api, "_kick", side_effect=AssertionError("no background probe")), \
+                mock.patch.object(api, "probe", side_effect=lambda timeout: seen.append(timeout) or False), \
+                mock.patch.object(cmd_gen, "_reach", return_value=False), mock.patch.object(studio, "_ai") as ai:
+            self.assertEqual(cmd_gen.gateway_models("image"), [])
+            ai.return_value.models.assert_not_called()
+        self.assertEqual(seen, [cmd_gen.PROBE_WAIT])
+        self.assertGreaterEqual(cmd_gen.PROBE_WAIT, 1.5)         # a slow link (cold DNS + TLS) still says up
+        # the probe says up: the gateway is asked; a network error or a 5xx there counts as down, a refusal does not
+        with mock.patch.object(cmd_gen, "_probe", return_value=True), mock.patch.object(studio, "_ai") as ai:
+            for err, state in ((OSError("refused"), "down"), (LpError("gateway: Internal Server Error (500)"), "down"),
+                               (LpError("the AI gateway answered something that is not JSON"), "down"), (LpError("key refused"), "up")):
+                ai.return_value.models.side_effect = err
+                cmd_gen.gateway_models("image")
+                self.assertEqual(cmd_gen._GW["state"], state, err)
+
+    def test_a_stale_down_cache_is_probed_again(self):
+        import time
+        from lp.lpc import api, cmd_gen
+        os.environ["LPC_API_BASE"] = "http://127.0.0.1:9"
+        stale = {"ok": False, "checked": time.time() - 3600, "base": "http://127.0.0.1:9"}
+        with mock.patch.object(api, "_read", return_value=stale), mock.patch.object(api, "probe", return_value=True) as pr:
+            self.assertIs(cmd_gen._probe("http://127.0.0.1:9/ai/v1"), True)
+            pr.assert_called_once_with(timeout=cmd_gen.PROBE_WAIT)
+        fresh = dict(stale, checked=time.time())
+        with mock.patch.object(api, "_read", return_value=fresh), mock.patch.object(api, "probe", side_effect=AssertionError("fresh")):
+            self.assertIs(cmd_gen._probe("http://127.0.0.1:9/ai/v1"), False)
+
+    def test_a_down_probe_is_checked_with_the_gateway_and_healed(self):
+        from lp.lpc import api, cmd_gen
+        self.signed_in_gateway()
+        with mock.patch.object(cmd_gen, "_probe", return_value=False), mock.patch.object(cmd_gen, "_reach", return_value=True), \
+                mock.patch.object(api, "_write") as w, mock.patch.object(studio, "_ai") as ai:
+            ai.return_value.models.return_value = [{"id": "g-img", "kind": "image", "price_usd": {"1K": 0.05}, "default_resolution": "1K"}]
+            ms = cmd_gen.gateway_models("image")
+        self.assertEqual(cmd_gen._GW["state"], "up")
+        self.assertEqual([m["id"] for m in ms], ["g-img"])
+        w.assert_called_once_with(True)
+
+    def test_a_gateway_on_another_host_is_not_judged_by_the_probe(self):
+        from lp.lpc import api, cmd_gen
+        os.environ["LPC_API_BASE"] = "https://api.logicpacks.io"
+        with mock.patch.object(api, "probe", side_effect=AssertionError("another host")):
+            self.assertIsNone(cmd_gen._probe("https://staging.example.test/ai/v1"))
+        self.signed_in_gateway()
+        with mock.patch.object(cmd_gen, "_probe", return_value=None), mock.patch.object(cmd_gen, "_reach", return_value=True) as r:
+            self.assertTrue(cmd_gen._credits_up(cmd_gen._signed_in_gateway()))
+            r.assert_called_once()
+
+    def test_reach_is_one_short_try(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from lp.lpc import cmd_gen
+        hits = []
+
+        class H(BaseHTTPRequestHandler):
+            code = 503
+
+            def do_GET(self):
+                hits.append(self.path)
+                self.send_response(H.code)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+
+        class G:
+            key, base = "lpk_x", "http://127.0.0.1:%d/ai/v1" % srv.server_port
+        self.assertFalse(cmd_gen._reach(G()))
+        self.assertEqual(hits, ["/ai/v1/models"])              # no retries on a 503
+        for code, up in ((500, False), (401, True), (200, True)):
+            H.code = code
+            self.assertIs(cmd_gen._reach(G()), up, code)
+
+    def test_gw_state_is_per_thread(self):
+        import threading
+        from lp.lpc import cmd_gen
+        cmd_gen._GW["state"] = "down"
+        box = []
+        t = threading.Thread(target=lambda: box.append(cmd_gen._GW["state"]))
+        t.start()
+        t.join()
+        self.assertEqual((box, cmd_gen._GW["state"]), ([None], "down"))
+
+    def test_an_explicit_credits_model_with_the_api_down_is_api_unavailable(self):
+        from lp.lpc import cmd_gen
+        self.no_own_keys()
+        self.signed_in_gateway()
+        self.api_down()
+        with mock.patch.object(studio, "image", side_effect=AssertionError("not sent to the gateway")):
+            with self.assertRaises(cmd_gen.ApiDown) as c:
+                cmd_gen.pick("image", "fal-ai/flux/schnell")
+            self.assertIn("not answering", str(c.exception))
+            self.assertIn("lpc keys add", c.exception.hint)
+            rc, out, err = self.run_main("image", "a red cube", "-m", "fal-ai/flux/schnell", "--json")
+        self.assertEqual(rc, 4, err)
+        self.assertEqual(json.loads(out)["code"], "api_unavailable")
+        # an own-key model is never checked against the API
+        with mock.patch.object(cmd_gen, "_credits_up", side_effect=AssertionError("own key")):
+            self.assertEqual(cmd_gen.pick("image", "own:openai/gpt-image-1-mini")[0], "own")
+
+    def test_an_explicit_credits_model_with_the_api_up_goes_ahead(self):
+        from lp.lpc import cmd_gen
+        self.signed_in_gateway()
+        with mock.patch.object(cmd_gen, "_probe", return_value=True):
+            self.assertEqual(cmd_gen.pick("image", "fal-ai/flux/schnell"), ("credits", "fal-ai/flux/schnell"))
+
+    def test_signed_in_api_down_no_own_key_is_api_unavailable(self):
+        from lp.lpc import api, cmd_gen
+        self.no_own_keys()
+        self.signed_in_gateway()
+        self.api_down()
+        with mock.patch.object(cmd_gen, "_credentials", return_value=None):
+            for kind in ("image", "video"):
+                with self.assertRaises(cmd_gen.ApiDown) as c:
+                    cmd_gen.pick(kind)
+                self.assertIn("not answering", str(c.exception))
+                self.assertIn("lpc keys add <provider>", c.exception.hint)
+                self.assertEqual(cmd_gen.fail_code(c.exception), "api_unavailable")
+            rc, out, err = self.run_main("video", "waves", "--json")
+        self.assertEqual(rc, 4, err)
+        d = json.loads(out)
+        self.assertEqual(d["code"], "api_unavailable")
+        self.assertIn("lpc keys add", d["hint"])
+        self.assertIn("api_unavailable", cmd_gen.SPEC["exits"])
+
+    def test_an_own_key_still_works_with_the_api_down(self):
+        from lp.lpc import api, cmd_gen
+        self.signed_in_gateway()
+        self.api_down()
+        with mock.patch.object(cmd_gen, "_credentials", return_value=None):
+            self.assertEqual(cmd_gen.pick("image")[0], "own")
+
+    def test_warm_no_route_for_the_api_is_exit_4_not_3(self):
+        from lp.lpc import cmd_gen
+        self.no_own_keys()
+        self.fake_account("none", "The LogicPacks API is not answering right now, so credits are off.")
+        import lp.lpc
+        C = type(lp.lpc.account.credentials("studio"))
+        C.signed_in, C.api = True, False
+        self.signed_in_gateway()
+        with mock.patch.object(cmd_gen, "_probe", return_value=False), mock.patch.object(cmd_gen, "_reach", return_value=False):
+            with self.assertRaises(cmd_gen.ApiDown):
+                cmd_gen.pick("video")
+        # the account's 'down' came from a stale cache and the API is back: the gateway's own try finds it, credits are used
+        with mock.patch.object(cmd_gen, "_probe", return_value=False), mock.patch.object(cmd_gen, "_reach", return_value=True), \
+                mock.patch.object(cmd_gen, "gateway_models", return_value=[{"id": "g-vid", "kind": "video", "available": True}]):
+            self.assertEqual(cmd_gen.pick("video"), ("credits", "g-vid"))
+        C.signed_in = False                  # signed out: still exit 3, with the account's words
+        rc, _, err = self.run_main("video", "x")
+        self.assertEqual(rc, 3, err)
+
+    def test_models_say_the_api_is_down(self):
+        from lp.lpc import api, cmd_gen
+        self.no_own_keys()
+        rc, out, _ = self.run_main("image", "--models", "--json")       # signed out: no API words (nothing was asked)
+        self.assertNotIn("api", json.loads(out))
+        self.signed_in_gateway()
+        self.api_down()
+        with mock.patch.object(cmd_gen, "_credentials", return_value=None):
+            rc, out, _ = self.run_main("image", "--models", "--json")
+            self.assertEqual(rc, 0)
+            d = json.loads(out)
+            self.assertEqual((d["models"], d["api"]), ([], False))
+            self.assertIn("not answering", d["note"])
+            rc, out, _ = self.run_main("video", "--models")
+            self.assertEqual(rc, 0)
+            self.assertIn("not answering", out)
+            self.assertIn("lpc keys add", out)
 
     def test_refs_on_credits_are_refused_plainly(self):
         from lp.lpc import cmd_gen
@@ -495,6 +710,49 @@ class MediaBin(Base):
         for c in b:
             h = ((h ^ c) * 0x100000001b3) & 0xffffffffffffffff
         return h
+
+
+class VerbatimRoot(unittest.TestCase):
+    """lpc creative \\\\?\\C:\\proj on Windows: ntpath.realpath keeps the prefix when the input had it, so lpc strips it
+    (the same rule as m70's winpath::display) and both spellings share one run folder, one server and a plain "dir"."""
+
+    def test_plain_path(self):
+        from lp.lpc.cmd_creative import plain_path
+        for given, want in ((r"\\?\C:\proj", r"C:\proj"), (r"\\?\c:/proj", "c:/proj"), (r"\\?\C:", "C:\\"),
+                            (r"\??\C:\proj", r"C:\proj"), (r"\\?\UNC\srv\share\p", r"\\srv\share\p"),
+                            (r"\\?\unc\srv\share", r"\\srv\share"), (r"C:\proj", r"C:\proj"), (r"\\srv\share", r"\\srv\share"),
+                            (r"\\?\Volume{1234}\x", r"\\?\Volume{1234}\x"), (r"\\?\GLOBALROOT\Device\x", r"\\?\GLOBALROOT\Device\x"),
+                            (r"\\?\\xe9:\x", r"\\?\\xe9:\x"), ("/home/agent/p", "/home/agent/p"), ("", "")):
+            self.assertEqual(plain_path(given), want, given)
+
+    def test_both_spellings_share_the_run_folder_dir_and_stop(self):
+        import ntpath
+        from lp.lpc import cmd_creative as cc
+
+        def nt_realpath(p):                      # what ntpath.realpath does with an existing folder: keeps a given \\?\
+            return p if p.startswith("\\\\?\\") else ntpath.normpath(p)
+
+        killed = []
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"LP_HOME": home}), \
+                mock.patch.object(cc, "_NT", True), mock.patch.object(cc.os.path, "realpath", nt_realpath), \
+                mock.patch.object(cc, "_health", lambda port: {"ok": True, "pid": 4242} if not killed else None), \
+                mock.patch.object(cc.os, "kill", lambda pid, sig: killed.append(pid)), \
+                mock.patch.object(cc.subprocess, "run", lambda argv, *a, **k: killed.append(int(argv[3]))):   # Windows: taskkill /T /PID n /F (never a real one)
+            plain, verb = r"C:\proj", r"\\?\C:\proj"
+            self.assertEqual(cc.resolve(verb), plain)
+            self.assertEqual(cc.resolve(r"\\?\UNC\srv\share\p"), r"\\srv\share\p")
+            run = os.path.join(home, "creative", cc.folder_id(plain))
+            os.makedirs(run)
+            with open(os.path.join(run, "server.json"), "w") as f:      # the server started from the verbatim spelling
+                json.dump({"port": 5, "pid": 4242, "url": "http://127.0.0.1:5/"}, f)
+            st = cc.status(verb)                                          # reuse / --status with the verbatim root
+            self.assertTrue(st["running"])
+            self.assertEqual(st["dir"], os.path.join(plain, "creative"))
+            self.assertFalse(st["dir"].startswith("\\\\?\\"))
+            out = cc.stop(plain)                                          # --stop with the plain spelling
+            self.assertTrue(out["stopped"])
+            self.assertEqual(killed, [4242])
+            self.assertFalse(os.path.exists(os.path.join(run, "server.json")))
 
 
 class Scrub(unittest.TestCase):

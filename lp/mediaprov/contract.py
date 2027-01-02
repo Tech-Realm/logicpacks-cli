@@ -10,6 +10,9 @@ Result (a dict; JSON-safe, never holds a key or a piece of one):
     Every file is on disk: byte answers are written out and URL-only answers (Luma, Ideogram) are downloaded WITHOUT the
     key (http only to this computer, otherwise https; capped at MAX_DOWNLOAD).
 
+    registry.generate() then passes this through result.normalize() (lp/mediaprov/result.py), which adds w/h/duration
+    per file, cost_hint, job_id and raw_ref and fixes the key set: see result.KEYS / result.FILE_KEYS.
+
 Error: MediaError(code, message, provider=, model=, status=, job=, hint=)
     code is one of CODES. lpc_code / exit_code follow lp/lpc/out.py's exit table (EXIT_FOR), to_dict() is
     {"code", "message", "hint", "provider", "model", "status", "job"}. The message never carries the key.
@@ -65,6 +68,21 @@ _KLING = {"no_key": "no_key", "bad_model": "not_found", "bad_request": "bad_inpu
           "rate_limit": "quota", "failed": "provider", "timeout": "timeout", "network": "network",
           "bad_response": "provider", "server": "provider"}
 _REFUSAL = re.compile(r"moderat|safety|unsafe|nsfw|policy|prohibited|inappropriate", re.I)
+# adapters that wrap a connection failure in their own "provider" error ("cannot reach BFL ...", "could not reach host: ...")
+_UNREACHABLE = re.compile(r"\b(cannot|can't|could not|couldn't|unable to) (reach|connect)\b", re.I)
+
+
+def _net_cause(exc):
+    """True when the adapter error was raised while handling a connection failure (not an HTTP answer, not a disk error)."""
+    seen = 0
+    e = exc.__cause__ or exc.__context__
+    while e is not None and seen < 5:
+        if isinstance(e, urllib.error.HTTPError):
+            return False
+        if isinstance(e, (urllib.error.URLError, ConnectionError, socket.gaierror)):
+            return True
+        e, seen = e.__cause__ or e.__context__, seen + 1
+    return False
 
 MAX_DOWNLOAD = 512 * 1024 * 1024
 DOWNLOAD_TIMEOUT = 300
@@ -188,12 +206,14 @@ def error_from(exc, provider, model=None, secrets=(), label=None, keys=None):
         if code is None:                                                   # a bug, not a provider answer: no raw text
             msg = "%s adapter failed unexpectedly (%s)" % (label or provider, type(exc).__name__)
         code = "provider"
-    if code == "provider" and _REFUSAL.search(msg or "") and provider != "localgen":
-        code = "refused"
     if isinstance(status, str) and status.isdigit():
         status = int(status)
     if not isinstance(status, int):
         status = None
+    if code == "provider" and status is None and (_UNREACHABLE.search(msg or "") or _net_cause(exc)):
+        code = "network"                          # the adapter never got an HTTP answer (refused, DNS, reset ...)
+    if code == "provider" and _REFUSAL.search(msg or "") and provider != "localgen":
+        code = "refused"
     jid = job_id(job)
     return MediaError(code, scrub(msg, secrets), provider=provider, model=model, status=status,
                       job=scrub(jid, secrets) if jid else None, label=label, keys=keys)

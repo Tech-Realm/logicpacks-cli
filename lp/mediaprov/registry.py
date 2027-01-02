@@ -6,7 +6,8 @@
                                           [{id, provider, model, kind, kinds, label, note, local}]
     registry.find("own:bfl/flux-dev")     the model entry ("bfl/flux-dev", "flux-dev" when unique, "local:comfyui/<ckpt>")
     registry.generate(model, prompt, opts=None, key=None, out_dir=None, timeout=None, http=None, sleep=time.sleep)
-                                          -> the shared result (lp/mediaprov/contract.py); raises contract.MediaError
+                                          -> MediaResult.to_dict() (lp/mediaprov/result.py: the same keys for every
+                                             model; built by result.normalize() per provider); raises contract.MediaError
 
 The catalog is lp/mediaprov/models.json (so listing models imports no adapter and stays fast). It is built from the
 adapters' PROVIDER / MODELS: `python -m lp.mediaprov.registry --write` rebuilds it, and a test checks it matches.
@@ -23,7 +24,7 @@ import sys
 import tempfile
 import time
 
-from . import contract
+from . import contract, result
 
 ADAPTERS = ("bfl", "ideogram", "kling", "localgen", "luma", "minimax", "recraft", "runway", "stability")
 CATALOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models.json")
@@ -242,7 +243,8 @@ def _no_key(pid, entry, p):
 
 
 def generate(model, prompt, opts=None, key=None, out_dir=None, timeout=None, http=None, sleep=time.sleep):
-    """Run one media model and return the shared result (contract.result_from). Raises contract.MediaError only."""
+    """Run one media model and return the one result shape (result.MediaResult.to_dict(): contract.result_from saves the
+    files, result.normalize reads sizes/lengths and the provider's extras). Raises contract.MediaError only."""
     started = time.monotonic()
     entry = find(model)
     pid = entry["provider"]
@@ -285,8 +287,9 @@ def generate(model, prompt, opts=None, key=None, out_dir=None, timeout=None, htt
             raise contract.MediaError("provider", "%s adapter exited" % label, provider=pid, model=entry["id"],
                                       label=label, keys=p["keys"])
         raise contract.error_from(e, pid, entry["id"], secrets, label=label, keys=p["keys"]) from None
-    return contract.result_from(raw, pid, entry["id"], entry["kind"], out_dir, secrets, started=started, label=label,
+    base = contract.result_from(raw, pid, entry["id"], entry["kind"], out_dir, secrets, started=started, label=label,
                                 keys=p["keys"])
+    return result.normalize(pid, raw, base, opts=o, label=label, secrets=secrets, local=p["local"]).to_dict()
 
 
 def main(argv=None):

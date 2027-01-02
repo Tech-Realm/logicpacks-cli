@@ -6,6 +6,12 @@
    "owner": "M5",
    "kind": "signal-posix",
    "why": "safe in practice: old['hup'] is only set under hasattr(signal, 'SIGHUP') a few lines up, so this restore never runs on Windows; the audit cannot see that. M5 may write `if 'hup' in old and hasattr(signal, 'SIGHUP')` to drop this entry"
+  },
+  {
+   "key": "lp/gpurent/link/note.py::_atomic::mode-check::stat.S_IMODE",
+   "owner": "M5",
+   "kind": "mode-check",
+   "why": "harmless on Windows: S_IMODE there gives only the read-only bit, and _atomic just keeps the note file's current mode on the rename; the file came with M17 (lpc gpu modes); a `# lpc-posix-ok:` there drops this entry"
   }
  ]
 }

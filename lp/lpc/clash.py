@@ -13,7 +13,7 @@ Used by: install/distros/common/lpc_clash.py (CLI wrapper, --json/--strict), the
 postinst; no Python needed), and `lpc doctor` (M0: call detect() and show result["message"] when result["clash"]).
 Stdlib only and no lp imports, so it also runs from a source tree or a bare copy.
 
-Exit codes of main(): 0 always (postinst use), 11 with --strict when there is a clash, 2 on a bad flag.
+Exit codes of main(): 0 always (postinst use), 14 (name_clash) with --strict when there is a clash, 2 on a bad flag.
 """
 import json
 import os
@@ -21,7 +21,7 @@ import re
 import subprocess
 import sys
 
-STRICT_EXIT = 11
+STRICT_EXIT = 14        # = out.EXIT["name_clash"] (11 is timeout); literal: this file imports nothing from lp
 IS_WIN = os.name == "nt"
 
 # root's default PATH when we are not root and cannot ask (Debian/Ubuntu login.defs ENV_SUPATH; Fedora is the same order
@@ -186,7 +186,7 @@ def detect(user_path=None, root_path=None, run=True, timeout=5.0, env=None):
 USAGE = """usage: lpc_clash [--json] [--strict] [--path PATH] [--root-path PATH] [--no-run] [--timeout SEC]
 Checks that `lpc` is LogicPacks lpc (not the CUPS /usr/sbin/lpc) in your PATH and in root's PATH.
   --json        one JSON object on stdout
-  --strict      exit 11 when there is a clash (default: always exit 0, for package postinst scripts)
+  --strict      exit 14 (name_clash) when there is a clash (default: always exit 0, for package postinst scripts)
   --path        the user PATH to check (default: $PATH, or login.defs ENV_PATH when run as root)
   --root-path   root's PATH to check (default: login.defs ENV_SUPATH, or $PATH when run as root); "" skips it
   --no-run      do not run `lpc --version`; judge by file path and script text only

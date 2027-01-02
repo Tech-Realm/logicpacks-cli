@@ -18,17 +18,32 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from tests.fakes.fake_lp_api import IMAGE_PRICES, MODES, TINY_MP4, TINY_PNG, VIDEO_PRICES, FakeLpApi, pointed_at, start_fake_api  # noqa: E402,E501
+from tests.fakes.fake_lp_api import FAILURE_MODES, IMAGE_PRICES, MODES, SHARE_DOMAIN, TINY_MP4, TINY_PNG, VIDEO_PRICES, FakeLpApi, pointed_at, start_fake_api  # noqa: E402,E501
+
+
+_NO_AUTO_DEPS = [None]
 
 
 def setUpModule():
     # lp's vault and signatures need `cryptography` (declared in pyproject). Without it lp would pip-install it mid-test (a network
-    # download): fail plainly instead.
-    try:
-        import cryptography  # noqa: F401
-    except ImportError:
+    # download): fail plainly instead. Checked through lp.deps (its folder first on sys.path, like lp itself): a bare
+    # `import cryptography` can find an empty namespace folder, which lp.deps then "repairs" with a pip install.
+    _NO_AUTO_DEPS[0] = os.environ.get("LP_NO_AUTO_DEPS")
+    os.environ["LP_NO_AUTO_DEPS"] = "1"
+    from lp import deps
+    deps.activate()
+    if not deps.version():
+        deps._forget()           # an empty namespace `cryptography` imported before lp's folder was on sys.path
+    if not (deps.version() and deps.version() >= deps.MIN):
         raise RuntimeError("tests/test_fake_lp_api.py needs the `cryptography` package (a logicpacks dependency): "
-                           "pip install cryptography, or pip install -e . in this repo")
+                           "pip install cryptography, or pip install -e . in this repo, or python3 -m lp.deps")
+
+
+def tearDownModule():
+    if _NO_AUTO_DEPS[0] is None:
+        os.environ.pop("LP_NO_AUTO_DEPS", None)
+    else:
+        os.environ["LP_NO_AUTO_DEPS"] = _NO_AUTO_DEPS[0]
 
 
 def call(url, method="GET", body=None, key=None, headers=None, timeout=10):
@@ -53,7 +68,8 @@ def call(url, method="GET", body=None, key=None, headers=None, timeout=10):
 
 class Modes(unittest.TestCase):
     def test_all_modes_known(self):
-        self.assertEqual(MODES, ("ok", "down", "slow", "err5xx", "signed_out"))
+        self.assertEqual(MODES, ("ok", "down", "slow", "err5xx", "signed_out", "rate_limited", "expired", "no_credits", "partial"))
+        self.assertTrue(set(FAILURE_MODES) <= set(MODES))
         with self.assertRaises(ValueError):
             FakeLpApi(mode="weird")
 
@@ -147,6 +163,120 @@ class Modes(unittest.TestCase):
             self.assertEqual(call(api.url + "/__fake/mode", "POST", {"mode": "down"})[0], 400)
             code, d, _ = call(api.url + "/__fake/requests")
             self.assertTrue(all(not r["path"].startswith("/__fake/") for r in d["requests"]))
+
+
+class FailureModes(unittest.TestCase):
+    """rate_limited / expired / no_credits / partial / slow 8 s: what tests/lpc_e2e/test_api_failure_modes.py runs lpc against."""
+
+    def test_rate_limited_429_with_retry_after_in_each_shape(self):
+        with start_fake_api("rate_limited", retry_after=12) as api:
+            k = api.mint_key()
+            for path in ("/v1/health", "/health", "/status/api.json", "/v1/lpc/probe"):        # health checks get through
+                self.assertEqual(call(api.url + path)[0], 200, path)
+            code, d, h = call(api.url + "/v1/lpc/account", key=k)                              # lpd's shape
+            self.assertEqual((code, h["Retry-After"], d["kind"], d["retry_after"]), (429, "12", "rate_limited", 12))
+            self.assertIn("Wait 12 s", d["error"])
+            code, d, h = call(api.url + "/ai/v1/check", key=k)                                 # the gateway's shape
+            self.assertEqual((code, h["Retry-After"], d["error"]["code"], d["error"]["retry_after"]), (429, "12", "rate_limited", 12))
+            self.assertEqual(call(api.url + "/v1/gpu/prices")[0], 429)                         # public routes are limited too
+            self.assertEqual(call(api.url + "/v1/web/access/device/start", "POST", {"client": "t"})[0], 429)
+            self.assertEqual(api.limited, 4)
+            self.assertEqual(api.find("GET", "/v1/lpc/account")[-1]["status"], 429)
+            api.set_mode("rate_limited", retry_after=3)
+            self.assertEqual(call(api.url + "/v1/me", key=k)[2]["Retry-After"], "3")
+            api.set_mode("ok")
+            self.assertEqual(call(api.url + "/v1/lpc/account", key=k)[0], 200)
+
+    def test_rate_limit_counts_calls_in_a_window(self):
+        with start_fake_api("ok", rate_limit=(2, 60)) as api:
+            k = api.mint_key()
+            self.assertEqual(call(api.url + "/v1/health")[0], 200)                 # not counted
+            self.assertEqual(call(api.url + "/v1/me", key=k)[0], 200)
+            self.assertEqual(call(api.url + "/v1/credits", key=k)[0], 200)
+            code, d, h = call(api.url + "/v1/me", key=k)
+            self.assertEqual((code, d["kind"]), (429, "rate_limited"))
+            self.assertTrue(1 <= int(h["Retry-After"]) <= 60)
+            self.assertEqual(call(api.url + "/v1/health")[0], 200)
+            api.rate_limit = None
+            self.assertEqual(call(api.url + "/v1/me", key=k)[0], 200)
+
+    def test_expired_401_token_expired_where_a_sign_in_is_needed(self):
+        with start_fake_api("expired") as api:
+            k = api.mint_key()
+            code, d, _ = call(api.url + "/v1/lpc/account", key=k)                  # lpd: plain error + kind
+            self.assertEqual((code, d["kind"], d["error"]), (401, "token_expired", "That LogicPacks key has expired."))
+            code, d, _ = call(api.url + "/ai/v1/check", key=k)                     # gateway: error.code
+            self.assertEqual((code, d["error"]["code"]), (401, "token_expired"))
+            self.assertIn("lpc login", d["error"]["message"])
+            code, d, _ = call(api.url + "/v1/gen/models", key=k)                   # lpd passes the gateway's refusal through
+            self.assertEqual((code, d["error"]["code"]), (401, "token_expired"))
+            handle, sk = api.new_identity()
+            code, d, _ = call(api.url + "/v1/ledgers", headers=api.sign_headers(handle, sk, "GET", "/v1/ledgers"))
+            self.assertEqual((code, d["kind"]), (401, "token_expired"))             # a valid signature is too old as well
+            self.assertTrue(d["error"].startswith("signature expired"))
+            code, d, _ = call(api.url + "/v1/lpc/probe", key=k)
+            self.assertEqual((code, d["refused"], d["signed_in"]), (200, 401, False))
+            self.assertEqual(call(api.url + "/v1/gpu/prices")[0], 200)              # public routes answer
+            self.assertEqual(call(api.url + "/v1/web/access/device/start", "POST", {"client": "t"})[0], 200)
+            api.set_mode("ok")
+            self.assertEqual(call(api.url + "/v1/lpc/account", key=k)[0], 200)
+
+    def test_no_credits_zero_balances_and_402_then_back(self):
+        with start_fake_api("ok", studio_usd=2.0, gpu_credits=30.0) as api:
+            k = api.mint_key()
+            api.set_mode("no_credits")
+            code, a, _ = call(api.url + "/v1/lpc/account", key=k)
+            self.assertEqual(code, 200)
+            self.assertEqual({v for v in a["credits"].values() if v is not None}, {0.0})
+            self.assertEqual(call(api.url + "/ai/v1/check", key=k)[1]["balance_usd"], 0.0)
+            self.assertEqual(call(api.url + "/v1/gpu/credits", key=k)[1]["credits"], 0.0)
+            code, d, _ = call(api.url + "/ai/v1/images/generations", "POST", {"prompt": "x"}, key=k)
+            self.assertEqual((code, d["error"]["code"]), (402, "out_of_credits"))
+            code, d, _ = call(api.url + "/v1/gpu/launch", "POST", {"gpu": "RTX 3060", "minutes": 5, "ssh_key": "ssh-ed25519 AAAA"}, key=k)
+            self.assertEqual(code, 402)
+            self.assertIn("not enough GPU credits", d["error"])
+            self.assertEqual(api.usage, [])
+            api.set_mode("ok")                                                   # the real balances come back
+            self.assertEqual(api.credits["studio_usd"], 2.0)
+            self.assertEqual(call(api.url + "/ai/v1/images/generations", "POST", {"prompt": "x"}, key=k)[0], 200)
+        with start_fake_api("no_credits") as api:                                # constructed in the mode: zero from the start
+            self.assertEqual(set(api.credits.values()), {0.0})
+
+    def test_partial_outage_health_ok_account_503(self):
+        with start_fake_api("partial", retry_after=9) as api:
+            k = api.mint_key()
+            self.assertEqual(call(api.url + "/v1/health")[0], 200)
+            code, d, h = call(api.url + "/v1/lpc/account", key=k)
+            self.assertEqual((code, d["kind"], h["Retry-After"]), (503, "unavailable", "9"))
+            self.assertEqual(call(api.url + "/ai/v1/check", key=k)[0], 200)      # the rest answers
+            self.assertEqual(call(api.url + "/v1/gpu/prices")[0], 200)
+            api.set_mode("partial", outage_paths=["/ai/v1/check"])
+            self.assertEqual(call(api.url + "/v1/lpc/account", key=k)[0], 200)
+            self.assertEqual(call(api.url + "/ai/v1/check", key=k)[0], 503)
+
+    def test_slow_8s_answer(self):
+        with start_fake_api("ok") as api:
+            api.set_mode("slow", slow_s=8)
+            self.assertEqual(api.slow_s, 8.0)
+            t0 = time.time()
+            with self.assertRaises((urllib.error.URLError, socket.timeout, TimeoutError)):
+                call(api.url + "/v1/health", timeout=0.5)
+            self.assertLess(time.time() - t0, 3)
+            self.assertEqual(call(api.url + "/__fake/requests")[0], 200)         # controls never wait
+        # (the server's sleeping handler is woken by stop(): the with block ends at once)
+
+    def test_control_route_sets_failure_modes(self):
+        with start_fake_api("ok") as api:
+            k = api.mint_key()
+            code, d, _ = call(api.url + "/__fake/mode", "POST", {"mode": "rate_limited", "retry_after": 5})
+            self.assertEqual((code, d["mode"]), (200, "rate_limited"))
+            self.assertEqual(call(api.url + "/v1/me", key=k)[2]["Retry-After"], "5")
+            self.assertEqual(call(api.url + "/__fake/mode", "POST", {"mode": "partial", "outage_paths": ["/v1/me"]})[0], 200)
+            self.assertEqual(call(api.url + "/v1/me", key=k)[0], 503)
+            self.assertEqual(call(api.url + "/__fake/mode", "POST", {"mode": "expired"})[0], 200)
+            self.assertEqual(call(api.url + "/v1/me", key=k)[1]["kind"], "token_expired")
+            self.assertEqual(call(api.url + "/__fake/mode", "POST", {"mode": "ok"})[0], 200)
+            self.assertEqual(call(api.url + "/v1/me", key=k)[0], 200)
 
 
 class Endpoints(unittest.TestCase):
@@ -410,6 +540,68 @@ class Endpoints(unittest.TestCase):
         self.assertEqual(call(base, key=self.k)[0], 404)
 
 
+class ClaimOwnerCheck(unittest.TestCase):
+    """POST /v1/users in the fake follows the registry's owner check (registry/server.py users_owner_check, lpc/wf-registry-users-owner-check)."""
+
+    def setUp(self):
+        self.cm = start_fake_api("ok")
+        self.api = self.cm.__enter__()
+
+    def tearDown(self):
+        self.cm.__exit__(None, None, None)
+
+    def claim(self, sk, handle, as_=None, key=None, auth=None):
+        from lp import ed25519
+        pub = base64.urlsafe_b64encode(ed25519.public_key(sk)).decode().rstrip("=")
+        raw = json.dumps({"handle": handle, "pubkey": pub}).encode()
+        h = FakeLpApi.sign_headers(handle if as_ is None else as_, sk, "POST", "/v1/users", raw)
+        if as_ == "":
+            h.pop("X-LP-User")
+        if auth:
+            h["Authorization"] = auth
+        code, d, _ = call(self.api.url + "/v1/users", "POST", {"handle": handle, "pubkey": pub}, key=key, headers=h)
+        return code, d
+
+    def key(self):
+        from lp import ed25519
+        return ed25519.generate()[0]
+
+    def test_local_localhost_me_reserved(self):
+        for h in ("local", "localhost"):
+            code, d = self.claim(self.key(), h)
+            self.assertEqual(code, 400)
+            self.assertIn("reserved", d["error"])
+            self.assertFalse(call(self.api.url + "/v1/handles/check?handle=" + h)[1]["available"])
+        self.assertEqual(self.claim(self.key(), "me")[0], 400)
+        self.assertEqual(self.api.handles(), [])
+
+    def test_signed_as_another_handle_is_refused(self):
+        sk = self.key()
+        code, d = self.claim(sk, "lpqa_b", as_="lpqa_a")
+        self.assertEqual((code, d["kind"]), (403, "not_owner"))
+        self.assertEqual(self.api.handles(), [])
+        self.assertEqual(self.claim(sk, "lpqa_b", as_="")[0], 200)          # no X-LP-User: fine, like the registry
+
+    def test_a_key_that_signs_as_a_makes_no_b_without_bs_account_key(self):
+        sk = self.key()
+        self.assertEqual(self.claim(sk, "lpqa_a")[0], 200)
+        self.assertEqual(self.claim(sk, "lpqa_a")[0], 200)                  # again: idempotent
+        code, d = self.claim(sk, "lpqa_b")
+        self.assertEqual((code, d["kind"], d["signs_as"]), (403, "not_owner", "lpqa_a"))
+        code, d = self.claim(sk, "lpqa_b", key=self.api.mint_key(handle="lpqa_a"))       # a's account key is not b's
+        self.assertEqual((code, d["kind"]), (403, "not_owner"))
+        self.assertEqual(self.claim(sk, "lpqa_b", key=self.api.mint_key(handle="lpqa_b"))[0], 200)
+        self.assertEqual(self.api.handles(), ["lpqa_a", "lpqa_b"])
+
+    def test_bad_account_key_and_taken_handle(self):
+        code, d = self.claim(self.key(), "lpqa_c", auth="Bearer lpk_nope")
+        self.assertEqual((code, d["kind"]), (401, "relogin"))
+        self.api.new_identity("lpqa_c")
+        code, d = self.claim(self.key(), "lpqa_c", key=self.api.mint_key(handle="lpqa_c"))   # the key never skips the approval
+        self.assertEqual(code, 409)
+        self.assertIn("lp device approve", d["error"])
+
+
 class LpClientsAgainstFake(unittest.TestCase):
     """lp's own client code (login, gateway, studio-style media) pointed at the fake in this process."""
 
@@ -635,7 +827,7 @@ class LpcEndToEnd(unittest.TestCase):
             self.assertEqual((w["handle"], w["api"]), ("lpqa_fake", False))          # the cached account, said plainly
             self.assertIn("not answering", w["note"])
             r = self.lpc(api, "gen", "image", "x", "--json", "-o", os.path.join(self.home, "down.png"))
-            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+            self.assertEqual(r.returncode, 4, r.stdout + r.stderr)      # api_unavailable: signed in, credits off (OFF-09/11)
             self.assertIn("not answering", self.js(r)["error"]["message"])
             api.set_mode("signed_out")
             w = self.js(self.lpc(api, "whoami", "--json"))

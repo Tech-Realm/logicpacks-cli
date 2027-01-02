@@ -8,7 +8,7 @@
   lpc push               push the folder to GitHub (makes the repo when missing)
   lpc share              a link to this folder's workspace for a friend
   lpc connect cloudflare|github|ls|rm   your own Cloudflare / GitHub, kept in the local key store
-  lpc keys own add|ls|rm PROVIDER   your own provider keys (OpenAI, Replicate, Vast, ...) in the local vault, never shown
+  lpc keys add|ls|rm PROVIDER       your own provider keys (OpenAI, Replicate, Vast, ...) in the local vault, never shown
   lpc gen image|video PROMPT
   lpc mail [DIR]         the Email workspace: inbox, read, reply, send (with a confirm); lpc mail --help
   lpc doctor             what this computer has: binaries, keys (never shown), tools, ports, the LogicPacks API
@@ -31,7 +31,7 @@ Options for every command: --json (one JSON object on stdout), --yes (accept con
 import os
 import sys
 
-from . import out
+from . import out, preflight
 
 COMMANDS = ("code", "creative", "gpu", "deploy", "push", "share", "connect", "gen", "doctor", "update", "stop", "version", "hub",
             "login", "logout", "whoami", "credits", "init", "spaces", "note", "agent-help", "tool", "mail", "keys")
@@ -154,7 +154,7 @@ def main(argv=None):
     out.fix_nul_stdin()
     out.set_argv(argv)
     argv = out.strip_globals(argv)
-    name, fn, rest = _route(argv)
+    name, fn, rest = preflight.guard(*_route(argv))  # owner-wire: M0 (lp/lpc/preflight.py: bad options fail before any server starts)
     return out.run(name, fn, rest)
 
 

@@ -8,23 +8,20 @@ never reaches lpmail:
      ~/.ssh, ~/.aws, ~/.gnupg, ~/.azure, ~/.kube, ~/.config/gcloud, ~/.config/gh, ~/.docker/config.json, ~/.netrc, ~/.pypirc,
      ~/.npmrc, ~/.git-credentials (~ is %USERPROFILE% on Windows; there %APPDATA%\\gcloud and %APPDATA%\\GitHub CLI too),
      the LogicPacks home (LP_HOME, ~/.logicpacks) except its mail/ and spaces/ folders, and
-     the shared secret-file rules (is_secret below: the GPU file selector's) (.env*, *.pem/*.key/*.p12/*.pfx, id_rsa..., tfstate,
+     the shared secret rules of lp.gpurent.link.filesel.is_secret (.env*, *.pem/*.key/*.p12/*.pfx, id_rsa..., tfstate,
      credentials files, vaults, keychains, anywhere), plus id_* and *.ppk/*.jks/*.keystore;
   2. a hard link (st_nlink > 1) to a file in those home folders is refused;
-  3. the content (whole file up to 1 MB, else its first and last 256 KB: scan_bytes) is scanned with lp.secretpat
+  3. the content (whole file up to 1 MB, else its first and last 256 KB: filesel.scan_bytes) is scanned with lp.secretpat
      for private key blocks and live-looking tokens.
 A refusal is exit 13 (forbidden). The one way past it: `--with-secrets PATH` naming that exact file, honoured only for a
 person at a terminal (never with --json, --no-input, without a TTY, or for lpmail's agent route), after a typed yes that
---yes does not answer. lpmail 0.1.1 and later check the same places again on the files they read (the agent's
-draft attachments included); lpmail 0.1.0 did not, so there this was the only check.
+--yes does not answer. lpmail (attach_policy.rs) checks the same places again on the bytes it reads.
 Nothing here prints or returns file content.
 """
 import os
 import re
 import stat
 import sys
-
-from lp import secretpat
 
 from . import out
 
@@ -38,198 +35,6 @@ _LP_SECRET = re.compile(r"(vault|keys|keyd|identity|auth|consent|token|session|c
 _KEY_NAME = re.compile(r"(?:id_.+|.*\.(?:pem|key|p12|pfx|ppk|jks|keystore))")
 _FOLD = sys.platform == "darwin" or sys.platform.startswith("win")
 LP_WALK_CAP = 2000
-
-
-# ------------------------------------------------------------------ the secret-file rules
-# The same rules as the GPU file selector's (lp/gpurent/link/filesel.py on the 1.1.2 line: is_secret, scan_bytes,
-# home_secret_inodes), carried here so lpc mail behaves the same without that package. Keep the two in step.
-SCAN_WHOLE = 1024 * 1024        # files up to this size are scanned whole
-SCAN_EDGE = 256 * 1024          # bigger files: their first and last SCAN_EDGE bytes
-
-_DIR_REASONS = {
-    ".ssh": "ssh-dir", ".gnupg": "gpg-dir", ".logicpacks": "logicpacks-dir", ".lpc": "lpc-dir",
-    ".aws": "cloud-creds", "gcloud": "cloud-creds", ".azure": "cloud-creds", ".kube": "cloud-creds",
-}
-_NAME_REASONS = {
-    ".npmrc": "token-file", ".pypirc": "token-file", ".netrc": "token-file", "_netrc": "token-file",
-    ".git-credentials": "token-file", ".pgpass": "token-file", ".htpasswd": "token-file", ".dockercfg": "token-file",
-    "credentials": "cloud-creds", "vault.bin": "vault", ".vault_pass": "vault", ".vault-password": "vault",
-    "gpu-access.md": "gpu-note", ".my.cnf": "token-file", ".s3cfg": "cloud-creds", ".vault-token": "vault",
-    "rclone.conf": "cloud-creds",
-}
-_DATA_EXT = r"(?:json|ya?ml|toml|ini|xml|cfg|conf|txt|csv|env|properties)"
-_NAME_RULES = [(re.compile(rx, re.S), why) for rx, why in (
-    (r"\.env.*", "env-file"),                                # .env, .env.local, .envrc (templates: SHARED_TEMPLATES)
-    (r".*\.env", "env-file"),                                # prod.env
-    (r".*\.(?:pem|key|ppk)", "private-key"),
-    (r"id_(?:rsa|ed25519|ecdsa|dsa)(?:[._-].*)?", "private-key"),
-    (r".*\.(?:p12|pfx|jks|keystore)", "cert-bundle"),
-    (r".*credentials.*\." + _DATA_EXT, "cloud-creds"),
-    (r"service[-_]?account.*\.json", "cloud-creds"),
-    (r"client[-_]?secret.*\.json", "cloud-creds"),
-    (r"secrets?\." + _DATA_EXT, "secrets-file"),
-    (r"(?:logicpacks-vault.*|.*\.vault|vault\.(?:bin|enc|db|json|ya?ml)|.*\.kdbx)", "vault"),
-    (r".*\.tfstate(?:\..*)?", "tfstate"),
-    (r".*\.keychain(?:-db)?", "keychain"),
-)]
-_PATH_REASONS = {(".docker", "config.json"): "token-file", ("gh", "hosts.yml"): "token-file"}
-# editor / manual backups keep the secret and lose the suffix: stripped (repeatedly) before matching
-_BACKUP_SUFFIXES = ("~", ".bak", ".orig", ".old", ".save", ".backup", ".swp", ".swo", ".swx", ".tmp")
-_SWAP = (".swp", ".swo", ".swx")
-
-
-def _candidates(name):
-    """Lowercased forms of one path part to match: trailing/leading spaces and dots, backup suffixes (~ .bak .orig .old .save
-    .swp ...) and emacs #autosave# marks taken off until nothing changes; a vim swap's leading dot (.id_rsa.swp); each line of
-    a name with a newline in it."""
-    out = set()
-    todo = [name.lower()]
-    todo += [x for x in todo[0].splitlines() if x]
-    for n in todo:
-        swap = False
-        while True:
-            m = n.strip(" \t\r\n\v\f")
-            m = m.rstrip(".") if m.strip(".") else m
-            if len(m) > 2 and m.startswith("#") and m.endswith("#"):
-                m = m[1:-1]
-            for suf in _BACKUP_SUFFIXES:
-                if m.endswith(suf) and len(m) > len(suf):
-                    swap = swap or suf in _SWAP
-                    m = m[: -len(suf)]
-                    break
-            if m == n:
-                break
-            n = m
-        out.add(n)
-        if swap and n.startswith(".") and len(n) > 1:
-            out.add(n[1:])
-    return out
-
-
-# env templates are meant to be shared: they go when the content scan finds nothing (lead decision, M17)
-SHARED_TEMPLATES = {".env.example", ".env.sample", ".env.template"}
-
-
-def _name_reason(relpath):
-    parts = relpath.split("/")
-    for d in parts:                          # the last part too: a bare ".ssh" (a link target, a folder) is denied
-        for c in _candidates(d):
-            if c in _DIR_REASONS:
-                return _DIR_REASONS[c]
-    parent = parts[-2].lower() if len(parts) >= 2 else ""
-    names = _candidates(parts[-1])
-    for name in names:
-        if name in SHARED_TEMPLATES or name.endswith(".pub"):   # shared templates and public key halves: content decides
-            continue
-        if name in _NAME_REASONS:
-            return _NAME_REASONS[name]
-        if (parent, name) in _PATH_REASONS:
-            return _PATH_REASONS[(parent, name)]
-        for rx, why in _NAME_RULES:
-            if rx.fullmatch(name):
-                return why
-    return None
-
-
-def is_secret(relpath, head=b""):
-    """Reason string if relpath (and the bytes given, e.g. scan_bytes(path)) look like a secret, else None.
-    Scans all of head (whatever the caller passes). Never returns or logs the content."""
-    rel = str(relpath).replace("\\", "/").strip("/")
-    why = _name_reason(rel)
-    if why:
-        return why
-    if head:
-        kind = secretpat.first_kind(head)
-        if kind:
-            return "private-key" if kind == "private-key" else "token-content"
-    return None
-
-
-def _read_n(fd, n):
-    chunks = []
-    while n > 0:
-        b = os.read(fd, n)
-        if not b:
-            break
-        chunks.append(b)
-        n -= len(b)
-    return b"".join(chunks)
-
-
-def _read_head(path):
-    """(bytes to scan, fstat result) of a regular file, opened without following links or blocking on fifos; None if not one.
-    Whole file up to SCAN_WHOLE; bigger: first + last SCAN_EDGE bytes, joined by a newline (a key is never glued across)."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    fd = os.open(path, flags)
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            return None
-        if st.st_size <= SCAN_WHOLE:
-            return _read_n(fd, SCAN_WHOLE + 1), st
-        first = _read_n(fd, SCAN_EDGE)
-        os.lseek(fd, -SCAN_EDGE, os.SEEK_END)
-        return first + b"\n" + _read_n(fd, SCAN_EDGE), st
-    finally:
-        os.close(fd)
-
-
-# The usual secret places in $HOME, for the hard-link check (only files with st_nlink > 1 are compared, so this runs rarely)
-HOME_SECRET_DIRS = (".ssh", ".aws", ".config/gcloud", ".logicpacks", ".kube", ".gnupg", ".azure", ".docker")
-HOME_SECRET_FILES = (".netrc", ".npmrc", ".pypirc", ".git-credentials", ".pgpass", ".my.cnf", ".s3cfg", ".vault-token",
-                     ".config/gh/hosts.yml", ".config/rclone/rclone.conf")
-HOME_WALK_CAP = 5000
-
-
-def home_secret_inodes(home=None, cap=HOME_WALK_CAP):
-    """{(st_dev, st_ino)} of the regular files in the usual secret places under home ($HOME): lstat only, links never
-    followed, at most `cap` entries looked at."""
-    home = home or os.path.expanduser("~")
-    out, seen = set(), 0
-
-    def add(p):
-        try:
-            st = os.lstat(p)
-        except OSError:
-            return
-        if stat.S_ISREG(st.st_mode):
-            out.add((st.st_dev, st.st_ino))
-
-    for rel in HOME_SECRET_FILES:
-        add(os.path.join(home, *rel.split("/")))
-    for rel in HOME_SECRET_DIRS:
-        top = os.path.join(home, *rel.split("/"))
-        if os.path.islink(top) or not os.path.isdir(top):
-            continue
-        stack = [top]
-        while stack and seen < cap:
-            d = stack.pop()
-            try:
-                with os.scandir(d) as it:
-                    for e in it:
-                        seen += 1
-                        if seen > cap:
-                            break
-                        try:
-                            if e.is_dir(follow_symlinks=False):
-                                stack.append(e.path)
-                            elif e.is_file(follow_symlinks=False):
-                                add(e.path)         # os.lstat: DirEntry.stat() has no st_ino/st_dev on Windows
-                        except OSError:
-                            pass
-            except OSError:
-                pass
-    return out
-
-
-def scan_bytes(path):
-    """The bytes the secret scan looks at for the file at path (pass them to is_secret / pull_reason as head): the whole file up
-    to 1 MB, else its first + last 256 KB. Never follows a final symlink, never blocks on a fifo; OSError if it is not a regular
-    file or can't be read."""
-    got = _read_head(path)
-    if got is None:
-        raise OSError("not a regular file: %s" % path)
-    return got[0]
 
 
 class Refused(Exception):
@@ -262,11 +67,6 @@ def _homes():
     return home, [home, os.path.realpath(home)], both
 
 
-def _appdata():
-    a = os.environ.get("APPDATA")
-    return [a, os.path.realpath(a)] if a and os.path.isabs(a) else []
-
-
 def _split_homes(home, lp_homes):
     if home is None:
         _h, homes, lp_homes = _homes()
@@ -274,9 +74,14 @@ def _split_homes(home, lp_homes):
     return [home], list(lp_homes or ())
 
 
+def _appdata():
+    a = os.environ.get("APPDATA")
+    return [a, os.path.realpath(a)] if a and os.path.isabs(a) else []
+
+
 def _place_reason(path, homes, lp_homes, mail_state=LP_MAIL_STATE, appdata=None):
-    """(reason or None, the path inside a LogicPacks home's mail/ or spaces/ or None): the home key folders and files
-    (and the %APPDATA% ones on Windows) and the LogicPacks home, by place only."""
+    """(reason or None, the path inside a LogicPacks home's mail/ or spaces/ or None): the home key folders and files and
+    the LogicPacks home, by place only."""
     for h in homes:
         r = _rel(path, h)
         if r:
@@ -305,13 +110,14 @@ def name_reason(path, home=None, lp_homes=None):
     """Why this path (absolute) is never mailed, by its name and place only, or None. No disk access."""
     appdata = _appdata() if home is None else ()
     homes, lp_homes = _split_homes(home, lp_homes)
+    from lp.gpurent.link import filesel
     why, inside = _place_reason(path, homes, lp_homes, appdata=appdata)
     if why:
         return why
     check = inside        # mail/ or spaces/: the usual name rules below, on the part inside the home
     if check is None:
         check = os.path.abspath(path).replace("\\", "/").lstrip("/")
-    why = is_secret(check)
+    why = filesel.is_secret(check)
     if why:
         return "a key or sign-in file (%s)" % why
     base = os.path.basename(path).lower()
@@ -344,6 +150,8 @@ def _lp_secret_inodes(lp_homes):
 
 def check(path):
     """The real path of a file that may be mailed; Refused(reason) if not; OSError if it is not a readable regular file."""
+    from lp import secretpat
+    from lp.gpurent.link import filesel
     home, _homes_, lp_homes = _homes()
     given = os.path.abspath(path)
     why = name_reason(given)
@@ -357,9 +165,9 @@ def check(path):
         raise OSError("not a regular file: %s" % path)
     if st.st_nlink > 1:
         ino = (st.st_dev, st.st_ino)
-        if ino in home_secret_inodes(home) or ino in _lp_secret_inodes(lp_homes):
+        if ino in filesel.home_secret_inodes(home) or ino in _lp_secret_inodes(lp_homes):
             raise Refused("a hard link to a key or sign-in file")
-    kind = secretpat.first_kind(scan_bytes(real))
+    kind = secretpat.first_kind(filesel.scan_bytes(real))
     if kind:
         raise Refused("it holds a private key" if kind == "private-key" else "it holds a live-looking token (%s)" % kind)
     return real
@@ -497,7 +305,7 @@ def check_dest(path):
         return real
     if not stat.S_ISREG(st.st_mode):
         raise Refused("not a regular file")
-    if st.st_mode & 0o111:   # lpc-posix-ok: on Windows os.lstat sets these bits for .exe/.bat/.cmd/.com, so it refuses those there too
+    if st.st_mode & 0o111:   # lpc-posix-ok: on Windows os.lstat sets the x bits for .exe/.bat/.cmd/.com, the same refusal
         raise Refused("an executable file")
     return real
 

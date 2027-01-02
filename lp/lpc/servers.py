@@ -212,15 +212,161 @@ def open_url(url, no_open=False):
         return False
 
 
-def stop(folder=None, kind=None, all_=False):
-    """Stop servers: of `folder` (every kind, or `kind`), or all of them. Returns the stopped entries."""
+# ---------------------------------------------------------------- lpc stop: every kind, not only the registry
+# Kinds `lpc stop` knows. code and mail are in the registry (this file); the others keep their own state:
+#   creative  m70 started by `lpc creative` writes LP_HOME/creative/<id>/server.json (lp/lpc/cmd_creative.py)
+#   hub       `lpws hub` writes <hub dir>/hub.json (lp/lpc/cmd_hub.py; stopped there)
+#   creative, jupyter started BY the hub: <hub dir>/ws/<folder>-<hash>/<kind>/server.json ("by": "hub")
+#   code      started by the hub (or an older lpc): lpws's own LP_HOME/ws/<hash>/server.json
+#   spaces    the Spaces page server: LP_HOME/run/spaces-api.json (one per LP_HOME, like the hub: --all only)
+STOP_KINDS = ("hub", "code", "creative", "mail", "spaces", "jupyter")
+
+
+def _json_file(p):
+    try:
+        with open(p, "rb") as f:
+            return _json_file_text(f.read())
+    except OSError:
+        return None
+
+
+def _json_file_text(t):
+    import json
+    try:
+        v = json.loads(t or b"{}")
+    except ValueError:
+        return None
+    return v if isinstance(v, dict) else None
+
+
+def _subdirs(d):
+    try:
+        return [os.path.join(d, n) for n in sorted(os.listdir(d)) if os.path.isdir(os.path.join(d, n))]
+    except OSError:
+        return []
+
+
+def _answers(port, path="/", timeout=0.5):
+    """Something serves HTTP on 127.0.0.1:port (any status): the pid in a state file is still that server, not a reused pid."""
+    try:
+        return bool(port) and registry.http_get(int(port), path, timeout=timeout)[0] != 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _live(v, path="/"):
+    return isinstance(v, dict) and registry.pid_alive(v.get("pid")) and _answers(v.get("port"), path)
+
+
+def discovered():
+    """Live local servers that are not in lpc's registry: Creative Studio (m70's own state), the hub's children (creative,
+    jupyter, ...), lpws servers the hub started, the Spaces page server. Each {kind, folder, pid, port, _file, ...}."""
     out = []
+    home = paths.home()
+    for d in _subdirs(os.path.join(home, "creative")):               # `lpc creative DIR`
+        f = os.path.join(d, "server.json")
+        v = _json_file(f)
+        if _live(v, "/api/health"):
+            out.append({"kind": "creative", "folder": v.get("root"), "pid": v["pid"], "port": v.get("port"), "_file": f})
+    for hd in paths.hub_dirs():                                      # children `lpws hub` started (creative, jupyter)
+        for fd in _subdirs(os.path.join(hd, "ws")):
+            for kd in _subdirs(fd):
+                f = os.path.join(kd, "server.json")
+                v = _json_file(f)
+                if _live(v):
+                    e = {"kind": v.get("server") or os.path.basename(kd), "folder": v.get("root"), "pid": v["pid"],
+                         "port": v.get("port"), "_file": f, "group": True, "by": "hub"}
+                    if e["kind"] == "code":                          # an lpws: its clean stop first on Windows too
+                        e.update(state=kd, bin=binaries.cached("lpws"))
+                    out.append(e)
+    for d in _subdirs(os.path.join(home, "ws")):                     # lpws local servers (the hub's code children)
+        if os.path.basename(d).startswith("share-"):
+            continue                                                 # `lpc share` runs and stops its own (lp/lpc/share.py)
+        f = os.path.join(d, "server.json")
+        v = _json_file(f)
+        if v and v.get("engine", "lpws") == "lpws" and _live(v, "/healthz"):
+            out.append({"kind": "code", "folder": v.get("root"), "pid": v["pid"], "port": v.get("port"), "_file": f,
+                        "state": d, "bin": binaries.cached("lpws")})
+    f = os.path.join(home, "run", "spaces-api.json")                  # the Spaces page server (lp/lpc/spaces_api.py)
+    v = _json_file(f)
+    if _live(v, "/healthz"):                                         # _file: a hard kill (Windows) leaves it behind otherwise
+        out.append({"kind": "spaces", "folder": home, "pid": v["pid"], "port": v.get("port"), "global": True, "_file": f})
+    return out
+
+
+def _drop(f, pid):
+    """Remove a server's state file when it still names the process we stopped (the server skips that on a hard kill)."""
+    v = _json_file(f) if f else None
+    if v is not None and str(v.get("pid")) == str(pid):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+
+
+def stop_discovered(e, wait=3.0):
+    """Stop one entry of discovered(): lpws is asked to stop itself first on Windows, then the whole process tree ends
+    (taskkill /T on Windows; SIGTERM then SIGKILL on POSIX, to the process group for the hub's children)."""
+    pid = e.get("pid")
+    if not registry.pid_alive(pid):
+        return False
+    if paths.IS_WIN and e.get("kind") == "code" and e.get("bin") and registry.clean_stop(e, wait):
+        pass
+    else:
+        registry.kill_tree(pid, wait, group=bool(e.get("group")))
+    _drop(e.get("_file"), pid)
+    return True
+
+
+SELF_REASON = "this lpc runs inside it (a terminal of that server): stop it from another terminal or close it in its page"
+
+
+def _each(fn, items):
+    """fn(item) for every item at once (each stop waits up to a few seconds for its server; one after another adds up on
+    Windows), results in the items' order."""
+    items = list(items)
+    if len(items) < 2:
+        return [fn(x) for x in items]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, len(items))) as ex:
+        return list(ex.map(fn, items))
+
+
+def stop(folder=None, kind=None, all_=False, skipped=None):
+    """Stop servers: of `folder` (every kind, or `kind`), or all of them. Returns the stopped entries. Registry servers
+    (code, mail) first, then the rest lpc or the hub started (discovered()); the hub itself is cmd_hub.stop_hub().
+    A server this lpc runs inside (registry.holds_me) is left running and goes into `skipped` (a list) with a reason."""
+    out = []
+    mine = registry.ancestors()
     want = None if all_ else registry.folder_of(folder or ".")
-    for e in registry.entries():
-        if want and e.get("folder") != want:
+
+    held = set()
+
+    def keep_or_skip(e, group=False):
+        if str(e.get("pid")) in held:
+            return False
+        if registry.holds_me(e.get("pid"), group, mine):
+            held.add(str(e.get("pid")))
+            if skipped is not None:
+                skipped.append(dict(e, reason=SELF_REASON))
+            return False
+        return True
+    todo = [e for e in registry.entries() if not (want and e.get("folder") != want) and not (kind and e.get("kind") != kind)
+            and keep_or_skip(e)]
+    out += [e for e, ok in zip(todo, _each(registry.stop_entry, todo)) if ok]
+    done = {str(e.get("pid")) for e in todo}
+    wantn = registry.norm_path(want) if want else None
+    todo = []
+    for e in discovered():
+        if str(e.get("pid")) in done:
             continue
         if kind and e.get("kind") != kind:
             continue
-        if registry.stop_entry(e):
-            out.append(e)
+        if wantn and (e.get("global") or registry.norm_path(e.get("folder")) != wantn):
+            continue
+        if not keep_or_skip(e, bool(e.get("group"))):
+            continue
+        done.add(str(e.get("pid")))
+        todo.append(e)
+    out += [e for e, ok in zip(todo, _each(stop_discovered, todo)) if ok]
     return out

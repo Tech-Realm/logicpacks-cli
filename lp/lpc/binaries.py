@@ -25,9 +25,11 @@ NAMES = ("lpws", "m70", "cloudflared", "lpmail")
 
 
 class BinError(Exception):
+    """network=True: the download server could not be reached (lpc's exit 12), not a bad or tampered file."""
+
     def __init__(self, message, network=False):
-        Exception.__init__(self, message)
-        self.network = network          # the manifest or a file could not be fetched (offline, GitHub down), not refused
+        super().__init__(message)
+        self.network = network
 
 
 def os_arch():
@@ -186,17 +188,12 @@ def resolve(name, quiet=False):
         return old[0]
 
 
-# ---- manifest + download (only on install: urllib, hashlib are imported here, never on the fast path) ----
+# ---- manifest + download (only on install: netfetch/urllib/hashlib are imported here, never on the fast path) ----
 
-def _read_url(url, timeout=30):
-    if "://" not in url or url.startswith("file://"):
-        p = url[7:] if url.startswith("file://") else url
-        with open(p, "rb") as f:
-            return f.read()
-    import urllib.request
-    req = urllib.request.Request(url, headers={"User-Agent": "lpc"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+def _read_url(url, timeout=None):
+    """The bytes at `url` (a file path too), through lp/lpc/netfetch.py: short timeouts, plain error words."""
+    from . import netfetch
+    return netfetch.read(url, total=timeout or netfetch.READ_TOTAL_S)
 
 
 def _join(base, url):
@@ -224,58 +221,36 @@ def check_manifest(m):
             raise BinError("bad manifest entry %s: sha256 must be 64 hex characters" % k)
 
 
+OFFLINE_NOTE = "Binaries already on this computer keep working; try again when the download server answers"
+
+
 def fetch_manifest(ver=None):
+    from . import netfetch
     url = manifest_url(ver)
     try:
-        m = json.loads(_read_url(url, timeout=15))
-    except BinError:
-        raise
-    except Exception as e:
-        raise BinError("cannot read the binaries manifest %s: %s" % (url, e), network=True)
+        raw = _read_url(url)
+    except netfetch.NetError as e:
+        if e.network:
+            raise BinError("cannot get the binaries manifest: %s. %s" % (e, OFFLINE_NOTE), network=True)
+        raise BinError("cannot read the binaries manifest %s: %s" % (url, e))
+    try:
+        m = json.loads(raw)
+    except ValueError:
+        raise BinError("the binaries manifest at %s is not valid JSON" % netfetch.host_of(url))
     check_manifest(m)
     return m, url
 
 
 def download_verified(url, dest, sha256, size, quiet=True):
-    """Download `url` to `dest` (atomic), refusing it unless size and sha256 match. Returns dest."""
-    import hashlib
-    d = os.path.dirname(dest)
-    os.makedirs(d, exist_ok=True)
-    tmp = dest + ".%d.part" % os.getpid()
-    h = hashlib.sha256()
-    n = 0
+    """Download `url` to `dest` (atomic, resumable), refusing it unless size and sha256 match. Returns dest."""
+    from . import netfetch
     try:
-        if "://" not in url or url.startswith("file://"):
-            src = open(url[7:] if url.startswith("file://") else url, "rb")
-        else:
-            import urllib.request
-            src = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "lpc"}), timeout=60)
-        with src, open(tmp, "wb") as out:
-            while True:
-                b = src.read(1 << 16)
-                if not b:
-                    break
-                n += len(b)
-                if n > size:
-                    raise BinError("refused %s: larger than the manifest says (%d bytes)" % (os.path.basename(dest), size))
-                h.update(b)
-                out.write(b)
-        if n != size:
-            raise BinError("refused %s: %d bytes, the manifest says %d" % (os.path.basename(dest), n, size))
-        if h.hexdigest() != sha256.lower():
-            raise BinError("refused %s: sha256 does not match the manifest (download tampered or broken); nothing installed"
-                           % os.path.basename(dest))
-        if not paths.IS_WIN:
-            os.chmod(tmp, 0o755)
-        os.replace(tmp, dest)
-    except BinError:
-        raise
-    except Exception as e:
-        raise BinError("cannot download %s: %s" % (url, e), network=True)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-    return dest
+        return netfetch.download(url, dest, sha256, size, mode=None if paths.IS_WIN else 0o755)
+    except netfetch.NetError as e:
+        if e.network:
+            raise BinError("cannot download %s: %s. A second try resumes where this one stopped"
+                           % (os.path.basename(dest), e), network=True)
+        raise BinError(str(e))
 
 
 def install(name, ver=None, quiet=False, manifest=None):

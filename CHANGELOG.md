@@ -5,6 +5,13 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.1.2 (2027-01-02)
+
+- `lpc gpu` does more once the GPU is up: `--terminal` opens a terminal on it, `--sync` keeps this folder in live sync both ways, `--note` writes an access note (`GPU-ACCESS.md`) for your agents, and `--move` moves the workspace onto the GPU, with the hub tab following it. Secrets (keys, tokens, `.env` files) stay on your computer in every mode unless you name a file with `--with-secrets`.
+- `lpc gen` now exits 4 (`api_unavailable`) when you are signed in and the LogicPacks API is unreachable; it was 3. The message says credits are off for now and names `lpc keys add <provider>` for your own key. Scripts that check the exit code may need an update.
+- An upgraded `lpc` fetches the native parts it pins (binaries 0.1.1) on its next command; offline, the ones already installed keep working, with a one-line note.
+- Correction to the 1.1.0 notes: `pipx install logicpacks` gives you `lpc` and `logicpacks` (the `lp` CLI); there is no bare `lp` command, since CUPS already has one. `python -m lp` also works.
+
 ## 1.1.1.1 (2027-01-02)
 
 - Security: `lpc mail` no longer attaches or saves secret files (ssh keys, credentials, .env); an agent can't be tricked into sending them. A refused file stops the command with exit 13 before anything is sent or drafted. `lpc mail save` no longer writes an attachment into key folders, shell startup files or other places where a file runs by itself. To mail one such file on purpose, a person at a terminal can name it with `--with-secrets FILE` and type yes.

@@ -24,7 +24,10 @@ It runs pinned snapcraft 8.x and core24 revisions (SHA3-384 checked) with `--des
 and runs `lpc --version`, `logicpacks --version`, `lpc agent-help --json` and `lpc --help` the way snap-exec starts
 them, in `ubuntu:24.04` (no host Python), `debian:12` and `fedora:41`. `all` instead of `snap` also packs the
 Chocolatey package. Output: `lpc_<v>_amd64.snap`, `SHA256SUMS`, `logs/`. arm64 needs remote-build (or pinned arm64
-revisions on an arm64 host).
+revisions on an arm64 host). Emulating arm64 on an amd64 docker host is not the cheap way: the host needs qemu-user
+binfmt handlers registered (a kernel-wide setting for every container on it, e.g. `docker run --privileged
+tonistiigi/binfmt --install arm64`), arm64 snapcraft/core24 revisions pinned here, and a python part build under
+qemu runs many times slower. Use `snapcraft remote-build` (Launchpad builds amd64 + arm64 natively) at release.
 
 Why the repo root: snapcraft 8 with core24 builds in an isolated instance and mounts only the project folder
 (the folder that holds `snap/snapcraft.yaml`) at `/root/project`; `remote-build` uploads only that folder too.

@@ -70,8 +70,12 @@ def _scalar(text, where):
     return t
 
 
-def parse_yaml_subset(text, name="yaml"):
-    """Parse block mappings / block lists / scalars. Raises ManifestError on anything outside the subset."""
+def parse_yaml_subset(text, name="yaml", scalar=None):
+    """Parse block mappings / block lists / scalars. Raises ManifestError on anything outside the subset.
+
+    scalar(text, where) turns one scalar into a value (default _scalar: every scalar is a string); validate_offline.py
+    passes one that types plain scalars the YAML 1.2 core way (true -> bool, 1.10 -> float) for schema checks."""
+    _scalar_fn = scalar or _scalar
     lines = []
     for n, raw in enumerate(text.splitlines(), 1):
         if "\t" in raw[: len(raw) - len(raw.lstrip())]:
@@ -105,7 +109,7 @@ def parse_yaml_subset(text, name="yaml"):
                 raise ManifestError("%s: duplicate key %s" % (where, key))
             i += 1
             if rest.strip() and not rest.strip().startswith("#"):
-                out[key] = _scalar(rest, where)
+                out[key] = _scalar_fn(rest, where)
             elif i < len(lines) and (lines[i][0] > indent or (lines[i][0] == indent and lines[i][1].startswith("- "))):
                 out[key], i = block(i, lines[i][0])
             else:
@@ -127,7 +131,7 @@ def parse_yaml_subset(text, name="yaml"):
                 item, i = mapping(i, indent + 2)
                 out.append(item)
             else:
-                out.append(_scalar(body, where))
+                out.append(_scalar_fn(body, where))
                 i += 1
         return out, i
 

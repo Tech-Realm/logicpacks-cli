@@ -365,8 +365,10 @@ def fail_from(e):
     from . import out
     msg = scrub(e)
     name = out.NAME.get(getattr(e, "code", 1) or 1, "error")
-    hint = None
-    if "not connected" in msg:
+    hint = getattr(e, "hint", None)
+    if hint:
+        pass
+    elif "not connected" in msg:
         hint = "lpc connect %s" % ("github" if "GitHub" in msg else "cloudflare")
     elif name == "forbidden" and "secret" in msg:
         hint = "keep secrets in .env (never uploaded or pushed)"

@@ -60,7 +60,7 @@ stop this folder's Creative Studio
 .RE
 .TP
 \fBlpc\fR \fBmail\fR
-\fBopen\fR|\fBadd\fR|\fBaccounts\fR|\fBpresets\fR|\fBremove\fR|\fBfolders\fR|\fBls\fR|\fBread\fR|\fBsearch\fR|\fBsave\fR|\fBsummarise\fR|\fBsend\fR|\fBdraft\fR|\fBdrafts\fR|\fBtools\fR
+\fBopen\fR|\fBadd\fR|\fBaccounts\fR|\fBpresets\fR|\fBremove\fR|\fBfolders\fR|\fBls\fR|\fBread\fR|\fBsearch\fR|\fBsave\fR|\fBsummarise\fR|\fBsend\fR|\fBdraft\fR|\fBdrafts\fR|\fBpick\fR|\fBpicks\fR|\fBtools\fR
 the email workspace: IMAP/SMTP (app password) or OAuth sign\-in, read, search,
 reply, send with a confirm; passwords only in the LogicPacks vault. Every
 subcommand takes \-\-account EMAIL|ID.
@@ -282,8 +282,7 @@ show what would be sent and remember it; needed before a non\-interactive
 \-\-yes send
 .TP
 \fB\-\-with\-secrets\fR \fIFILE\fR
-a person at a terminal mails this one key\-looking file anyway (typed yes;
-never with \-\-json)
+a person at a terminal mails this one key\-looking file anyway (typed yes)
 .RE
 .TP
 \fBlpc\fR \fBmail\fR \fBdraft\fR
@@ -327,12 +326,31 @@ with \-\-reply\-to: reply to everyone
 forward this message UID
 .TP
 \fB\-\-with\-secrets\fR \fIFILE\fR
-a person at a terminal mails this one key\-looking file anyway (typed yes;
-never with \-\-json)
+a person at a terminal mails this one key\-looking file anyway (typed yes)
 .RE
 .TP
 \fBlpc\fR \fBmail\fR \fBdrafts\fR
 drafts waiting for a confirm.
+.RS
+.TP
+\fB\-\-account\fR \fIACCOUNT\fR
+which mail account (default: the first)
+.RE
+.TP
+\fBlpc\fR \fBmail\fR \fBpick\fR \fIFILE\fR
+a person lets the AI agent attach one file from outside the workspace (terminal
+only; asks).
+.RS
+.TP
+\fIFILE\fR
+the file the agent may attach (for 12 hours)
+.TP
+\fB\-\-account\fR \fIACCOUNT\fR
+which mail account (default: the first)
+.RE
+.TP
+\fBlpc\fR \fBmail\fR \fBpicks\fR
+files picked for the agent: pick token, name, size.
 .RS
 .TP
 \fB\-\-account\fR \fIACCOUNT\fR
@@ -349,12 +367,12 @@ which mail account (default: the first)
 .RE
 .TP
 \fBlpc\fR \fBgpu\fR [\fIGPU\fR |
-\fBls\fR|\fBstop\fR|\fBssh\fR|\fBprices\fR|\fBconnect\fR]
+\fBls\fR|\fBstop\fR|\fBssh\fR|\fBsync\fR|\fBprices\fR|\fBconnect\fR]
 rent a GPU with your own provider key (or LogicPacks credits) and open a
 terminal on it; on exit it asks to stop the machine and shows the cost so far.
 Anything after \-\- runs on the GPU (its output is printed), then the GPU stops
-unless \-\-keep. The options above are for renting; ls, stop, ssh, prices and
-connect take only their own.
+unless \-\-keep. The options above are for renting; ls, stop, ssh, sync, prices
+and connect take only their own.
 .RS
 .TP
 \fIGPU\fR
@@ -387,7 +405,29 @@ disk GB (default 30)
 show the terminal in the hub's Terminal tile instead of here
 .TP
 \fB\-\-keep\fR
-with \-\- COMMAND: leave the GPU running afterwards
+with \-\- COMMAND or \-\-json: leave the GPU running afterwards
+.TP
+\fB\-\-terminal\fR
+a terminal on the GPU (the menu's default)
+.TP
+\fB\-\-sync\fR
+copy this folder to ~/<folder> on the GPU, open the terminal in it, sync both
+ways
+.TP
+\fB\-\-note\fR
+write GPU\-ACCESS.md and .lpc/gpu.json here, open no terminal
+.TP
+\fB\-\-move\fR
+move this workspace (files and agent chats) to the GPU; the hub tab follows it
+.TP
+\fB\-\-with\-secrets\fR \fIPATH\fR
+also copy this file although it looks secret
+.TP
+\fB\-\-bring\-back\fR
+bring the changes back before the stop without asking
+.TP
+\fB\-\-no\-bring\-back\fR
+stop without bringing changes back
 .TP
 \fBlpc\fR \fBgpu\fR \fBls\fR
 running rentals (also after a crash): id, card, $/h, cost so far, when it
@@ -407,6 +447,12 @@ the rental id (gpu\-...)
 .TP
 \fB\-\-all\fR
 stop every GPU this computer rented
+.TP
+\fB\-\-bring\-back\fR
+bring the changes back before the stop without asking
+.TP
+\fB\-\-no\-bring\-back\fR
+stop without bringing changes back
 .RE
 .TP
 \fBlpc\fR \fBgpu\fR \fBssh\fR \fIID\fR
@@ -418,6 +464,23 @@ the rental id (gpu\-...)
 .TP
 \fB\-\-ask\-stop\fR
 ask "Stop the GPU?" when the terminal ends (the hub tile uses this)
+.RE
+.TP
+\fBlpc\fR \fBgpu\fR \fBsync\fR \fIID\fR
+copy this folder up and the GPU's changes back (both ways by default).
+.RS
+.TP
+\fIID\fR
+the rental id (gpu\-...)
+.TP
+\fB\-\-push\fR
+only this folder to the GPU
+.TP
+\fB\-\-pull\fR
+only the GPU to this folder
+.TP
+\fB\-\-with\-secrets\fR \fIPATH\fR
+also copy this file although it looks secret
 .RE
 .TP
 \fBlpc\fR \fBgpu\fR \fBprices\fR [\fIGPU\fR]
@@ -465,6 +528,9 @@ attach this host on one of your Cloudflare zones
 .TP
 \fB\-\-branch\fR \fIBRANCH\fR
 Pages branch (main = production)
+.TP
+\fB\-\-preview\fR
+a per\-branch preview URL; never touches production
 .TP
 \fB\-\-replace\fR
 point an existing DNS record at this deploy (never done without it)
@@ -849,7 +915,7 @@ the same as \-\-no\-open
 .RE
 .TP
 \fBlpc\fR \fBspaces\fR
-\fBls\fR|\fBnew\fR|\fBopen\fR|\fBsearch\fR|\fBserve\fR|\fBstop\fR|\fBclaim\fR|\fBimport\-check\fR
+\fBls\fR|\fBnew\fR|\fBopen\fR|\fBsearch\fR|\fBserve\fR|\fBstop\fR|\fBclaim\fR|\fBimport\-check\fR|\fBimport\fR
 your spaces (notebooks; the same ledgers as lp and the Mac app), local first.
 .RS
 .TP
@@ -968,10 +1034,36 @@ sample paths per issue
 \fB\-\-no\-api\fR
 do not ask the LogicPacks API
 .RE
+.TP
+\fBlpc\fR \fBspaces\fR \fBimport\fR
+copy a notes folder into its own space, lossless and idempotent.
+.RS
+.TP
+\fB\-\-from\fR \fIKIND\fR
+where the notes come from: cherry
+.TP
+\fB\-\-source\fR \fIDIR\fR
+the notes folder (default LPC_NOTES_DIR)
+.TP
+\fB\-\-name\fR \fISLUG\fR
+the space to import into (default cherry)
+.TP
+\fB\-\-dry\-run\fR
+report only; write nothing
+.TP
+\fB\-\-into\fR \fILP_HOME\fR
+write into this LogicPacks home
+.TP
+\fB\-\-limit\fR \fIN\fR
+sample paths per leftover class
+.TP
+\fB\-\-no\-git\fR
+do not commit the import in the space's git
+.RE
 .RE
 .TP
-\fBlpc\fR \fBkeys\fR \fBown\fR
-your own AI and provider keys (lpc keys own providers lists them) in this
+\fBlpc\fR \fBkeys\fR \fBls\fR|\fBadd\fR|\fBrm\fR|\fBproviders\fR|\fBown\fR
+your own AI and provider keys (lpc keys providers lists them) in this
 computer's vault; never printed.
 .RS
 .TP
@@ -984,8 +1076,31 @@ add: read the key from this environment variable
 \fB\-\-no\-check\fR
 add: skip the provider's free key check
 .TP
+\fBlpc\fR \fBkeys\fR \fBls\fR
+the keys here (masked) and what each one serves.
+.TP
+\fBlpc\fR \fBkeys\fR \fBadd\fR \fIPROVIDER\fR
+keep a provider key (asked for hidden; or \-\-stdin / \-\-from\-env).
+.RS
+.TP
+\fIPROVIDER\fR
+the provider (lpc keys providers lists them)
+.RE
+.TP
+\fBlpc\fR \fBkeys\fR \fBrm\fR \fIPROVIDER\fR
+forget a provider key on this computer (asks).
+.RS
+.TP
+\fIPROVIDER\fR
+the provider
+.RE
+.TP
+\fBlpc\fR \fBkeys\fR \fBproviders\fR
+what you can bring a key for.
+.TP
 \fBlpc\fR \fBkeys\fR \fBown\fR \fIACTION\fR [\fIPROVIDER\fR]
-ls | add PROVIDER | rm PROVIDER | providers.
+the same as lpc keys ... (older form): ls | add PROVIDER | rm PROVIDER |
+providers.
 .RS
 .TP
 \fIACTION\fR
@@ -1122,6 +1237,9 @@ what this computer has: binaries, keys (never shown), tools, ports, the
 LogicPacks API.
 .RS
 .TP
+\fB\-\-timeout\fR \fIS\fR
+seconds for all network checks together (default 1.5)
+.TP
 \fB\-\-fetch\fR
 first download the native parts this lpc pins (sha256\-checked)
 .RE
@@ -1242,8 +1360,15 @@ a remote service (GitHub, Cloudflare, a provider) is unreachable.
 \fB13\fR
 signed in, but the key or role may not do this.
 .TP
+\fB14\fR
+another program named lpc comes first in PATH (the CUPS printer command
+/usr/sbin/lpc).
+.TP
 \fB130\fR
 stopped by Ctrl\-C / SIGINT.
+.TP
+\fB143\fR
+stopped by SIGTERM (SIGHUP: exit 129); what it started was stopped first.
 .PP
 With \-\-json an error is {"ok": false, "error": {"code", "message", "hint"},
 "exit_code": N, "command": NAME}.

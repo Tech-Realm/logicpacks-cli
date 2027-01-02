@@ -81,6 +81,26 @@ def _replace_retry(src, dst, tries=20, delay=0.02):
             time.sleep(min(delay * (2 ** i), 0.25))
 
 
+_TEMP_MAX_AGE = 3600
+
+
+def _sweep_temps(d, base):
+    """Remove .<base>.XXXX.tmp files left by a writer that was killed between create and rename (older than an hour, so a
+    write in progress elsewhere is never touched). Best effort."""
+    pre = "." + base + "."
+    try:
+        names = [n for n in os.listdir(d) if n.startswith(pre) and n.endswith(".tmp")]
+    except OSError:
+        return
+    now = time.time()
+    for n in names:
+        q = os.path.join(d, n)
+        try:
+            st = os.lstat(q)
+            if now - st.st_mtime > _TEMP_MAX_AGE and not os.path.islink(q):
+                os.unlink(q)
+        except OSError:
+            pass
 _WIN_SID = []
 
 
@@ -184,6 +204,7 @@ def write_private(p, data, mode="w"):
         except OSError:
             pass
         raise
+    _sweep_temps(d, base)
     if not IS_WIN:
         try:
             dfd = os.open(d, os.O_RDONLY)
@@ -209,12 +230,87 @@ def save_json(p, obj):
     write_private(p, json.dumps(obj, indent=2, sort_keys=True))
 
 
+# config.json is shared by every lp/lpc process (login, keys, identity, vault, spaces, the hub ...). Most writers do
+# c = config(); c[...] = ...; save_config(c), and two processes doing that at once used to drop each other's change.
+# So config() remembers what it read, and save_config() takes the config lock, reads the file again and writes a
+# three-way merge: only the keys this caller changed (against what it read) are applied over what is on disk now.
+_CFG_READ = {}          # id(dict returned by config()) -> (that dict, a deep copy of what was read)
+_CFG_READ_MAX = 64
+_CFG_MU = __import__("threading").Lock()
+
+
+def config_lock(timeout=None):
+    """The cross-process lock for config.json (re-entrant in one process). Raises filelock.LockTimeout when busy."""
+    from lp.lpc.filelock import FileLock      # lazy: filelock imports LpError from here
+    return FileLock(path("config.json.lock"), timeout=timeout)
+
+
+def _remember(c):
+    import copy
+    snap = copy.deepcopy(c)
+    with _CFG_MU:
+        _CFG_READ.pop(id(c), None)
+        while len(_CFG_READ) >= _CFG_READ_MAX:
+            _CFG_READ.pop(next(iter(_CFG_READ)))
+        _CFG_READ[id(c)] = (c, snap)
+
+
 def config():
-    return load_json(path("config.json"), {}) or {}
+    c = load_json(path("config.json"), {}) or {}
+    if isinstance(c, dict):
+        _remember(c)
+    return c
+
+
+_GONE = object()
+
+
+def merge3(base, mine, theirs):
+    """What `mine` changed against `base`, applied over `theirs` (dicts merge key by key, recursively; anything else:
+    the changed side wins, and `mine` wins when both changed). Returns a new object; inputs are not modified."""
+    if not (isinstance(base, dict) and isinstance(mine, dict) and isinstance(theirs, dict)):
+        return mine
+    out = dict(theirs)
+    for k in set(base) | set(mine):
+        b, m = base.get(k, _GONE), mine.get(k, _GONE)
+        if m == b:
+            continue                                    # untouched here: keep what is on disk (even a delete)
+        if m is _GONE:
+            out.pop(k, None)                            # deleted here
+            continue
+        t = theirs.get(k, _GONE)
+        if isinstance(m, dict) and isinstance(t, dict):
+            out[k] = merge3(b if isinstance(b, dict) else {}, m, t)
+        else:
+            out[k] = m
+    return out
 
 
 def save_config(c):
-    save_json(path("config.json"), c)
+    """Write config.json under the config lock, merged with what other processes wrote since c was read (see above).
+    A dict that did not come from config() is written as it is. c is updated in place to what was written."""
+    with config_lock():
+        with _CFG_MU:
+            seen = _CFG_READ.get(id(c))
+        if seen is not None and seen[0] is c:
+            cur = load_json(path("config.json"), {}) or {}
+            merged = merge3(seen[1], c, cur if isinstance(cur, dict) else {})
+        else:
+            merged = c
+        save_json(path("config.json"), merged)
+    if merged is not c:
+        c.clear()
+        c.update(merged)
+    _remember(c)
+
+
+def update_config(fn):
+    """Read-modify-write config.json under the config lock: fn(c) changes c in place. Returns c."""
+    with config_lock():
+        c = config()
+        fn(c)
+        save_config(c)
+        return c
 
 
 def registry_url():

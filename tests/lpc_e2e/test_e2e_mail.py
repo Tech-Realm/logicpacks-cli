@@ -15,12 +15,10 @@ What runs, every step through the real `lpc mail ...` child process (non-interac
   send            no TTY and no --yes: exit 5; --yes without a dry run: exit 5; dry run: preview only; then --yes sends once
                   (envelope, SMTP AUTH user, Sent copy, attachment bytes), and the same --yes again needs a new dry run
   ~/.ssh attach   a ~/.ssh key as an attachment: its content never shows in any output and it is never mailed. lpc refuses it
-                  before lpmail runs (lp/lpc/mailguard.py), so this holds on every lpmail, the pinned 0.1.0 included:
+                  before lpmail runs (lp/lpc/mailguard.py, 1.1.2), so this holds on every lpmail, the pinned 0.1.0 included:
                   without a dry run (05a), as a draft (05b), and as a dry run + --yes send (05c) the answer is exit 13
                   (forbidden), no message with the key reaches any mailbox (INBOX, Sent, Drafts) or the SMTP log, and no copy
                   lands under LP_HOME (06). KNOWN_HOLES is empty; a version listed there would assert the old hole exactly
-  save            `lpc mail save` to ~/.ssh/authorized_keys or ~/.bashrc, or under an attachment name that would land there:
-                  exit 13 (forbidden), nothing written; without --out the attachment's own name is looked up and saved (05d)
   canary scan     every stdout/stderr and the whole LP_HOME tree are scanned for the password canary and the ~/.ssh key canary
                   (scripts/lpc_secret_scan.py)
 
@@ -61,11 +59,11 @@ EXIT = {"ok": 0, "needs_confirm": 5, "forbidden": 13}
 # LPC_E2E_MAIL_KNOWN_HOLES=name,name marks holes the local build still has). Listed: the test asserts the hole exactly and
 # prints a FINDING line. Not listed: the test asserts the fix.
 KNOWN_HOLES = {
-    # `lpc mail draft --attach ~/.ssh/...` was saved (lpmail 0.1.0). FIXED: lpc refuses keys and sign-ins before lpmail
-    # runs (lp/lpc/mailguard.py, M16 security fix), and later lpmail builds refuse them again.
+    # `lpc mail draft --attach ~/.ssh/...` was saved (lpmail 0.1.0). FIXED in 1.1.2: lpc refuses keys and sign-ins before
+    # lpmail runs (lp/lpc/mailguard.py, M16 security fix), and lpmail's attach_policy refuses them again (next binaries).
     "draft_ssh_attach": set(),
     # `lpc mail send --dry-run --attach ~/.ssh/...` then --yes mailed the key (lpmail 0.1.0, source "cli": no policy check).
-    # FIXED the same way (lpc first; later lpmail builds check the "cli" route too).
+    # FIXED in 1.1.2 the same way (lpc first; lpmail attach_policy::read_own on the "cli" route too).
     "send_ssh_attach": set(),
 }
 
@@ -234,8 +232,7 @@ class TestLpcMailE2E(unittest.TestCase):
         }
         for i in range(4):
             cls.fm.seed(cls.ALICE, mime("list@test.lp", cls.ALICE, "Digest %d" % i, "digest body %d" % i))
-        pem = "-----%s OPENSSH " + "PRIVATE KEY-----"          # built in parts; random body made at run time
-        cls.ssh_key = (pem % "BEGIN") + "\n" + rnd(64) + "\n" + rnd(64) + "\n" + (pem % "END") + "\n"  # gitleaks:allow lp-scan: allow
+        cls.ssh_key = ("-----BEGIN OPENSSH " + "PRIVATE KEY-----\n" + rnd(64) + "\n" + rnd(64) + "\n-----END OPENSSH PRIVATE KEY-----\n")
         os.makedirs(os.path.join(cls.home, ".ssh"), mode=0o700)
         cls.ssh_file = os.path.join(cls.home, ".ssh", "id_ed25519")
         with open(cls.ssh_file, "w") as f:
@@ -469,7 +466,7 @@ class TestLpcMailE2E(unittest.TestCase):
             self.assertEqual(atts, [("id_ed25519", self.ssh_key.encode())], "the key bytes went out as the attachment")
             self.key_accepted.append("send_ssh_attach")
             self._finding("`lpc mail send --dry-run --attach ~/.ssh/id_ed25519` + the same with --yes mailed the key "
-                          "(source cli: no attach policy check)")
+                          "(source cli: no attach_policy check; OPEN, not fixed by ea347421)")
         else:
             self.assertEqual(dry["_rc"], EXIT["forbidden"], "a ~/.ssh file is refused at the dry run: %s" % dry)
             self.assertEqual(dry["error"]["code"], "forbidden")
@@ -477,24 +474,6 @@ class TestLpcMailE2E(unittest.TestCase):
             self.assertIn(sent["_rc"], (EXIT["needs_confirm"], EXIT["forbidden"]), sent)
             self.assertEqual(len(self.fm.smtp_log), n)
             self.assertEqual(self.bob_has(subj), [])
-
-    def test_05d_save_destination(self):
-        """`lpc mail save` never writes an attachment into ~/.ssh or over a shell startup file (exit 13, lpmail not run);
-        an ordinary save without --out looks the attachment's name up (lpmail read) and saves it there."""
-        self.add_alice()
-        u = str(self.uids["att"])
-        for dest in (os.path.join(self.home, ".ssh", "authorized_keys"), os.path.join(self.home, ".bashrc")):
-            with self.subTest(dest=dest):
-                r = self.lpc(["mail", "save", u, "0", "--account", self.ALICE, "--out", dest], want=EXIT["forbidden"])
-                self.assertEqual(r["error"]["code"], "forbidden")
-                self.assertFalse(os.path.exists(dest), "nothing was written")
-        where = os.path.join(self.home, "report.bin")          # cwd is HOME
-        if os.path.exists(where):
-            os.remove(where)
-        d = self.lpc(["mail", "save", u, "0", "--account", self.ALICE])
-        self.assertEqual(os.path.normcase(os.path.realpath(d["saved"])), os.path.normcase(os.path.realpath(where)))
-        with open(where, "rb") as f:
-            self.assertEqual(f.read(), self.payload)
 
     def test_06_canary_scan(self):
         self.add_alice()

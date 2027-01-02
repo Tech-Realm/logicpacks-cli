@@ -275,6 +275,19 @@ class SpacesIdentityE2E(unittest.TestCase):
             self.assertEqual(self.lpc(api, "spaces", "ls", "--json")["sync"], "ready")
             self.assert_clean(api)
 
+    def test_the_registry_refuses_a_handle_this_computer_does_not_own(self):
+        """The registry's owner check (lpc/wf-registry-users-owner-check): a key that signs as @ME makes no second handle, even
+        with --force, and nothing changes here."""
+        with start_fake_api("ok") as api:
+            self.login(api)
+            self.lpc(api, "spaces", "claim", "--json")
+            r = self.lpc(api, "spaces", "claim", "--handle", "lpqa_second", "--force", "--json", code=1)
+            self.assertIn("already signs as @" + ME, r["error"]["message"])
+            self.assertEqual(api.find("POST", "/v1/users")[-1]["status"], 403)
+            self.assertEqual((self.config()["handle"], api.handles()), (ME, [ME]))
+            self.assertEqual(self.lpc(api, "spaces", "ls", "--json")["sync"], "ready")
+            self.assert_clean(api)
+
     # ------------------------------------------------------------------------------------------------ share
     def test_a_shared_space_read_then_write_then_removed(self):
         with start_fake_api("ok") as api:

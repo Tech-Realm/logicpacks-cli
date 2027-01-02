@@ -45,14 +45,16 @@ lpc stop --all
 
 ## JSON output
 
-`--json` prints one line: `{"ok": true, "stopped": [...], "command": "stop", "exit_code": 0}`. Each item of `stopped` has:
+`--json` prints one line: `{"ok": true, "stopped": [...], "skipped": [...], "command": "stop", "exit_code": 0}`. Each item
+of `stopped` has:
 
 - `kind`: `code`, `creative`, `hub` and so on
 - `folder`: the folder it served
 - `pid`: its process id
 - `port`: its local port
 
-When nothing was running, `stopped` is an empty list.
+When nothing was running, `stopped` is an empty list. `skipped` lists the servers lpc itself runs inside (you typed
+`lpc stop` in one of their terminals): the same fields plus `reason`; they are left running.
 
 ## Exit codes
 

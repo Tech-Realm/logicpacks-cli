@@ -4,6 +4,8 @@ The guard goes on in the pytest process and, through PYTHONPATH + tests/netguard
 test starts (lpc, the fakes, servers). Each blocked attempt is written to one log per pytest process; the autouse
 fixture fails the test that made one, and the run fails at the end if a child wrote one after its test ended.
 LPC_NETGUARD=0 turns it off (to find out whether a failure is the guard's). unittest runs (CI's discover) do not load it.
+
+pytest -n (xdist): each test class stays on one worker (pytest_xdist_make_scheduler below).
 """
 import os
 import sys
@@ -102,3 +104,16 @@ def pytest_sessionfinish(session, exitstatus):
     if got:
         sys.stderr.write("\nnetguard: %d network attempt(s) in this run: %s\n" % (len(got), _why(got)))
         session.exitstatus = 1
+
+
+# pytest -n (xdist): keep each test class on one worker. Several unittest classes build state once in setUpClass and their
+# test_N methods run in order on it (test_org OrgEvidence: test_3 reads the re-run test_2 recorded; test_presence: test_4..6
+# use the passkey test_1..3 registered; test_lpc_spaces ApiE2E test_3). xdist's default "load" mode hands the methods of one
+# class to different workers, each with its own setUpClass, so a later step ran without the earlier ones. "loadscope" sends a
+# whole class (or a module's plain functions) to one worker. An explicit --dist other than the default is left alone.
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_make_scheduler(config, log):
+    if config.getoption("dist", "load") != "load":
+        return None
+    from xdist.scheduler import LoadScopeScheduling
+    return LoadScopeScheduling(config, log)

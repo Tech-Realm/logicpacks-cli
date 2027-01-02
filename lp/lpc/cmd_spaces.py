@@ -8,11 +8,16 @@
   lpc spaces claim                register this computer's spaces key for your account's @handle (sync + shared spaces)
   lpc spaces stop                 stop the background Spaces page server
   lpc spaces import-check DIR     read-only dry run: would this notes folder (or $LPC_NOTES_DIR) map cleanly into a space?
+  lpc spaces import --from cherry --source DIR --dry-run | --into LP_HOME | --yes
+                                  copy a notes folder (DIR or $LPC_NOTES_DIR) into a space of its own (fixes what import-check
+                                  warns about, loses nothing, re-runs write only what changed; manifest in
+                                  <space>/.ledger/import-cherry.json)
 
 Options: --json (one JSON object on stdout, human text on stderr), --offline (no network; or LPC_OFFLINE=1),
 --refresh (ask the API again now), --no-open. Errors in --json: {"ok": false, "error": {"code", "message", "hint"}, "exit_code"}.
 Exit codes (lpc's table, lp/lpc/out.py): 0 ok, 1 error, 2 usage, 3 not signed in, 4 LogicPacks API not answering,
-6 not found, 13 refused (a secret-looking value in a note, or no access to a shared space).
+5 needs --yes, 6 not found, 8 busy (another lpc holds the spaces config or notes index lock: run it again) or conflict (the
+target space was not made by this import), 13 refused (a secret-looking value in a note, or no access to a shared space).
 """
 import argparse
 import json
@@ -20,13 +25,15 @@ import os
 import sys
 
 # the same numbers as lp/lpc/out.py EXIT (helper M14b); used directly when out.py is not in this build
-EXIT = {"ok": 0, "error": 1, "usage": 2, "not_signed_in": 3, "api_unavailable": 4, "not_found": 6, "forbidden": 13,
-        "interrupted": 130}
+EXIT = {"ok": 0, "error": 1, "usage": 2, "not_signed_in": 3, "api_unavailable": 4, "needs_confirm": 5, "not_found": 6,
+        "conflict": 8, "forbidden": 13, "interrupted": 130}
 EXIT_OK = 0
 
 SPEC = {
-    "summary": "your spaces (notebooks; the same ledgers as lp and the Mac app), local first: ls, new, open, search, serve",
-    "usage": "lpc spaces [ls|new NAME|open [NAME]|search WORDS|claim|serve|stop|import-check DIR]",
+    "summary": "your spaces (notebooks; the same ledgers as lp and the Mac app), local first: ls, new, open, search, serve;"
+               " import copies a notes folder into a space (its JSON: verdict, leftovers, counts, classes, changes, verify,"
+               " manifest, dry_run; verdict import_mismatch = ok false, exit 1)",
+    "usage": "lpc spaces [ls|new NAME|open [NAME]|search WORDS|claim|serve|stop|import-check DIR|import --from cherry --source DIR]",
     "args": [{"name": "NAME", "help": "space: main (default) | slug | owner/slug", "default": "main"}],
     "subcommands": {"ls": "every space here (+ shared ones when the API answers)", "new": "a new local space (--path adopts a folder, --sync)",
                     "open": "open the space in the Spaces page (the hub tile); --json lists its notes",
@@ -34,17 +41,30 @@ SPEC = {
                     "serve": "the local Spaces API + page the hub's Spaces tile proxies (127.0.0.1, X-LPC-Token)",
                     "claim": "register this computer's spaces signing key for your account's @handle (--handle H, --force)",
                     "stop": "stop the background Spaces page server",
-                    "import-check": "read-only dry run: how a notes folder (DIR or $LPC_NOTES_DIR) maps into a space; writes nothing"},
+                    "import-check": "read-only dry run: how a notes folder (DIR or $LPC_NOTES_DIR) maps into a space; writes nothing",
+                    "import": "copy a notes folder (--source DIR or $LPC_NOTES_DIR) into its own space, lossless + idempotent (--dry-run, --into LP_HOME, --yes)."
+                              " --json: {verdict: maps_clean | maps_with_leftovers | import_mismatch (then ok false, exit 1),"
+                              " leftovers {class: n}, counts {notes, runs, attachments, kept_not_indexed, files, secret_looking},"
+                              " classes (what was fixed per import-check warning), resolved_warnings, changes {added, updated,"
+                              " unchanged, kept_local_edits, deleted_here, not_ours}, verify (the space read back; null on"
+                              " --dry-run), manifest, space, space_path, dry_run, samples (with --limit)}"},
     "options": [{"flag": "--offline", "help": "no network (local copies only)"}, {"flag": "--refresh", "help": "ls: ask the API now"},
                 {"flag": "--path DIR", "help": "new: adopt this notes folder (never rewritten)"},
                 {"flag": "--sync", "help": "new: keep the space on your LogicPacks account too"},
-                {"flag": "--name SLUG", "help": "import-check: the space name the adopt would use (default notes)"}],
+                {"flag": "--name SLUG", "help": "import-check: the space name the adopt would use (default notes); import: the space (default cherry)"},
+                {"flag": "--source DIR", "help": "import: the notes folder (default $LPC_NOTES_DIR; there is no built-in folder)"},
+                {"flag": "--dry-run", "help": "import: report only (verdict maps_clean | maps_with_leftovers), write nothing"},
+                {"flag": "--into LP_HOME", "help": "import: write into this LogicPacks home instead of yours"},
+                {"flag": "--from cherry", "help": "import: where the notes come from (only cherry)"},
+                {"flag": "--yes, -y", "help": "import: into your own LogicPacks home without asking"},
+                {"flag": "--limit N", "help": "import/import-check: sample relative paths per leftover class"},
+                {"flag": "--no-git", "help": "import: do not commit in the space's git"}],
     "json": {"spaces": "[{id, owner, slug, title, notes, local, synced, role, group, path}] (new/open answer {space, path, notes, url}; open --no-open --json: page instead of url)",
              "api": "online | offline | skipped (the LogicPacks API, for shared spaces)", "handle": "owner of your spaces here",
              "signed_in": "false: local spaces only (owner local)", "account": "signed-in account handle or null",
              "sync": "ready | claim_needed | mismatch | local (claim answers {handle, claimed, already, local_spaces})"},
-    "exits": ["ok", "error", "usage", "not_found", "not_signed_in", "api_unavailable", "forbidden"],
-    "prompts": None,
+    "exits": ["ok", "error", "usage", "needs_confirm", "not_found", "not_signed_in", "api_unavailable", "conflict", "forbidden"],
+    "prompts": "import into your own LogicPacks home (--yes; --dry-run and --into never ask)",
     "example": "lpc spaces ls --json",
 }
 
@@ -93,6 +113,17 @@ def classify(e):
     from lp.util import LpError
     if isinstance(e, Usage):
         return "usage", None
+    try:
+        from . import out as _out
+        if _out.lock_busy(e) is not None:
+            return "conflict", _out.LOCK_HINT
+    except ImportError:
+        pass
+    from . import spaces_import
+    if isinstance(e, spaces_import.Conflict):
+        return "conflict", "pick another --name, or --into another LP_HOME"
+    if isinstance(e, spaces_import.NeedsConfirm):
+        return "needs_confirm", "rerun with --yes, or --dry-run / --into LP_HOME"
     if isinstance(e, spaces.NotFound):
         return "not_found", "lpc spaces ls / lpc note search WORDS"
     if isinstance(e, spaces.NotSignedIn):
@@ -303,16 +334,54 @@ def _claim(argv):
     return emit(r, None, text)
 
 
+def _import(argv):
+    p = parser("lpc spaces import")
+    _common(p)
+    p.add_argument("--from", dest="source_kind", default="cherry", choices=["cherry"], help="where the notes come from")
+    p.add_argument("--source", help="notes folder (default $LPC_NOTES_DIR); never written")
+    p.add_argument("--name", default="cherry", help="the space to import into (default cherry)")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--dry-run", action="store_true", help="report only; write nothing")
+    g.add_argument("--into", metavar="LP_HOME", help="write into this LogicPacks home (default: yours, needs --yes)")
+    p.add_argument("--yes", "-y", action="store_true", help="import into your own LogicPacks home without asking")
+    p.add_argument("--limit", type=int, default=0, help="relative paths per leftover class (default 0: counts only)")
+    p.add_argument("--no-git", action="store_true", help="do not commit the import in the space's git")
+    a = p.parse_args(argv)
+    from . import spaces_import
+    if not a.dry_run and not a.into and not (a.yes or _on("LPC_YES")):
+        tty = False
+        try:
+            tty = sys.stdin.isatty() and not json_mode() and not _on("LPC_NO_INPUT")
+        except (AttributeError, ValueError, OSError):
+            pass
+        if not tty:
+            raise spaces_import.NeedsConfirm("lpc spaces import writes a new space into your LogicPacks home: confirm with --yes")
+        sys.stderr.write("import the notes into a new space %r in your LogicPacks home? [y/N] " % a.name)
+        sys.stderr.flush()
+        if (sys.stdin.readline() or "").strip().lower() not in ("y", "yes"):
+            raise spaces_import.NeedsConfirm("not confirmed; nothing written")
+    r = spaces_import.run_import(a.source, name=a.name, into=a.into, dry_run=a.dry_run, source_kind=a.source_kind,
+                                 limit=a.limit, git=not a.no_git)
+    if r["verdict"] == "import_mismatch":
+        # the documented error shape for a non-zero exit, with the report kept beside it
+        r["ok"] = False
+        r["error"] = {"code": "error", "message": "the space read back does not match what was imported (see verify)",
+                      "hint": "rerun lpc spaces import; if it stays, compare verify with the notes folder"}
+        r["exit_code"] = EXIT["error"]
+    emit(r, None, spaces_import.import_text)
+    return EXIT["error"] if r["verdict"] == "import_mismatch" else EXIT_OK
+
+
 def _stop(argv):
     p = parser("lpc spaces stop")
     _common(p)
-    a = p.parse_args(argv)
+    p.parse_args(argv)
     from . import spaces_api
     return emit(spaces_api.stop_background(), None, lambda r: "stopped" if r.get("stopped") else "not running")
 
 
 ACTIONS = {"ls": _ls, "new": _new, "open": _open, "search": _search, "claim": _claim, "serve": _serve, "stop": _stop,
-           "import-check": _import_check}
+           "import-check": _import_check, "import": _import}
 
 
 def _run(argv):
@@ -323,7 +392,7 @@ def _run(argv):
         return EXIT_OK
     fn = ACTIONS.get(argv[0])
     if not fn:
-        raise Usage("unknown action %r: ls | new | open | search | claim | serve | stop | import-check" % argv[0])
+        raise Usage("unknown action %r: ls | new | open | search | claim | serve | stop | import-check | import" % argv[0])
     return fn(argv[1:])
 
 

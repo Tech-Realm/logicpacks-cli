@@ -22,7 +22,7 @@ _lpc_commands() {
         'credits:your LogicPacks credits: AI, Studio and GPU (the credits part of whoami)'
         'init:lpc login plus pack init of the folder (.logicpacks/ and LOGICPACKS.md)'
         'spaces:your spaces (notebooks; the same ledgers as lp and the Mac app), local first'
-        'keys:your own AI and provider keys (lpc keys own providers lists them) in this computer'\''s vault; never printed'
+        'keys:your own AI and provider keys (lpc keys providers lists them) in this computer'\''s vault; never printed'
         'note:notes in your spaces (main by default; --space S, or write space:note); notes never hold secrets'
         'doctor:what this computer has: binaries, keys (never shown), tools, ports, the LogicPacks API'
         'update:get the newest native binaries for this computer (sha256-checked)'
@@ -97,6 +97,8 @@ _lpc_cmd_mail() {
                 'send:send (asks on a TTY; else --dry-run first, then the same command with --yes)'
                 'draft:save a draft that shows as a confirm card on the Mail page; never sends'
                 'drafts:drafts waiting for a confirm'
+                'pick:a person lets the AI agent attach one file from outside the workspace (terminal only; asks)'
+                'picks:files picked for the agent: pick token, name, size'
                 'tools:the agent tool list (JSON schemas)'
             )
             _describe -t subcommands 'lpc mail subcommand' subs && ret=0
@@ -250,7 +252,7 @@ _lpc_cmd_mail() {
                         '--reply-all[with --reply-to\: reply to everyone]' \
                         '--forward[forward this message UID]:uid: ' \
                         '--dry-run[show what would be sent and remember it; needed before a non-interactive --yes send]' \
-                        '--with-secrets[a person at a terminal mails this one key-looking file anyway (typed yes; never with --json)]:file:_files' && ret=0
+                        '--with-secrets[a person at a terminal mails this one key-looking file anyway (typed yes)]:file:_files' && ret=0
                     ;;
                 draft)
                     _arguments \
@@ -271,9 +273,28 @@ _lpc_cmd_mail() {
                         '--reply-to[reply to this message UID]:uid: ' \
                         '--reply-all[with --reply-to\: reply to everyone]' \
                         '--forward[forward this message UID]:uid: ' \
-                        '--with-secrets[a person at a terminal mails this one key-looking file anyway (typed yes; never with --json)]:file:_files' && ret=0
+                        '--with-secrets[a person at a terminal mails this one key-looking file anyway (typed yes)]:file:_files' && ret=0
                     ;;
                 drafts)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '--account[which mail account (default\: the first)]:account: ' && ret=0
+                    ;;
+                pick)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '--account[which mail account (default\: the first)]:account: ' \
+                        '1:file:_files' && ret=0
+                    ;;
+                picks)
                     _arguments \
                         '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
                         '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
@@ -317,7 +338,14 @@ _lpc_cmd_gpu() {
         '--image[pytorch (default), cuda, base, or a docker image]:name:(pytorch cuda base)' \
         '--disk[disk GB (default 30)]:gb: ' \
         '--open[show the terminal in the hub'\''s Terminal tile instead of here]' \
-        '--keep[with -- COMMAND\: leave the GPU running afterwards]' \
+        '--keep[with -- COMMAND or --json\: leave the GPU running afterwards]' \
+        '--terminal[a terminal on the GPU (the menu'\''s default)]' \
+        '--sync[copy this folder to ~/<folder> on the GPU, open the terminal in it, sync both ways]' \
+        '--note[write GPU-ACCESS.md and .lpc/gpu.json here, open no terminal]' \
+        '--move[move this workspace (files and agent chats) to the GPU; the hub tab follows it]' \
+        '--with-secrets[also copy this file although it looks secret]:path:_files' \
+        '--bring-back[bring the changes back before the stop without asking]' \
+        '--no-bring-back[stop without bringing changes back]' \
         '1: :->sub' \
         '*:: :->subargs' && ret=0
     case $state in
@@ -327,6 +355,7 @@ _lpc_cmd_gpu() {
                 'ls:running rentals (also after a crash): id, card, $/h, cost so far, when it stops'
                 'stop:stop ID, or --all; returns once the provider no longer lists it'
                 'ssh:a terminal on a running rental'
+                'sync:copy this folder up and the GPU'\''s changes back (both ways by default)'
                 'prices:the cheapest offers now'
                 'connect:connect a GPU provider: store your key in the local vault (never printed)'
             )
@@ -353,6 +382,8 @@ _lpc_cmd_gpu() {
                         '--no-open[never open a browser; print the link instead]' \
                         '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
                         '--all[stop every GPU this computer rented]' \
+                        '--bring-back[bring the changes back before the stop without asking]' \
+                        '--no-bring-back[stop without bringing changes back]' \
                         '1::id: ' && ret=0
                     ;;
                 ssh)
@@ -363,6 +394,18 @@ _lpc_cmd_gpu() {
                         '--no-open[never open a browser; print the link instead]' \
                         '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
                         '--ask-stop[ask "Stop the GPU?" when the terminal ends (the hub tile uses this)]' \
+                        '1:id: ' && ret=0
+                    ;;
+                sync)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '--push[only this folder to the GPU]' \
+                        '--pull[only the GPU to this folder]' \
+                        '--with-secrets[also copy this file although it looks secret]:path:_files' \
                         '1:id: ' && ret=0
                     ;;
                 prices)
@@ -403,7 +446,14 @@ _lpc_cmd_gpu() {
                         '--image[pytorch (default), cuda, base, or a docker image]:name:(pytorch cuda base)' \
                         '--disk[disk GB (default 30)]:gb: ' \
                         '--open[show the terminal in the hub'\''s Terminal tile instead of here]' \
-                        '--keep[with -- COMMAND\: leave the GPU running afterwards]' && ret=0
+                        '--keep[with -- COMMAND or --json\: leave the GPU running afterwards]' \
+                        '--terminal[a terminal on the GPU (the menu'\''s default)]' \
+                        '--sync[copy this folder to ~/<folder> on the GPU, open the terminal in it, sync both ways]' \
+                        '--note[write GPU-ACCESS.md and .lpc/gpu.json here, open no terminal]' \
+                        '--move[move this workspace (files and agent chats) to the GPU; the hub tab follows it]' \
+                        '--with-secrets[also copy this file although it looks secret]:path:_files' \
+                        '--bring-back[bring the changes back before the stop without asking]' \
+                        '--no-bring-back[stop without bringing changes back]' && ret=0
                     ;;
             esac
             ;;
@@ -421,6 +471,7 @@ _lpc_cmd_deploy() {
         '--name[Pages project / Worker name (default\: the folder name, then what was used last)]:name: ' \
         '--domain[attach this host on one of your Cloudflare zones]:host: ' \
         '--branch[Pages branch (main = production)]:branch: ' \
+        '--preview[a per-branch preview URL; never touches production]' \
         '--replace[point an existing DNS record at this deploy (never done without it)]' \
         '--no-verify[do not wait for HTTP 200]' \
         '--wait[seconds to wait for HTTP 200 (default 90)]:s: ' \
@@ -753,6 +804,7 @@ _lpc_cmd_spaces() {
                 'stop:stop the background Spaces page server'
                 'claim:register this computer'\''s spaces signing key for your account'\''s @handle'
                 'import-check:read-only dry run: how a notes folder maps into a space; writes nothing'
+                'import:copy a notes folder into its own space, lossless and idempotent'
             )
             _describe -t subcommands 'lpc spaces subcommand' subs && ret=0
             ;;
@@ -856,6 +908,22 @@ _lpc_cmd_spaces() {
                         '--no-api[do not ask the LogicPacks API]' \
                         '1::dir:_directories' && ret=0
                     ;;
+                import)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '--offline[no network\: local copies only (or LPC_OFFLINE=1)]' \
+                        '--from[where the notes come from]:kind:(cherry)' \
+                        '--source[the notes folder (default LPC_NOTES_DIR)]:dir:_directories' \
+                        '--name[the space to import into (default cherry)]:slug: ' \
+                        '--dry-run[report only; write nothing]' \
+                        '--into[write into this LogicPacks home]:lp_home:_directories' \
+                        '--limit[sample paths per leftover class]:n: ' \
+                        '--no-git[do not commit the import in the space'\''s git]' && ret=0
+                    ;;
                 *)
                     _message 'no more arguments'
                     ;;
@@ -883,13 +951,63 @@ _lpc_cmd_keys() {
         sub)
             local -a subs
             subs=(
-                'own:ls | add PROVIDER | rm PROVIDER | providers'
+                'ls:the keys here (masked) and what each one serves'
+                'add:keep a provider key (asked for hidden; or --stdin / --from-env)'
+                'rm:forget a provider key on this computer (asks)'
+                'providers:what you can bring a key for'
+                'own:the same as lpc keys ... (older form): ls | add PROVIDER | rm PROVIDER | providers'
             )
             _describe -t subcommands 'lpc keys subcommand' subs && ret=0
             ;;
         subargs)
             curcontext="${curcontext%:*:*}:lpc-keys-$words[1]:"
             case $words[1] in
+                ls)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '--stdin[add\: read the key from stdin (never pass a key as an argument)]' \
+                        '--from-env[add\: read the key from this environment variable]:var: ' \
+                        '--no-check[add\: skip the provider'\''s free key check]' && ret=0
+                    ;;
+                add)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '--stdin[add\: read the key from stdin (never pass a key as an argument)]' \
+                        '--from-env[add\: read the key from this environment variable]:var: ' \
+                        '--no-check[add\: skip the provider'\''s free key check]' \
+                        '1:provider: ' && ret=0
+                    ;;
+                rm)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '--stdin[add\: read the key from stdin (never pass a key as an argument)]' \
+                        '--from-env[add\: read the key from this environment variable]:var: ' \
+                        '--no-check[add\: skip the provider'\''s free key check]' \
+                        '1:provider: ' && ret=0
+                    ;;
+                providers)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '--stdin[add\: read the key from stdin (never pass a key as an argument)]' \
+                        '--from-env[add\: read the key from this environment variable]:var: ' \
+                        '--no-check[add\: skip the provider'\''s free key check]' && ret=0
+                    ;;
                 own)
                     _arguments \
                         '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
@@ -1043,6 +1161,7 @@ _lpc_cmd_doctor() {
         '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
         '--no-open[never open a browser; print the link instead]' \
         '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+        '--timeout[seconds for all network checks together (default 1.5)]:s: ' \
         '--fetch[first download the native parts this lpc pins (sha256-checked)]'
 }
 

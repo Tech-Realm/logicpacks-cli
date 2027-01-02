@@ -94,8 +94,11 @@ class Base(unittest.TestCase):
         shutil.rmtree(self.home, True)
         shutil.rmtree(self.cwd, True)
 
-    def pump(self, until=None, t=3.0):
-        """Run posted events in this (the UI) thread until `until()` is true, or for t seconds."""
+    def pump(self, until=None, t=None, what=None):
+        """Run posted events in this (the UI) thread until `until()` is true, or for t seconds (3 s without `until`).
+        With `until`: waits up to 15 s and fails loudly with the state it saw (a silent give-up hid the real cause)."""
+        if t is None:
+            t = 3.0 if until is None else 15.0
         end = time.time() + t
         while time.time() < end:
             with self.app.lock:
@@ -105,6 +108,11 @@ class Base(unittest.TestCase):
             if until is not None and until():
                 return
             time.sleep(0.01)
+        if until is not None:
+            sc = getattr(self.app, "screen", None)
+            self.fail("waited %.0f s for %s; screen busy=%r msg=%r; fake web settings=%r\n%s" % (
+                t, what or "the condition", getattr(sc, "busy", None), getattr(sc, "msg", None),
+                getattr(getattr(self, "web", None), "settings", None), self.screen()))
 
     def keys(self, *ks):
         for k in ks:
@@ -121,8 +129,8 @@ class Base(unittest.TestCase):
     def body(self):
         return "\n".join(self.screen().split("\n")[:-1])     # without the status line (it holds the temp folder)
 
-    def wait_text(self, s, t=3.0):
-        self.pump(until=lambda: s in self.screen(), t=t)
+    def wait_text(self, s, t=15.0):
+        self.pump(until=lambda: s in self.screen(), t=t, what="%r on the screen" % s)
         self.assertIn(s, self.screen())
 
     def snap(self, name):
@@ -296,10 +304,13 @@ class SettingsScreen(Base):
         self.assertEqual(self.web.settings["approval"], "auto")
         self.assertEqual(self.app.mode, "auto")
         self.keys("down", "down", "down", ("text", " "))   # telemetry off -> on
-        self.pump(until=lambda: self.web.settings.get("telemetry") is True)
+        # the screen takes keys again only once its save is done (busy cleared): the account getting the value first is
+        # not enough (py3.9 CI pressed "x" while the screen was still busy, and the key was rightly ignored)
+        self.pump(until=lambda: self.web.settings.get("telemetry") is True and not self.app.screen.busy,
+                  what="telemetry on, saved")
         self.assertTrue(self.web.settings["telemetry"])
         self.keys(("text", "x"))                         # back to default
-        self.pump(until=lambda: self.web.settings.get("telemetry") is None)
+        self.pump(until=lambda: self.web.settings.get("telemetry") is None, what="telemetry back to default")
         self.assertIsNone(self.web.settings["telemetry"])
 
     def test_day_credits_typed(self):

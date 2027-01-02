@@ -41,7 +41,7 @@ TOKEN_RX = [re.compile(p) for p in (
     r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", r"lp_sealed_[0-9a-f]{6,}", r"\blpk_[A-Za-z0-9]+\.[A-Za-z0-9]{6,}",
     r"xox[abprs]-[A-Za-z0-9-]{8,}", r"Bearer\s+[A-Za-z0-9._~+/-]{12,}", r"#t=[A-Za-z0-9_-]{8,}",
     r"(?<![A-Za-z0-9/._-])[A-Za-z0-9_+/-]{40,}(?![A-Za-z0-9/._-])", r"\b[0-9a-f]{32,}\b")]
-SHARE_DOMAIN_HINTS = ("techrealm", "logicpacks.io")
+SHARE_DOMAIN_HINTS = ("techrealm", "logicpacks.io")   # other domains: test_docs_lpc_core banned_words check
 # which milestone branch holds each command until it is merged into lpc/main
 BRANCH = {"connect": "lpc/connect", "deploy": "lpc/connect", "push": "lpc/connect", "share": "lpc/share"}
 

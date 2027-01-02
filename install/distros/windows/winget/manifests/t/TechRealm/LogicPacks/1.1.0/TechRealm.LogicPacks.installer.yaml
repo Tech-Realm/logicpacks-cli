@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+PackageIdentifier: TechRealm.LogicPacks
+PackageVersion: "1.1.0"
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: "lpc.exe"
+    PortableCommandAlias: lpc
+# lpc.exe finds python\python.exe next to itself (<launcher_dir>): add the install folder to PATH instead of a
+# Links symlink, whose folder has no python\ beside it.
+ArchiveBinariesDependOnPath: true
+Commands:
+  - lpc
+MinimumOSVersion: 10.0.17763.0
+InstallModes:
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: "2027-01-01"
+Installers:
+  - Architecture: "x64"
+    InstallerUrl: "https://github.com/Tech-Realm/logicpacks-cli/releases/download/v1.1.0/lpc-1.1.0-windows-x64.zip"
+    InstallerSha256: "408E52C8DD3F72EEF82126716A28E503918FA7F6365FFC189F351EF46C51BE19"
+ManifestType: installer
+ManifestVersion: 1.10.0

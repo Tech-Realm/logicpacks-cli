@@ -51,7 +51,21 @@ class PrefsSkills(unittest.TestCase):
                 self.w.env = old
         return self.w.lp_tty(*a, human=None)
 
-    def test_1_learn_dedupe_confirm(self):
+    def test_prefs_and_skills_end_to_end(self):
+        """One scenario, steps in order (each builds on what the one before learned). As five test_N methods sharing class
+        state, pytest -n (xdist) ran them on different workers, each with its own setUpClass: test_4/test_5 red under -n6
+        (a ledger entry that step 1 never wrote there), green alone."""
+        steps = sorted(n for n in dir(self) if n.startswith("step_"))
+        self.assertEqual(len(steps), 5, steps)
+        for name in steps:
+            try:
+                getattr(self, name)()
+            except unittest.SkipTest:
+                raise                   # a step that skips skips the scenario; it is not a failure
+            except Exception as e:
+                raise AssertionError("step %s failed: %s" % (name, e)) from e
+
+    def step_1_learn_dedupe_confirm(self):
         w = self.w
         self.assertIn("No preferences yet", w.lp("me").stdout)
         self.me("me", "learn", "Prefer free and self-hosted tools first; ask me before any paid API", "--section", "budget")
@@ -81,7 +95,7 @@ class PrefsSkills(unittest.TestCase):
         self.assertIn("category: Preferences", md)
         self.assertNotIn(FAKE, md)
 
-    def test_2_cap_and_suggestion(self):
+    def step_2_cap_and_suggestion(self):
         last = None
         for i, t in enumerate(["Reply in the language the client wrote in", "Sign emails with just my first name",
                                "Put the action item in the first line"]):
@@ -89,7 +103,7 @@ class PrefsSkills(unittest.TestCase):
         self.assertIn("skill draft --section style", last["suggest"])
         self.assertIn("suggested skill", self.w.lp("me").stdout)
 
-    def test_3_reaches_agents_and_routes(self):
+    def step_3_reaches_agents_and_routes(self):
         w = self.w
         d = os.path.join(self.base, "src", "img-gen")
         os.makedirs(d)
@@ -126,7 +140,7 @@ class PrefsSkills(unittest.TestCase):
         self.assertIn("No em-dashes", res[2]["result"]["structuredContent"]["compact"])
         self.assertEqual(res[3]["result"]["structuredContent"]["status"], "proposed")
 
-    def test_4_share_only_picked_entries(self):
+    def step_4_share_only_picked_entries(self):
         w, h = self.w, self.h
         w.lp("ledger", "new", "team")
         w.lp("ledger", "share", "team", "--to", "@ahmed_test")
@@ -145,7 +159,7 @@ class PrefsSkills(unittest.TestCase):
         h.lp("ledger", "sync", "@ada_test/team")
         self.assertIn("has not shared", h.lp("me", "--of", "@ada_test").stdout)
 
-    def test_5_skills(self):
+    def step_5_skills(self):
         w = self.w
         main = os.path.join(w.home, "ledgers", "ada_test", "main")
         open(os.path.join(main, "how-i-deploy.md"), "w").write(

@@ -15,14 +15,14 @@ Provider keys (`OPENAI_API_KEY`, `VAST_API_KEY`, ...) are on [keys.md](keys.md).
 
 ## lpc (every LPC_* variable, and LP_* variables read under lp/lpc)
 
-49 variables.
+61 variables.
 
 | Variable | Meaning | Read in |
 |---|---|---|
 | `LPC_API_BASE` | The LogicPacks API base URL lpc talks to (default `https://api.logicpacks.io`; `LP_REGISTRY` is the fallback). | `lpc/account.py`, `lpc/api.py` |
-| `LPC_API_OFF` | Switch: act as if the LogicPacks API is not answering (no probe; credits off, own keys and local models still work). | `lpc/account.py`, `lpc/api.py` |
+| `LPC_API_OFF` | Switch: act as if the LogicPacks API is not answering (no probe; credits off, own keys and local models still work). | `lpc/account.py`, `lpc/api.py`, `lpc/cmd_gen.py` |
 | `LPC_API_TIMEOUT` | Seconds `lpc spaces` waits for the LogicPacks API before it works from the local copy (default 4). | `lpc/spaces.py` |
-| `LPC_BIN_DIR` | Folder with the native binaries (`lpws`, `m70`, `lpmail`) to use instead of the downloaded ones; an error when the binary is not in it. | `lpc/binaries.py`, `lpc/cmd_doctor.py`, `lpc/cmd_mail.py` |
+| `LPC_BIN_DIR` | Folder with the native binaries (`lpws`, `m70`, `lpmail`) to use instead of the downloaded ones; an error when the binary is not in it. | `gpurent/link/move.py`, `lpc/binaries.py`, `lpc/cmd_doctor.py`, `lpc/cmd_mail.py` |
 | `LPC_BIN_VERSION` | Pin the native binaries to this release version instead of the one the package was built with. | `lpc/binaries.py` |
 | `LPC_CF_API` | Cloudflare API base for `lpc connect cloudflare`, `lpc deploy` and `lpc share --domain` (tests; default Cloudflare's v4 API). | `deploy.py`, `lpc/conn.py` |
 | `LPC_CLOUDFLARED` | Path of a `cloudflared` binary to use for `lpc share` instead of the pinned, sha256-checked download. | `lpc/cloudflared.py` |
@@ -32,12 +32,15 @@ Provider keys (`OPENAI_API_KEY`, `VAST_API_KEY`, ...) are on [keys.md](keys.md).
 | `LPC_GH_WEB` | GitHub web base for the device sign-in page of `lpc connect github` (default `https://github.com`). | `lpc/conn.py` |
 | `LPC_GITHUB_CLIENT_ID` | OAuth app client id for the GitHub device sign-in (default: LogicPacks' own public app). | `lpc/conn.py` |
 | `LPC_GITHUB_TOKEN` | A GitHub token to use when none is stored by `lpc connect github` (CI). Never printed. | `lpc/conn.py` |
+| `LPC_GPU_CHECKPOINT_S` | Seconds between the checkpoints that bring files and chats back from a `lpc gpu --move` workspace (default 300). | `gpurent/link/modes.py` |
+| `LPC_GPU_KEEP_POLL_S` | Seconds between checks of the background keeper of a `lpc gpu --move --json` (default 15). | `gpurent/link/modes.py` |
 | `LPC_GPU_POLL_S` | Seconds between status checks while `lpc gpu` waits for a rented machine (default 5). | `gpurent/session.py` |
 | `LPC_GPU_SSH_TIMEOUT` | Seconds `lpc gpu` waits for ssh on a started machine (default 300). | `gpurent/session.py` |
 | `LPC_GPU_START_TIMEOUT` | Seconds `lpc gpu` waits for a rented machine to start (default 900). | `gpurent/session.py` |
 | `LPC_HUB_ORIGIN` | The hub page's origin a local Jupyter allows to frame it (default: the address the running hub wrote). | `jupyterlocal.py` |
 | `LPC_HUB_URL` | Set by the hub for its children: Spaces links open in this running hub (`<url>/#spaces=...`) instead of a separate page. | `lpc/spaces_api.py` |
 | `LPC_JSON` | Switch, same as `--json`: one JSON object on stdout, human text on stderr, no prompts. | `lpc/cmd_spaces.py`, `lpc/fast.py`, `lpc/out.py`, `mediaprov/stability.py` |
+| `LPC_LOCK_TIMEOUT` | Seconds lpc waits for another lpc's lock on the spaces config or notes index before it exits 8 (default 30). | `lpc/filelock.py` |
 | `LPC_LPWS` | Path of an `lpws` binary for `lpc share` to use instead of the managed one. | `lpc/share.py` |
 | `LPC_M70` | Path of an `m70` (Creative Studio) binary to use; an error when the file is not there. | `lpc/media_bin.py` |
 | `LPC_M70_ASSETS` | Folder with Creative Studio's assets to use instead of the downloaded asset pack. | `lpc/media_bin.py` |
@@ -46,33 +49,42 @@ Provider keys (`OPENAI_API_KEY`, `VAST_API_KEY`, ...) are on [keys.md](keys.md).
 | `LPC_MODAL_CALL_DEADLINE_S` | Seconds any one Modal call may take (default 15). | `gpuprov/modal_sbx.py` |
 | `LPC_MODAL_CONNECT_TIMEOUT_S` | Seconds to connect to Modal's server, DNS included (default 3). | `gpuprov/modal_sbx.py` |
 | `LPC_MODAL_CREATE_DEADLINE_S` | Seconds a new Modal sandbox may take to start (default 300; the first one builds its image). | `gpuprov/modal_sbx.py` |
+| `LPC_MOVE_SOURCE` | `pypi` or `wheel`: where `lpc gpu --move` gets the `lpc` it installs on the GPU (default: it picks). | `gpurent/link/move.py` |
+| `LPC_MOVE_WHEEL` | Path of an `lpc` wheel for `lpc gpu --move` to install on the GPU instead of building one. | `gpurent/link/move.py` |
+| `LPC_NET_CONNECT_S` | Seconds a download (binaries, manifest, cloudflared) gets to connect, TLS included (default 3). | `lpc/netfetch.py` |
+| `LPC_NET_FIRST_S` | Seconds a download waits for the server's first answer after the request (default 5). | `lpc/netfetch.py` |
+| `LPC_NET_IDLE_S` | Seconds a download may go without a new byte before lpc gives up (default 10). | `lpc/netfetch.py` |
+| `LPC_NET_TOTAL_S` | Cap in seconds on a whole download or read (defaults: 20 for a read, 900 for a download). | `lpc/netfetch.py` |
 | `LPC_NOTES_DIR` | Notes folder `lpc spaces import-check` reads when no DIR is given (there is no default). | `lpc/spaces_import.py` |
-| `LPC_NO_BROWSER` | Switch, same as `--no-open`: never open a browser, print the link. Passed on to child processes. | `lpc/cmd_spaces.py`, `lpc/fast.py`, `lpc/out.py`, `lpc/servers.py` +1 |
+| `LPC_NO_BROWSER` | Switch, same as `--no-open`: never open a browser, print the link. Passed on to child processes. | `gpurent/link/modes.py`, `lpc/cmd_spaces.py`, `lpc/fast.py`, `lpc/out.py` +2 |
 | `LPC_NO_FETCH` | Switch: never download a missing Creative Studio binary; fail with a plain message instead. | `lpc/media_bin.py` |
-| `LPC_NO_INPUT` | Switch, same as `--no-input`: never prompt; a step that needs an answer exits 5. | `lpc/out.py` |
+| `LPC_NO_INPUT` | Switch, same as `--no-input`: never prompt; a step that needs an answer exits 5. | `lpc/cmd_spaces.py`, `lpc/out.py` |
 | `LPC_OFFLINE` | `1`: `lpc spaces` / `lpc note` never call the LogicPacks API (local only). `--offline` sets it. | `lpc/spaces.py` |
 | `LPC_PREFER` | Who pays when both could: `auto` (default: own key first, then credits) or `credits` (credits first, own key as fallback). Any other value acts as `auto`; to force your own key for one call use `lpc gen --own`. | `lpc/account.py` |
+| `LPC_RSYNC` | rsync for `lpc gpu` sync (a path, or a JSON list such as a test fake); default `rsync` on PATH, else tar over ssh. | `gpurent/link/remote.py` |
 | `LPC_SHARE_API` | API base `lpc share` asks for a named tunnel when lpc's account module is not in this build. | `lpc/share.py` |
 | `LPC_SHARE_NO_API` | Switch: `lpc share` does not ask the LogicPacks API for a named tunnel and goes straight to a quick tunnel. | `lpc/share.py` |
 | `LPC_SPACES_ANY_HOST` | `1`: let the Spaces page server listen on an address other than 127.0.0.1 (off by default; keep it off). | `lpc/spaces_api.py` |
 | `LPC_SPACES_TOKEN` | The sign-in token of the Spaces page server (the hub sets it; default: a fresh random one). Never printed. | `lpc/spaces_api.py` |
 | `LPC_SSH` | ssh client for `lpc gpu` (a path, or a JSON list such as a test fake); default `ssh` on PATH or Windows' OpenSSH. | `gpurent/keys.py` |
 | `LPC_SSH_KEYGEN` | `ssh-keygen` to make the `lpc gpu` key with (default: the one on PATH or Windows' OpenSSH). | `gpurent/keys.py` |
+| `LPC_SYNC_NOTIFY` | `0`: `lpc gpu` live sync checks for local changes by polling only, not by the system's change feed. | `gpurent/link/watch.py` |
+| `LPC_SYNC_TRACE` | a file path: `lpc gpu` live sync appends one JSON line per sync round (timings, mode, counts; no file names or contents), mode 0600. For diagnosing slow syncs. | `gpurent/link/watch.py` |
 | `LPC_TEST_RESOLVE` | Tests only: `host:port` that `lpc deploy`'s live check is sent to instead of the real site. | `lpc/ship.py` |
 | `LPC_TOOL_REQ` | The JSON request for `lpc tool` (the agent's tool call) when it is not given on stdin. | `lpc/conntools.py` |
-| `LPC_YES` | Switch, same as `--yes`: answer yes to every confirm. | `lpc/out.py` |
+| `LPC_YES` | Switch, same as `--yes`: answer yes to every confirm. | `lpc/cmd_spaces.py`, `lpc/out.py` |
 | `LPC_ZONES_TOKEN` | Bearer token `lpc gpu` sends with its zones check (set by lpws for a shared person's terminal). | `gpurent/session.py` |
 | `LPC_ZONES_URL` | lpws address `lpc gpu` asks whether this person may rent this GPU type; unset = the owner's own terminal, always allowed. | `gpurent/session.py` |
 | `LP_AGENT` | Name of the agent running lp; recorded as the author in ledgers and key-host changes. | `gpurent/session.py`, `keyhostcmds.py`, `ledger.py`, `lpc/spaces.py` +3 |
 | `LP_AI_URL` | The AI gateway base (default `<API>/ai`); lpc adds `/v1`. | `credits.py`, `lpc/account.py` |
-| `LP_HOME` | The LogicPacks home folder: vault, keys, account cache, hub and server state (default `~/.logicpacks`). | `cflogin.py`, `gpuprov/modal_sbx.py`, `gpuprov/runpod.py`, `gpuprov/tensordock.py` +15 |
-| `LP_NO_BROWSER` | Switch: lp never opens a browser (the lp side of `LPC_NO_BROWSER`). | `lpc/cmd_spaces.py`, `lpc/spaces_api.py`, `overlaycmds.py`, `verify.py` |
+| `LP_HOME` | The LogicPacks home folder: vault, keys, account cache, hub and server state (default `~/.logicpacks`). | `cflogin.py`, `gpuprov/modal_sbx.py`, `gpuprov/runpod.py`, `gpuprov/tensordock.py` +17 |
+| `LP_NO_BROWSER` | Switch: lp never opens a browser (the lp side of `LPC_NO_BROWSER`). | `gpurent/link/modes.py`, `lpc/cmd_spaces.py`, `lpc/spaces_api.py`, `overlaycmds.py` +1 |
 | `LP_REGISTRY` | The LogicPacks registry/API base for lp (default `https://api.logicpacks.io`); lpc's fallback for `LPC_API_BASE`. | `lpc/account.py`, `lpc/api.py`, `util.py` |
 
 ## Read by the lp CLI and library (lp/, outside lp/lpc)
 
 lpc reuses these modules (vault, keys, packs, GPU, deploy), so the same variables apply when lpc runs them.
-99 variables.
+101 variables.
 
 | Variable | Meaning | Read in |
 |---|---|---|
@@ -95,6 +107,7 @@ lpc reuses these modules (vault, keys, packs, GPU, deploy), so the same variable
 | `LP_CONVERTER` | Pack converter base for `lp pack add` and repo sharing (default `https://convert.logicpacks.io`). | `addpack.py`, `sharerepo.py` |
 | `LP_CONVERTER_URL` | Converter base for invites; when set, invite data is read straight from it (tests, self-hosting). | `identity.py`, `invite.py` |
 | `LP_DEBUG` | Switch: show the full Python traceback on an unexpected error. | `cli.py` |
+| `LP_DEPLOY_STEP_TIMEOUT` | Seconds an `lpc deploy` build step (npm install, npm run build) may run before it is stopped (default 1800; 0 = no limit). | `deploy.py` |
 | `LP_DEPLOY_WAIT_SECS` | Seconds `lp deploy` waits for the site to answer after a deploy. | `deploy.py` |
 | `LP_DEPS_DIR` | Folder for optional Python dependencies lp installs on demand (default `~/.logicpacks/lib`). | `deps.py` |
 | `LP_FULL_PARSER` | Switch: always build lp's full argument parser (no fast path; for debugging help output). | `cli.py` |
@@ -175,6 +188,7 @@ lpc reuses these modules (vault, keys, packs, GPU, deploy), so the same variable
 | `LP_VAST_BASE` | Vast.ai API base (tests; default `https://console.vast.ai/api/v0`). | `gpurent/connect.py`, `machine/vastapi.py` |
 | `LP_WEBAPI_RAW` | Switch: show a server's raw 404 instead of 'not on the server yet'. | `webapi.py` |
 | `LP_WRANGLER` | Command to run `wrangler` with (for example `npx wrangler`); default: found on PATH. | `cflogin.py` |
+| `LP_WRANGLER_TIMEOUT` | Seconds `wrangler` may run in `lpc deploy` before it is stopped (default 900; 0 = no limit). | `deploy.py` |
 
 ## Other names
 

@@ -96,7 +96,14 @@ class Processes(unittest.TestCase):
         self.assertEqual(read_proc(os.path.join(d, "nope")), [])
 
     def test_listing_sees_this_process(self):
-        method, rows = process_argvs()
+        # the hosted Windows runners once had no answer from PowerShell's Get-CimInstance (nor wmic) within the
+        # default 10 s: a busy WMI service, not a missing method. A longer wait and two more tries before it counts.
+        for _try in range(3):
+            method, rows = process_argvs(timeout=60)
+            if method:
+                break
+            if _try < 2:
+                sys.stderr.write("\nRETRIED secret_scan process listing: no method answered, try %d\n" % (_try + 2))
         self.assertIsNotNone(method, "no process listing method works on this machine")
         me = dict(rows).get(os.getpid(), "")
         self.assertTrue(me, "own pid missing from the listing")

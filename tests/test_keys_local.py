@@ -1,6 +1,7 @@
 """Key safety on one machine, with no registry: vault, masking, placeholder swap, host policy, run sessions, HTTPS
 interception and response scrubbing. The registry URL points at a closed local port, so nothing leaves the machine."""
 import base64
+import http.client
 import json
 import os
 import shutil
@@ -91,10 +92,15 @@ class LocalKeys(unittest.TestCase):
     def test_12_no_swap_without_run_session(self):
         info = jload(os.path.join(self.u.home, "keyd.json"))
         ph = jload(os.path.join(self.u.home, "keys.json"))["ECHO_KEY"]["placeholder"]
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": "http://127.0.0.1:%d" % info["proxy_port"]}))
-        with self.assertRaises(urllib.error.HTTPError) as cm:
-            opener.open(self.echo.url + "/nosession?k=" + ph, timeout=10)
-        self.assertEqual(cm.exception.code, 407)
+        # a plain proxy request (absolute URI) straight to keyd: urllib's ProxyHandler would skip the proxy for 127.0.0.1
+        # whenever the process's no_proxy / the Windows registry says so, and then the request never reached keyd
+        conn = http.client.HTTPConnection("127.0.0.1", info["proxy_port"], timeout=10)
+        try:
+            conn.request("GET", self.echo.url + "/nosession?k=" + ph, headers={"Host": urllib.parse.urlsplit(self.echo.url).netloc})
+            status = conn.getresponse().status
+        finally:
+            conn.close()
+        self.assertEqual(status, 407)
 
     def test_13_control_api_needs_secret(self):
         info = jload(os.path.join(self.u.home, "keyd.json"))

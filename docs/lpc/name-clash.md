@@ -18,7 +18,7 @@ Windows has no `lpc` command, so there is nothing to clash with there.
 type -a lpc            # bash, zsh: every lpc on PATH, in the order the shell tries them
 which -a lpc           # the same in most shells
 command -v lpc         # only the one that runs
-lpc --version          # LogicPacks prints: lpc 1.1.1.1 (binaries 0.1.1)
+lpc --version          # LogicPacks prints: lpc 1.1.2 (binaries 0.1.1)
 ```
 
 fish: `type -a lpc`. PowerShell: `Get-Command lpc -All`.

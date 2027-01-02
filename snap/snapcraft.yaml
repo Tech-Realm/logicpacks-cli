@@ -12,7 +12,7 @@ description: |
   GPU rent and connect, deploy and share links. `lpc login` links a LogicPacks account for
   credits; your own AI keys work without one. The logicpacks command (the LogicPacks CLI
   and Python SDK) is included.
-version: '1.1.1.1'
+version: '1.1.2'
 license: Apache-2.0
 website: https://logicpacks.io
 source-code: https://github.com/Tech-Realm/logicpacks-cli

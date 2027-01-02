@@ -26,11 +26,12 @@ for v in PACK_CPUS PACK_MEMORY PACK_CGROUP_PARENT PACK_LOAD_START PACK_LOAD_PAUS
 done
 
 echo "pack-remote: $C ($WHAT) on $HOST:$R"
-git -C "$REPO" archive --format=tar "$C" | ssh "$HOST" "set -euo pipefail; mkdir -p $(q "$BASE"); rm -rf $(q "$R"); mkdir -p $(q "$R/src"); tar -x -C $(q "$R/src")"
+# the trap comes before the upload, so a half-done upload does not leave $R on the build host
 cleanup_remote() {
   [ "${PACK_KEEP_REMOTE:-0}" = 1 ] || ssh "$HOST" "rm -rf $(q "$R")" || echo "pack-remote: could not remove $HOST:$R" >&2
 }
 trap cleanup_remote EXIT
+git -C "$REPO" archive --format=tar "$C" | ssh "$HOST" "set -euo pipefail; mkdir -p $(q "$BASE"); rm -rf $(q "$R"); mkdir -p $(q "$R/src"); tar -x -C $(q "$R/src")"
 ssh "$HOST" "set -euo pipefail; exec 9>$(q "$LOCK"); flock -w 1800 9 || { echo 'pack-remote: another pack runs on this host'; exit 1; }
   $ENVS nice -n 19 bash $(q "$R/src/install/distros/pack-in-containers.sh") $(q "$R/src") $(q "$R/out") $(q "$WHAT")"
 mkdir -p "$LOCAL/logs"

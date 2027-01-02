@@ -1,0 +1,114 @@
+# Windows tests for three pieces of the lpc hub. TESTS ONLY: nothing here builds or uploads a release file, and no
+# secret is used. scripts/export-oss.sh copies this file into the public tree as .github/workflows/.
+#   hub-state-dir  the published lpws.exe (fetched and sha256-checked by lpc's own binary manager) keeps a folder's
+#                  server state in <hub dir>/ws/<slug>-<hash>/<kind> (tests/test_win_hub_jupyter.py HubStateDirE2E)
+#   uvboot         `python -m lp.uvboot ensure --json` downloads the pinned uv zip into a temp LP_HOME, checks its
+#                  sha256 before unpacking, the uv.exe runs; a wrong pin is refused and leaves nothing (tests/test_uvboot.py
+#                  + UvbootPinnedE2E)
+#   jupyter        `python -m lp.jupyterlocal start --json` -> HTTP 200 with the hub's frame-ancestors -> stop: with a
+#                  stand-in JupyterLab, then with the real uv + JupyterLab (tests/test_jupyterlocal.py + JupyterCliE2E)
+# The same tests also run under wine in the maintainers' setup (known wine gaps are marked there, not here).
+name: lpc-win-hub-jupyter
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "lp/uvboot.py"
+      - "lp/jupyterlocal.py"
+      - "lp/lpc/binaries.py"
+      - "lp/lpc/paths.py"
+      - "tests/test_win_hub_jupyter.py"
+      - "tests/test_uvboot.py"
+      - "tests/test_jupyterlocal.py"
+      - "tests/_pytest_lite.py"
+      - ".github/workflows/lpc-win-hub-jupyter.yml"
+  pull_request:
+    paths:
+      - "lp/uvboot.py"
+      - "lp/jupyterlocal.py"
+      - "lp/lpc/binaries.py"
+      - "lp/lpc/paths.py"
+      - "tests/test_win_hub_jupyter.py"
+      - "tests/test_uvboot.py"
+      - "tests/test_jupyterlocal.py"
+      - "tests/_pytest_lite.py"
+      - ".github/workflows/lpc-win-hub-jupyter.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lpc-win-hub-jupyter-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  LP_NO_UPDATE_CHECK: "1"
+  LP_MASTER_BACKEND: file
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
+  LPC_NO_BROWSER: "1"
+jobs:
+  hub-state-dir:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: lpws.exe from the published binaries (lpc's manifest, sha256-checked)
+        env:
+          LP_HOME: ${{ runner.temp }}\lp-bin
+        run: |
+          B="$(python -c "from lp.lpc import binaries; print(binaries.resolve('lpws', quiet=True))")"
+          echo "lpws: $B"; "$B" version
+          echo "LPWS_BIN=$B" >> "$GITHUB_ENV"
+      - name: state dir is <slug>-<hash>/<kind> (HOME and LP_HOME, spaces and non-ASCII)
+        env:
+          LPC_WIN_E2E_REQUIRE: "1"
+        run: python -m unittest -v tests.test_win_hub_jupyter.HubSlugRule tests.test_win_hub_jupyter.HubStateDirE2E
+
+  uvboot:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.12"]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: pinned uv download + sha256 check into a temp LP_HOME, wrong pin refused
+        env:
+          LP_UVBOOT_REAL: "1"
+        run: python -m unittest -v tests.test_uvboot tests.test_win_hub_jupyter.UvbootPinnedE2E
+
+  jupyter:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: start -> 200 -> stop with a stand-in JupyterLab
+        run: python -m unittest -v tests.test_jupyterlocal tests.test_win_hub_jupyter.JupyterCliE2E
+      - name: the pinned uv for the real run (lp.uvboot)
+        env:
+          LP_HOME: ${{ runner.temp }}\lp-uv
+        run: |
+          python -m lp.uvboot ensure --json > "$RUNNER_TEMP/uv.json"
+          python -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['ok'], d; print('LP_UV=' + d['uv'])" "$RUNNER_TEMP/uv.json" >> "$GITHUB_ENV"
+      - name: start -> 200 -> stop with the real uv + JupyterLab
+        env:
+          LP_JUPYTER_REAL: "1"
+        run: python -m unittest -v tests.test_win_hub_jupyter.JupyterCliE2E tests.test_jupyterlocal.RealJupyterTest

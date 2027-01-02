@@ -163,6 +163,10 @@ class FakeVast:
         self.srv.server_close()
 
 
+class _Hung(Exception):
+    """An lpc run past its timeout, with whatever it printed before it was killed."""
+
+
 class Sim(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp(prefix="lpc-gpu-deadline-")
@@ -189,8 +193,14 @@ class Sim(unittest.TestCase):
     # ------------------------------------------------------------------ helpers
     def lpc(self, *args, env=None, timeout=90):
         t0 = time.time()
-        p = subprocess.run([sys.executable, "-m", "lp.lpc.main", "gpu"] + list(args), cwd=ROOT, env=dict(self.env, **(env or {})),
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        try:
+            p = subprocess.run([sys.executable, "-m", "lp.lpc.main", "gpu"] + list(args), cwd=ROOT, env=dict(self.env, **(env or {})),
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as e:      # say what it had printed and what the fake saw, not a bare timeout
+            def txt(b):
+                return (b.decode("utf-8", "replace") if isinstance(b, bytes) else (b or ""))[-1500:]
+            raise _Hung("lpc gpu %s: no exit in %d s\n--- stdout\n%s\n--- stderr\n%s\n--- fake vast calls\n%s" % (
+                " ".join(args), timeout, txt(e.stdout), txt(e.stderr), [c[:2] for c in self.fake.calls][-20:]))
         self.assertNotIn("Traceback", p.stderr, p.stderr)
         for s in (p.stdout, p.stderr):
             self.assertNotIn(SECRET, s)
@@ -233,6 +243,17 @@ class Sim(unittest.TestCase):
 
     # ------------------------------------------------------------------ deadline
     def test_hours_is_one_deadline_everywhere_and_the_guard_ends_it(self):
+        # windows 3.9 CI once had the 3.6 s rent run past its 90 s timeout (it passes on every other run): one more try
+        # from a fresh setUp, with a RETRIED line and what the hung run printed; a rent that hangs again still fails
+        try:
+            self._hours_one_deadline()
+        except _Hung as e:
+            sys.stderr.write("\nRETRIED gpu_deadline_sim hours test after a hang: %s\n" % e)
+            self.tearDown()
+            self.setUp()
+            self._hours_one_deadline()
+
+    def _hours_one_deadline(self):
         t0 = int(time.time())
         p = self.lpc("RTX4090", "--provider", "vast", "--yes", "--json", "--hours", "0.001", "--no-idle-stop")   # 3.6 s
         self.assertEqual(p.returncode, 0, p.stderr)

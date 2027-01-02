@@ -8,7 +8,8 @@
   lpc note comment NOTE "text" [--kind comment|issue|fix|run]
 
 Options: --json (one JSON object on stdout), --offline (no network; or LPC_OFFLINE=1).
-Exit codes: 0 ok, 1 error, 2 usage, 6 not found, 13 refused (a secret-looking value, or no access to a shared space).
+Exit codes: 0 ok, 1 error, 2 usage, 6 not found, 8 busy (another lpc holds the lock: run it again), 13 refused (a
+secret-looking value, or no access to a shared space).
 Notes never hold secrets: a write with a secret-looking value is refused; keep the value in the vault and write {{key:NAME}}.
 """
 import os
@@ -29,7 +30,7 @@ SPEC = {
                 {"flag": "--category C", "help": "ls/search filter; new/edit set it"}, {"flag": "--offline", "help": "no network"}],
     "json": {"space": "the space listed (ls, the default)", "notes": "[{note, title, category, tags, author, mtime}] newest first",
              "categories": "[{name, notes}]", "runs": "count of agent run logs"},
-    "exits": ["ok", "error", "usage", "not_found", "forbidden"],
+    "exits": ["ok", "error", "usage", "not_found", "conflict", "forbidden"],
     "prompts": "edit with no change flags at a terminal opens $EDITOR (never with --json or without a TTY)",
     "example": "lpc note search \"deploy steps\" --json",
 }
@@ -45,7 +46,7 @@ Notes and spaces (your notebooks; local first, shared ones sync when the LogicPa
 - comment on a note:                             lpc note comment <ref> "text" [--kind issue] --json
 - spaces:                                        lpc spaces ls --json | lpc spaces new NAME --json | lpc spaces open NAME --json --no-open
 Set LP_AGENT=<your name> so notes and comments are signed as your agent. Never put secret values in notes (refused, exit 13).
-Exit codes: 0 ok, 1 error, 2 usage, 6 not found, 13 refused.
+Exit codes: 0 ok, 1 error, 2 usage, 6 not found, 8 busy (run it again), 13 refused.
 """
 
 
