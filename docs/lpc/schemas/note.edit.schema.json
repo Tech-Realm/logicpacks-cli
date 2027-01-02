@@ -1,0 +1,210 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:note.edit.schema.json",
+ "title": "lpc note edit --json",
+ "description": "notes in your spaces: ls, read, new, edit, search (ranked, with path + snippet), comment (sub-command edit)",
+ "x-form": "note edit",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "not_found",
+  "conflict",
+  "forbidden"
+ ],
+ "x-observed-successes": 1,
+ "x-observed-scenarios": [
+  "offline"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "space": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "the space listed (ls, the default)"
+    },
+    "note": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "ref": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "path": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "changed": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "notes": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "x-spec": "[{note, title, category, tags, author, mtime}] newest first",
+     "x-observed": false
+    },
+    "categories": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "x-spec": "[{name, notes}]",
+     "x-observed": false
+    },
+    "runs": {
+     "x-spec": "count of agent run logs",
+     "x-observed": false
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "categories",
+    "changed",
+    "command",
+    "exit_code",
+    "note",
+    "notes",
+    "ok",
+    "path",
+    "ref",
+    "runs",
+    "space"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [
+   "changed",
+   "note",
+   "path",
+   "ref"
+  ]
+ }
+}

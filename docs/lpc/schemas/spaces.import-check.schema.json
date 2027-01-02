@@ -1,0 +1,703 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:spaces.import-check.schema.json",
+ "title": "lpc spaces import-check --json",
+ "description": "your spaces (notebooks; the same ledgers as lp and the Mac app), local first: ls, new, open, search, serve; import copies a notes folder into a space (its JSON: verdict, leftovers, counts, classes, changes, verify, manifest, dry_run; verdict import_mismatch = ok false, exit 1) (sub-command import-check)",
+ "x-form": "spaces import-check",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "needs_confirm",
+  "not_found",
+  "not_signed_in",
+  "api_unavailable",
+  "conflict",
+  "forbidden"
+ ],
+ "x-observed-successes": 1,
+ "x-observed-scenarios": [
+  "offline"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "read_only": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "source": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "space": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "space_exists": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "already_adopted_as": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {},
+     "x-not-in-spec": true
+    },
+    "would_run": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "verdict": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "clean": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "blockers": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {},
+     "x-not-in-spec": true
+    },
+    "warnings": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {},
+     "x-not-in-spec": true
+    },
+    "counts": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "categories": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "folders_with_notes": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "ignored_files": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "ignored_kinds": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        ".html": {
+         "type": [
+          "number",
+          "null"
+         ]
+        }
+       }
+      },
+      "indexed_files": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "notes": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "runs": {
+       "type": [
+        "number",
+        "null"
+       ]
+      }
+     },
+     "x-not-in-spec": true
+    },
+    "categories": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {},
+     "x-not-in-spec": true
+    },
+    "issues": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "bad_frontmatter": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "category_spellings_merged": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "hidden_skipped": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "ignored_files": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "no_category": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "no_frontmatter": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "no_title": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "not_utf8": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "reserved_skipped": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "secret_looking": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "slug_collisions": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "symlink_outside": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "title_collisions": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "too_big": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      },
+      "unreadable": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "count": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "sample": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        }
+       }
+      }
+     },
+     "x-not-in-spec": true
+    },
+    "side_effects_after_adopt": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {},
+     "x-not-in-spec": true
+    },
+    "api": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "online | offline | skipped (the LogicPacks API, for shared spaces)"
+    },
+    "api_note": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "spaces": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "x-spec": "[{id, owner, slug, title, notes, local, synced, role, group, path}] (new/open answer {space, path, notes, url}; open --no-open --json: page instead of url)",
+     "x-observed": false
+    },
+    "handle": {
+     "x-spec": "owner of your spaces here",
+     "x-observed": false
+    },
+    "signed_in": {
+     "x-spec": "false: local spaces only (owner local)",
+     "x-observed": false
+    },
+    "account": {
+     "x-spec": "signed-in account handle or null",
+     "x-observed": false
+    },
+    "sync": {
+     "x-spec": "ready | claim_needed | mismatch | local (claim answers {handle, claimed, already, local_spaces})",
+     "x-observed": false
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "account",
+    "already_adopted_as",
+    "api",
+    "api_note",
+    "blockers",
+    "categories",
+    "clean",
+    "command",
+    "counts",
+    "exit_code",
+    "handle",
+    "issues",
+    "ms",
+    "ok",
+    "read_only",
+    "side_effects_after_adopt",
+    "signed_in",
+    "source",
+    "space",
+    "space_exists",
+    "spaces",
+    "sync",
+    "verdict",
+    "warnings",
+    "would_run"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [
+   "already_adopted_as",
+   "api_note",
+   "blockers",
+   "categories",
+   "clean",
+   "counts",
+   "issues",
+   "ms",
+   "read_only",
+   "side_effects_after_adopt",
+   "source",
+   "space",
+   "space_exists",
+   "verdict",
+   "warnings",
+   "would_run"
+  ]
+ }
+}

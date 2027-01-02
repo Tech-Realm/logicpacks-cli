@@ -703,6 +703,69 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
                 }
             }
         }
+        'approve' = @{
+            Help = 'allow or deny what an AI agent asked for (a person, at a terminal)'
+            Opts = @()
+            Args = @('text')
+            Many = $false
+            Subs = [ordered]@{}
+        }
+        'approvals' = @{
+            Help = 'approvals for AI agents: pending codes, scoped expiring tokens, revoke, audit log'
+            Opts = @()
+            Args = @()
+            Many = $false
+            Subs = [ordered]@{
+                'pending' = @{
+                    Help = 'codes waiting for a person'
+                    Opts = @()
+                    Args = @()
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+                'ls' = @{
+                    Help = 'tokens (never shown in full) and allow-all sessions'
+                    Opts = @()
+                    Args = @()
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+                'token' = @{
+                    Help = 'make a scoped, expiring token (a person at a terminal; shown once)'
+                    Opts = @(
+                        ,@('--scope', 'words:mail.attach', 'what it allows')
+                        ,@('--folder', 'dir', 'files under this folder only')
+                        ,@('--expires', 'text', '30m, 2h (default), 1d; at most 7d')
+                    )
+                    Args = @()
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+                'revoke' = @{
+                    Help = 'stop a token now'
+                    Opts = @()
+                    Args = @('text')
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+                'end' = @{
+                    Help = 'end an allow-all session grant'
+                    Opts = @()
+                    Args = @('text')
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+                'log' = @{
+                    Help = 'the approvals audit log'
+                    Opts = @(
+                        ,@('--limit', 'text', 'the last N lines')
+                    )
+                    Args = @()
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+            }
+        }
         'keys' = @{
             Help = 'your own AI and provider keys (lpc keys providers lists them) in this computer''s vault; never printed'
             Opts = @(

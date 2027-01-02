@@ -218,6 +218,24 @@ def m5_code(name, e):
     return c
 
 
+_NET_WHY = (("refused", "connection refused"), ("timed out", "timed out"), ("timeout", "timed out"), ("reset", "connection reset"),
+            ("name or service", "name not found"), ("nodename", "name not found"), ("no route", "no route to host"),
+            ("unreachable", "network unreachable"))
+
+
+def _tag(e):
+    """what lp/gpurent/session.find_offers and lp/lpc/cmd_gpu read besides the code: a provider that did not answer carries
+    e.unreachable (a plain reason, never an errno or an address: prices/rent then exit 12 "nothing was rented" instead of a
+    generic 1 with "[Errno 111]" in it), a refused key carries e.lpc = "forbidden" (exit 13)"""
+    if e.code == NETWORK:
+        if not getattr(e, "unreachable", None):
+            low = str(e).lower()
+            e.unreachable = next((why for w, why in _NET_WHY if w in low), "no answer")
+        e.lpc = getattr(e, "lpc", None) or "network"
+    elif e.code == FORBIDDEN:
+        e.lpc = getattr(e, "lpc", None) or "forbidden"
+
+
 def _m5_error(name, e, title):
     """any exception from an adapter -> an LpError in M5's space (OfferTaken stays OfferTaken: M5's class)"""
     if isinstance(e, OfferTaken):
@@ -230,6 +248,7 @@ def _m5_error(name, e, title):
         if not getattr(e, "_m5", False):
             e.code = m5_code(name, e)
             e._m5 = True
+        _tag(e)
         return e
     out = LpError("%s answered something lpc did not expect (%s: %s)" % (title, type(e).__name__, _text(e)[:160]), code=1)
     out._m5 = True

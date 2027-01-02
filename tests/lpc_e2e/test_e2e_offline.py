@@ -118,6 +118,11 @@ FORMS = {
     # own provider keys live in the local vault: ls/providers need no API; add reads an empty stdin and must refuse
     "keys": {"ls": ["keys", "ls"], "providers": ["keys", "providers"],
              "add": ["keys", "add", "openai"], "rm": ["keys", "rm", "openai"]},
+    # M19 approvals are local files only: no API, no network (approve/token refuse without a terminal)
+    "approve": {"": ["approve", "AAAA-BBBB"]},
+    "approvals": {"": ["approvals", "ls"], "pending": ["approvals", "pending"], "ls": ["approvals", "ls"],
+                  "token": ["approvals", "token", "--scope", "mail.attach", "--folder", "{dir}"],
+                  "revoke": ["approvals", "revoke", "nosuch"], "end": ["approvals", "end", "nosuch"], "log": ["approvals", "log"]},
     "gen": {"image": ["gen", "image", "a red cube on a table"],
             "video": ["gen", "video", "a red cube turning", "--no-wait"],
             "models": ["gen", "image", "--models"]},
@@ -275,6 +280,20 @@ def _gap_text(gaps):
 # ------------------------------------------------------------------ the three kinds of "down"
 def _closed_port():
     return R.closed_port()
+
+
+class _Closed:
+    """A 127.0.0.1 port that refuses connections for as long as this object lives: bound, never listening. A port that
+    was only bound and released (R.closed_port) can be taken by a server one of the tested commands starts (hub, Spaces)
+    while the matrix runs, and then the "closed" API answers (seen once on a CI runner)."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.port = self.sock.getsockname()[1]
+
+    def close(self):
+        self.sock.close()
 
 
 class _Blackhole:
@@ -672,12 +691,9 @@ def build_matrix(tmp, only=None):
         for mode in MODES:
             if only is not None and not any(k[1] == mode for k in only):
                 continue
-            if mode == "closed":
-                base = "http://127.0.0.1:%d" % _closed_port()
-            else:
-                s = _Blackhole() if mode == "blackhole" else _Down503()
-                servers.append(s)
-                base = "http://127.0.0.1:%d" % s.port
+            s = _Closed() if mode == "closed" else _Blackhole() if mode == "blackhole" else _Down503()
+            servers.append(s)
+            base = "http://127.0.0.1:%d" % s.port
             m.run_mode(mode, base, only)
     finally:
         for s in servers:

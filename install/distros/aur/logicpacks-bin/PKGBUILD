@@ -4,7 +4,7 @@
 pkgname=logicpacks-bin
 _pyname=logicpacks
 pkgver=1.1.0
-pkgrel=6
+pkgrel=7
 pkgdesc="LogicPacks lpc: local workspaces, coding agent, image and video gen in one CLI"
 arch=('any')
 url="https://logicpacks.io"
@@ -30,10 +30,10 @@ source=("https://files.pythonhosted.org/packages/py3/${_pyname::1}/${_pyname}/${
         "logicpacks.sh"
         "logicpacks.fish")
 sha256sums=('774e928d4eedde82bbbfc849ceb77290c125e20ca55d4350aad1a47291fa4d45'
-            '1221eeca68c0f9c120e9f9ce0712bf27cded7e99841b695ac783d635b5fa05d8'
-            'c5fade4c59f25c07278969814333b8f413ffc70f6fbddf9f4d212727c92462f9'
-            'bd556ce08ae8e146c00aaddfc9e2934cecf12edecfe168b16f2857e9ef2f42bc'
-            '7389def11c5ea815bae9c48f6d7553602555de74c71d0e02c51acb3b89a02e02'
+            'fdf3cabe044e65f28c1ef1a88e756ba0895d011f6dc0cc105f40585029c917ee'
+            '7b1069eaa9a2052907b11c10d99d894e66a534e5f4a9b1683a324a720858c0ad'
+            '9b344354a8e0face1da4d440bad618dde0f7251bd3d3454e5a6417a0c754a6d6'
+            'd130b5f2e92edb5aa68bd151e192389f50f4ce9da6a10abf199d1dc242af42bf'
             '895d7d570960330aa8847ca31645ef66fe60d5800b0b1ff63df82a0fd32010e0'
             '0cc85f2af4a3c26454112b2c4ea25d69ebc183e53a0e63d713759c2722127bd8')
 

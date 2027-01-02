@@ -136,6 +136,10 @@ class TestMailE2E(unittest.TestCase):
             cls.env.pop(k, None)
         cls.tag = uuid.uuid4().hex[:10]
         cls.imap, cls.smtp = os.environ["LPMAIL_E2E_IMAP"], os.environ["LPMAIL_E2E_SMTP"]
+        # M19: scripts attach files with a standing approvals token (otherwise a person must `lpc approve` each one)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from approvals_help import mail_token
+        cls.env["LPC_APPROVAL_TOKEN"] = mail_token(cls.env["LP_HOME"], cls.tmp)
 
     @classmethod
     def tearDownClass(cls):

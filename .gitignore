@@ -5,6 +5,9 @@ __pycache__/
 *.pyc
 dist/
 build/
+!/build/
+/build/*
+!/build/win-arm64/
 *.egg-info/
 
 # added by lpc push: never commit secrets

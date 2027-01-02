@@ -27,9 +27,9 @@ PUBLISHED = {
     "brew install tech-realm/tap/lpc",
 }
 # Package ids from install/distros/meta.json ("ids"); checked against the file when this tree has it.
-IDS = {"deb": "logicpacks", "rpm": "logicpacks", "aur": ["logicpacks", "logicpacks-bin"], "nix": "logicpacks",
+IDS = {"deb": "logicpacks", "rpm": "logicpacks", "apk": "logicpacks", "aur": ["logicpacks", "logicpacks-bin"], "nix": "logicpacks",
        "snap": "lpc", "chocolatey": "lpc", "scoop": "lpc", "winget": "TechRealm.LogicPacks"}
-ROW_OF = {"deb": "Debian", "rpm": "Fedora", "aur": "Arch", "nix": "Nix", "snap": "Snap", "chocolatey": "Chocolatey",
+ROW_OF = {"deb": "Debian", "rpm": "Fedora", "apk": "Alpine", "aur": "Arch", "nix": "Nix", "snap": "Snap", "chocolatey": "Chocolatey",
           "scoop": "Scoop", "winget": "winget"}
 
 

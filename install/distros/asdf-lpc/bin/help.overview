@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+echo "lpc (LogicPacks CLI): local workspaces, coding agent, image and video gen. Installs the logicpacks package from PyPI"
+echo "into its own venv per version (uv when available, else python -m venv + pip) and puts lpc and logicpacks on the shims."

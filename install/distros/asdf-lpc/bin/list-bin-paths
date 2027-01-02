@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# asdf / mise plugin for lpc: the install's bin/ holds lpc and logicpacks (links into the install's own venv)
+echo "bin"

@@ -631,7 +631,8 @@ class Staging(unittest.TestCase):
 
     def test_no_deploy_here(self):
         """the staging folder holds only the two files; the builder writes files and never uploads."""
-        self.assertEqual(sorted(os.listdir(STAGE)), ["llms-full.md", "llms.txt"])
+        files = [f for f in os.listdir(STAGE) if os.path.isfile(os.path.join(STAGE, f))]   # agents/: docs/lpc/agents/gen.py
+        self.assertEqual(sorted(files), ["llms-full.md", "llms.txt"])
         src = read(BUILD)
         for s in ("wrangler", "urlopen", "requests", "subprocess.run([\"git\", \"push", "ssh "):
             self.assertNotIn(s, src)

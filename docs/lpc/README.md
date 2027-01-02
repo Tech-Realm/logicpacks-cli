@@ -15,6 +15,7 @@ output, the exit codes, and what happens offline.
 | [quickstart-linux.md](quickstart-linux.md) | Ubuntu, Debian, Fedora, Arch | ready |
 | [quickstart-windows.md](quickstart-windows.md) | PowerShell, winget and scoop once they land | ready |
 | [install-linux-packages.md](install-linux-packages.md) | package managers: Homebrew now; deb, rpm, AUR, Nix, snap (Linux) and Scoop, winget, Chocolatey (Windows) coming | draft |
+| [migrate.md](migrate.md) | moving from hosted workspaces and `lp`: what changes, lp to lpc commands, keys, notes, sharing | ready |
 
 ## Commands
 
@@ -30,7 +31,12 @@ output, the exit codes, and what happens offline.
 | [share.md](share.md) | `lpc share`: a link to a folder's workspace for a friend, served from your computer | ready |
 | [connect.md](connect.md) | `lpc connect cloudflare` and `lpc connect github` (tokens stay in the local key store) | ready |
 | [mail.md](mail.md) | `lpc mail .`: the Email workspace | ready |
+| [approve.md](approve.md) | `lpc approve CODE`: allow or deny what an AI agent asked for | ready |
+| [approvals.md](approvals.md) | `lpc approvals`: pending codes, standing tokens, revoke, audit log | ready |
 | [login.md](login.md) | `lpc login`, `lpc logout`, `lpc whoami`: your LogicPacks account | ready |
+| [whoami.md](whoami.md) | `lpc whoami`: handle, plan, credits, key names, API state | ready |
+| [credits.md](credits.md) | `lpc credits`: AI, Studio and GPU credits (exit 3 signed out, 4 API down, `--cached` 0) | ready |
+| [logout.md](logout.md) | `lpc logout`: forget this computer's sign-in | ready |
 | [init.md](init.md) | `lpc init`: set a folder up and connect the account | ready |
 | [spaces.md](spaces.md) | `lpc spaces`: notes and vault spaces | ready |
 | [note.md](note.md) | `lpc note`: write and find notes | ready |
@@ -41,14 +47,17 @@ output, the exit codes, and what happens offline.
 | [agent-help.md](agent-help.md) | `lpc agent-help`, `--json`, exit codes, llms.txt for coding agents | ready |
 | [keys.md](keys.md) | `lpc keys`: your own AI and provider keys in the local vault | ready |
 | [tool.md](tool.md) | `lpc tool`: one Cloudflare/GitHub tool call for the workspace agent | ready |
+| [agents/README.md](agents/README.md) | guides and drop-in rules files for Claude Code, Codex, Cursor, Gemini CLI, Aider and Continue | ready |
 
 ## Reference
 
 | page | what it covers | status |
 |---|---|---|
 | [exit-codes.md](exit-codes.md) | the one exit code table, generated from the code | ready |
+| [errors.md](errors.md) | every error message, its exit code and the fix, generated from the code | ready |
 | [env.md](env.md) | every `LPC_*` and `LP_*` environment variable | ready |
 | [for-agents.md](for-agents.md) | driving lpc from a coding agent or CI: the contract, transcripts, snippets | ready |
+| [security.md](security.md) | what leaves your computer, where secrets live, local server sign-in, sharing roles and zones | ready |
 | [name-clash.md](name-clash.md) | `/usr/sbin/lpc` (the printer tool) on Linux | ready |
 | [llms-full.md](llms-full.md) | the full reference for coding agents (the long llms.txt) | ready |
 
@@ -77,13 +86,18 @@ output, the exit codes, and what happens offline.
 
 Generated from the folder, so a new page is never missing here. Run `python3 scripts/lpc_regen_all.py`.
 
+- [SDK-PARITY.md](SDK-PARITY.md): SDK vs CLI parity (findings)
 - [agent-help.md](agent-help.md): lpc agent-help: driving lpc from a coding agent
+- [approvals.md](approvals.md): lpc approvals
+- [approve.md](approve.md): lpc approve
 - [code.md](code.md): lpc code
 - [connect.md](connect.md): lpc connect
 - [creative.md](creative.md): lpc creative
+- [credits.md](credits.md): lpc credits
 - [deploy.md](deploy.md): lpc deploy
 - [doctor.md](doctor.md): lpc doctor
 - [env.md](env.md): lpc environment variables
+- [errors.md](errors.md): lpc error catalog
 - [exit-codes.md](exit-codes.md): lpc exit codes
 - [for-agents.md](for-agents.md): lpc for coding agents
 - [gen.md](gen.md): lpc gen
@@ -95,7 +109,9 @@ Generated from the folder, so a new page is never missing here. Run `python3 scr
 - [keys.md](keys.md): Your own provider keys
 - [llms-full.md](llms-full.md): lpc: full reference for coding agents
 - [login.md](login.md): lpc login: sign in to your LogicPacks account
+- [logout.md](logout.md): lpc logout
 - [mail.md](mail.md): lpc mail
+- [migrate.md](migrate.md): Moving from hosted workspaces and lp to lpc
 - [name-clash.md](name-clash.md): `lpc` and the printer tool `/usr/sbin/lpc`
 - [note.md](note.md): lpc note: notes in your spaces
 - [push.md](push.md): lpc push
@@ -103,13 +119,15 @@ Generated from the folder, so a new page is never missing here. Run `python3 scr
 - [quickstart-mac.md](quickstart-mac.md): lpc quick start: macOS
 - [quickstart-windows.md](quickstart-windows.md): lpc quick start: Windows
 - [sdk-cookbook.md](sdk-cookbook.md): LogicPacks SDK cookbook
+- [security.md](security.md): lpc security and privacy model
 - [share.md](share.md): lpc share
 - [spaces.md](spaces.md): lpc spaces: your notebooks
 - [stop.md](stop.md): lpc stop
-- [tool.md](tool.md): lpc tool (for the workspace agent)
+- [tool.md](tool.md): lpc tool
 - [troubleshooting.md](troubleshooting.md): lpc troubleshooting
 - [update.md](update.md): lpc update
 - [version.md](version.md): lpc version
+- [whoami.md](whoami.md): lpc whoami
 - [recipes/01_login_and_credits.py](recipes/01_login_and_credits.py)
 - [recipes/02_open_workspace.py](recipes/02_open_workspace.py)
 - [recipes/03_image.py](recipes/03_image.py)

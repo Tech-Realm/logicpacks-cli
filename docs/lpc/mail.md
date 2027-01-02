@@ -137,6 +137,15 @@ lpc mail picks --json                     # what is picked: pick token, name, si
 A pick is good for 12 hours. `lpc mail pick` needs a person at a terminal: it has no `--yes`, and without a terminal
 it exits 5 (`needs_confirm`). On the Mail page the person attaches files directly with the file picker.
 
+### A person allows every file an agent attaches
+
+On top of the rules above, an AI agent's attachment (a draft or send without a terminal, with `--json`, or under an
+agent) needs a person's yes first: exit 5 (`needs_confirm`) with a short `code`; the person runs `lpc approve CODE` or
+clicks Allow once / Deny / Allow all for this session on the Mail page. A standing token (`lpc approvals token --scope
+mail.attach --folder DIR`) lets an agent attach files from one folder unattended until it expires. Keys and sign-ins
+stay refused with any approval. Agents pass a token with `--approval-token T` (or `LPC_APPROVAL_TOKEN`); lpc hands lpmail
+the yes for that one message with `--approval-grant CODE` (internal; lpmail re-checks it). See [approvals.md](approvals.md).
+
 ### Keys and sign-ins are never mailed
 
 No `lpc mail` command mails a key or a sign-in: not `send`, not a `--dry-run` followed by `--yes`, not `draft`, and
@@ -280,7 +289,7 @@ An error has the same shape as every lpc command:
 | 0 | ok | done (also a send you declined at the prompt: `"sent": false`) |
 | 1 | error | the mail server refused (for example a wrong password) or another failure |
 | 2 | usage | unknown subcommand or option, a UID that is not a number, a missing query |
-| 5 | needs_confirm | a send without a terminal and without a matching dry run; `remove` without `--yes`; `pick` without a terminal; no app password or address and no terminal to ask |
+| 5 | needs_confirm | an AI agent or script attaches a file and no person allowed it yet (the answer carries `code`: `lpc approve CODE`); a send without a terminal and without a matching dry run; `remove` without `--yes`; `pick` without a terminal; no app password or address and no terminal to ask |
 | 6 | not_found | no mail account yet, no such account, message, draft or file to attach |
 | 8 | conflict | `save`: the file is already there (add `--force`) |
 | 9 | missing_dependency | no `lpmail` yet (`lpc update` fetches it), or OAuth without an OAuth client set |

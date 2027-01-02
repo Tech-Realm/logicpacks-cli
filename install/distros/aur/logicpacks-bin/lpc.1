@@ -1062,6 +1062,65 @@ do not commit the import in the space's git
 .RE
 .RE
 .TP
+\fBlpc\fR \fBapprove\fR \fICODE\fR
+allow or deny what an AI agent asked for (a person, at a terminal).
+.RS
+.TP
+\fICODE\fR
+the code from the agent's needs_confirm answer
+.RE
+.TP
+\fBlpc\fR \fBapprovals\fR
+\fBpending\fR|\fBls\fR|\fBtoken\fR|\fBrevoke\fR|\fBend\fR|\fBlog\fR
+approvals for AI agents: pending codes, scoped expiring tokens, revoke, audit
+log.
+.RS
+.TP
+\fBlpc\fR \fBapprovals\fR \fBpending\fR
+codes waiting for a person.
+.TP
+\fBlpc\fR \fBapprovals\fR \fBls\fR
+tokens (never shown in full) and allow\-all sessions.
+.TP
+\fBlpc\fR \fBapprovals\fR \fBtoken\fR
+make a scoped, expiring token (a person at a terminal; shown once).
+.RS
+.TP
+\fB\-\-scope\fR \fISCOPE\fR
+what it allows: mail.attach
+.TP
+\fB\-\-folder\fR \fIDIR\fR
+files under this folder only
+.TP
+\fB\-\-expires\fR \fIDUR\fR
+30m, 2h (default), 1d; at most 7d
+.RE
+.TP
+\fBlpc\fR \fBapprovals\fR \fBrevoke\fR \fIID\fR
+stop a token now.
+.RS
+.TP
+\fIID\fR
+the token id, or all
+.RE
+.TP
+\fBlpc\fR \fBapprovals\fR \fBend\fR \fISESSION\fR
+end an allow\-all session grant.
+.RS
+.TP
+\fISESSION\fR
+the session
+.RE
+.TP
+\fBlpc\fR \fBapprovals\fR \fBlog\fR
+the approvals audit log.
+.RS
+.TP
+\fB\-\-limit\fR \fIN\fR
+the last N lines
+.RE
+.RE
+.TP
 \fBlpc\fR \fBkeys\fR \fBls\fR|\fBadd\fR|\fBrm\fR|\fBproviders\fR|\fBown\fR
 your own AI and provider keys (lpc keys providers lists them) in this
 computer's vault; never printed.

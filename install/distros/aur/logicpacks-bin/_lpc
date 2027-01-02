@@ -22,6 +22,8 @@ _lpc_commands() {
         'credits:your LogicPacks credits: AI, Studio and GPU (the credits part of whoami)'
         'init:lpc login plus pack init of the folder (.logicpacks/ and LOGICPACKS.md)'
         'spaces:your spaces (notebooks; the same ledgers as lp and the Mac app), local first'
+        'approve:allow or deny what an AI agent asked for (a person, at a terminal)'
+        'approvals:approvals for AI agents: pending codes, scoped expiring tokens, revoke, audit log'
         'keys:your own AI and provider keys (lpc keys providers lists them) in this computer'\''s vault; never printed'
         'note:notes in your spaces (main by default; --space S, or write space:note); notes never hold secrets'
         'doctor:what this computer has: binaries, keys (never shown), tools, ports, the LogicPacks API'
@@ -933,6 +935,106 @@ _lpc_cmd_spaces() {
     return ret
 }
 
+_lpc_cmd_approve() {
+    _arguments \
+        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+        '--no-open[never open a browser; print the link instead]' \
+        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+        '1:code: '
+}
+
+_lpc_cmd_approvals() {
+    local curcontext="$curcontext" state state_descr line ret=1
+    typeset -A opt_args
+    _arguments -C \
+        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+        '--no-open[never open a browser; print the link instead]' \
+        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+        '1: :->sub' \
+        '*:: :->subargs' && ret=0
+    case $state in
+        sub)
+            local -a subs
+            subs=(
+                'pending:codes waiting for a person'
+                'ls:tokens (never shown in full) and allow-all sessions'
+                'token:make a scoped, expiring token (a person at a terminal; shown once)'
+                'revoke:stop a token now'
+                'end:end an allow-all session grant'
+                'log:the approvals audit log'
+            )
+            _describe -t subcommands 'lpc approvals subcommand' subs && ret=0
+            ;;
+        subargs)
+            curcontext="${curcontext%:*:*}:lpc-approvals-$words[1]:"
+            case $words[1] in
+                pending)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' && ret=0
+                    ;;
+                ls)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' && ret=0
+                    ;;
+                token)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '--scope[what it allows]:scope:(mail.attach)' \
+                        '--folder[files under this folder only]:dir:_directories' \
+                        '--expires[30m, 2h (default), 1d; at most 7d]:dur: ' && ret=0
+                    ;;
+                revoke)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '1:id: ' && ret=0
+                    ;;
+                end)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '1:session: ' && ret=0
+                    ;;
+                log)
+                    _arguments \
+                        '--json[one JSON object on stdout, nothing else; human text goes to stderr; implies --no-input]' \
+                        '(-y --yes)'{-y,--yes}'[answer yes to every confirm (renting a GPU, creating a repo, deleting)]' \
+                        '--no-input[never prompt; a needed answer fails with exit 5 (implied when stdin is not a terminal)]' \
+                        '--no-open[never open a browser; print the link instead]' \
+                        '(-h --help)'{-h,--help}'[show help for lpc or for the command]' \
+                        '--limit[the last N lines]:n: ' && ret=0
+                    ;;
+                *)
+                    _message 'no more arguments'
+                    ;;
+            esac
+            ;;
+    esac
+    return ret
+}
+
 _lpc_cmd_keys() {
     local curcontext="$curcontext" state state_descr line ret=1
     typeset -A opt_args
@@ -1261,6 +1363,8 @@ _lpc() {
                 credits) _lpc_cmd_credits && ret=0 ;;
                 init) _lpc_cmd_init && ret=0 ;;
                 spaces) _lpc_cmd_spaces && ret=0 ;;
+                approve) _lpc_cmd_approve && ret=0 ;;
+                approvals) _lpc_cmd_approvals && ret=0 ;;
                 keys) _lpc_cmd_keys && ret=0 ;;
                 note) _lpc_cmd_note && ret=0 ;;
                 doctor) _lpc_cmd_doctor && ret=0 ;;

@@ -1,0 +1,211 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:spaces.ls.schema.json",
+ "title": "lpc spaces ls --json",
+ "description": "your spaces (notebooks; the same ledgers as lp and the Mac app), local first: ls, new, open, search, serve; import copies a notes folder into a space (its JSON: verdict, leftovers, counts, classes, changes, verify, manifest, dry_run; verdict import_mismatch = ok false, exit 1) (sub-command ls)",
+ "x-form": "spaces ls",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "needs_confirm",
+  "not_found",
+  "not_signed_in",
+  "api_unavailable",
+  "conflict",
+  "forbidden"
+ ],
+ "x-observed-successes": 2,
+ "x-observed-scenarios": [
+  "fake-api",
+  "offline"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok",
+    "account",
+    "api",
+    "handle",
+    "signed_in",
+    "spaces",
+    "sync"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "spaces": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {},
+     "x-spec": "[{id, owner, slug, title, notes, local, synced, role, group, path}] (new/open answer {space, path, notes, url}; open --no-open --json: page instead of url)"
+    },
+    "api": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "online | offline | skipped (the LogicPacks API, for shared spaces)"
+    },
+    "handle": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "owner of your spaces here"
+    },
+    "signed_in": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "false: local spaces only (owner local)"
+    },
+    "account": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "signed-in account handle or null"
+    },
+    "sync": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "ready | claim_needed | mismatch | local (claim answers {handle, claimed, already, local_spaces})"
+    },
+    "hint": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "account",
+    "api",
+    "command",
+    "exit_code",
+    "handle",
+    "hint",
+    "ok",
+    "signed_in",
+    "spaces",
+    "sync"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [
+   "hint"
+  ]
+ }
+}

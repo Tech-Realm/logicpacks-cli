@@ -1,0 +1,168 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:logout.schema.json",
+ "title": "lpc logout --json",
+ "description": "forget the LogicPacks sign-in on this computer (and switch its key off on the account when it can)",
+ "x-form": "logout",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage"
+ ],
+ "x-observed-successes": 2,
+ "x-observed-scenarios": [
+  "fake-down",
+  "offline"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok",
+    "handle",
+    "key_switched_off",
+    "was_signed_in"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "was_signed_in": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "true when a key was here"
+    },
+    "handle": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "account handle or null"
+    },
+    "key_switched_off": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "true when switched off on the account"
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "command",
+    "exit_code",
+    "handle",
+    "key_switched_off",
+    "ok",
+    "was_signed_in"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [],
+  "spec_not_seen": []
+ }
+}

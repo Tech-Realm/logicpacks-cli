@@ -81,7 +81,8 @@ def checks(budget=None, info=None):
         if not ok and n == "cloudflared" and shutil.which("cloudflared"):
             ok, d = True, "on PATH: " + shutil.which("cloudflared")
         rows.append(("binaries", n, ok, d if ok else d + (" (lpc fetches it on first use)" if d == "not installed" else "")))
-    rows.append(("binaries", "version", True, binaries.version() + (" (LPC_BIN_DIR)" if os.environ.get("LPC_BIN_DIR") else "")))
+    rows.append(("binaries", "version", True, binaries.version() + (" (LPC_BIN_DIR)" if os.environ.get("LPC_BIN_DIR") else
+                                                             " (baked: LPC_BIN_BAKED)" if os.environ.get("LPC_BIN_BAKED") else "")))
     vault = _vault_names()
     for k in PROVIDER_KEYS:
         where = "env" if os.environ.get(k) else "vault" if k in vault else ""

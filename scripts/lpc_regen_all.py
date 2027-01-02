@@ -14,6 +14,7 @@ docs index block, which has no other owner):
     conv          scripts/sync_conv.py                         lp/_conv/* (copy of converter/; skipped where converter/ is absent)
     sdk-notebooks scripts/sdk_notebooks.py                     logicpacks/examples/*.ipynb (the lpc SDK's notebooks)
     man-completions install/distros/completions/gen.py         docs/lpc/man/lpc.1 + bash/zsh/fish/PowerShell completions
+                  + gen_extra.py                              Nushell (lpc.nu) and Elvish (lpc.elv) completions
     quick-action  install/distros/integrations/macos/build_workflow.py   the macOS "Open with LogicPacks" Quick Action bundle
     aur-srcinfo   install/distros/aur/update_aur.py --srcinfo  AUR local files (man page, completions), sums, .SRCINFO
                   (the pure-Python .SRCINFO writer, proved against makepkg --printsrcinfo by the AUR helper; no docker, no network)
@@ -134,6 +135,8 @@ def step_man_completions(root):
     if not _have(root, "install/distros/completions/gen.py"):
         return None
     _run(root, ["install/distros/completions/gen.py"], "man-completions")
+    if _have(root, "install/distros/completions/gen_extra.py"):     # Nushell + Elvish, from the same table
+        _run(root, ["install/distros/completions/gen_extra.py"], "man-completions")
     return "docs/lpc/man/lpc.1, install/distros/completions/*"
 
 

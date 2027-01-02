@@ -1,0 +1,70 @@
+{% set name = "logicpacks" %}
+{% set version = "1.1.1" %}
+{% set sha256 = "c59e3fb51ddbd319524ed91c6f22d544cb444469bcd50fef855bf0fad65718ef" %}
+{% set python_min = python_min | default("3.9") %}
+
+# conda-forge recipe for lpc (the PyPI package `logicpacks`: the `lpc` and `logicpacks` commands).
+# Kept in step with pyproject.toml and install/distros/meta.json by tests/test_distro_conda.py.
+# Bump: python3 install/distros/conda/conda_recipe.py bump   (version from lp/__init__.py, sha256 from PyPI)
+# Local build + recipe tests: python3 install/distros/conda/conda_recipe.py build --fetch-tool
+
+package:
+  name: {{ name|lower }}
+  version: {{ version }}
+
+source:
+  url: https://pypi.org/packages/source/{{ name[0] }}/{{ name }}/{{ name }}-{{ version }}.tar.gz
+  sha256: {{ sha256 }}
+
+build:
+  noarch: python
+  number: 0
+  script: {{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  entry_points:
+    - logicpacks = lp.cli:main
+    - lpc = lp.lpc.main:entry
+
+requirements:
+  host:
+    - python {{ python_min }}
+    - pip
+    - setuptools >=77
+  run:
+    - python >={{ python_min }}
+    - cryptography >=41
+
+test:
+  requires:
+    - python {{ python_min }}
+    - pip
+  imports:
+    - lp
+    - lp.lpc.main
+    - logicpacks
+  commands:
+    - pip check
+    - lpc --version
+    - logicpacks --version
+    - lpc agent-help --json
+    - lpc agent-help --json | python -c "import json, sys; assert json.load(sys.stdin)['ok'] is True"
+
+about:
+  home: https://logicpacks.io
+  license: Apache-2.0
+  license_family: APACHE
+  license_file:
+    - oss/LICENSE
+    - oss/NOTICE
+  summary: 'LogicPacks lpc: local workspaces, coding agent, image and video gen in one CLI'
+  description: |
+    lpc opens a LogicPacks workspace for any folder on your own machine, like `code .`:
+    multiplayer coding, Creative Studio (image and video gen), terminal, Jupyter and Python,
+    GPU rent and connect, deploy and share links. `lpc login` links a LogicPacks account for
+    credits; your own AI keys work without one. The logicpacks command (the LogicPacks CLI
+    and Python SDK) is included.
+  doc_url: https://logicpacks.io/docs
+  dev_url: https://github.com/Tech-Realm/logicpacks-cli
+
+extra:
+  recipe-maintainers:
+    - Majboor

@@ -22,6 +22,7 @@ Quick starts: [macOS](quickstart-mac.md), [Linux](quickstart-linux.md), [Windows
 |---|---|---|---|
 | Debian, Ubuntu (`.deb`, apt) | `logicpacks` | `sudo apt install logicpacks` | coming |
 | Fedora, RHEL, Rocky (`.rpm`, dnf) | `logicpacks` | `sudo dnf install logicpacks` | coming |
+| Alpine (`.apk`, apk) | `logicpacks` | `sudo apk add logicpacks` | coming |
 | Arch (AUR) | `logicpacks`, `logicpacks-bin` | `yay -S logicpacks` | coming |
 | Nix | `logicpacks` | `nix run 'github:Tech-Realm/logicpacks-cli?dir=install/distros/nix'` | coming |
 | Snap | `lpc` | `sudo snap install lpc --classic` | coming |

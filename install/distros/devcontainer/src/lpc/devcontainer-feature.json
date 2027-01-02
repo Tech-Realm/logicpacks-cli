@@ -1,0 +1,42 @@
+{
+    "id": "lpc",
+    "version": "1.0.0",
+    "name": "lpc (LogicPacks CLI)",
+    "description": "Installs lpc, the LogicPacks CLI (local workspaces, coding agent, image and video gen), from the logicpacks package with uv or pipx. Optionally bakes in the pinned native binaries.",
+    "documentationURL": "https://github.com/Tech-Realm/logicpacks-cli/tree/main/install/distros/devcontainer/src/lpc",
+    "licenseURL": "https://github.com/Tech-Realm/logicpacks-cli/blob/main/LICENSE",
+    "keywords": ["lpc", "logicpacks", "cli", "ai", "coding-agent"],
+    "options": {
+        "version": {
+            "type": "string",
+            "proposals": ["latest"],
+            "default": "latest",
+            "description": "Version of the logicpacks package (PyPI) to install: latest, or an exact version such as 1.1.1."
+        },
+        "withNative": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also download the native binaries (lpws, m70) this lpc pins, sha256-checked, at image build time (lpc update --version), so the first `lpc .` needs no download."
+        },
+        "nativeVersion": {
+            "type": "string",
+            "proposals": ["pinned", "latest"],
+            "default": "pinned",
+            "description": "With withNative: which binaries version to bake in. pinned = the one this lpc release was tested with."
+        },
+        "installer": {
+            "type": "string",
+            "enum": ["auto", "uv", "pipx", "pip"],
+            "default": "auto",
+            "description": "How to install: auto (uv when it is on PATH, else pipx, installed with the OS package manager if missing, else a plain venv), uv, pipx or pip (a venv)."
+        }
+    },
+    "containerEnv": {
+        "LP_NO_AUTO_DEPS": "1"
+    },
+    "installsAfter": [
+        "ghcr.io/devcontainers/features/common-utils",
+        "ghcr.io/devcontainers/features/python",
+        "ghcr.io/va-h/devcontainers-features/uv"
+    ]
+}

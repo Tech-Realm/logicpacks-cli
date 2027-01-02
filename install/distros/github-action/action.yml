@@ -1,0 +1,75 @@
+# setup-lpc: install lpc (the LogicPacks CLI) in a GitHub Actions job.
+# Composite action: every step is bash (Linux, macOS and Windows runners; Windows uses Git Bash).
+# The install logic lives in setup-lpc.sh so it can run (and be tested) outside Actions.
+# Inputs reach the script only through env (never ${{ inputs.* }} inside run:), so no input can inject shell.
+# Kept inside a YAML subset (block maps/lists, one-line scalars) that tests/test_distro_github_action.py parses without PyYAML.
+name: setup-lpc
+description: "Install lpc (the LogicPacks CLI) with uv: a pinned logicpacks version, optional native binaries, on PATH."
+author: TechRealm
+branding:
+  icon: terminal
+  color: green
+inputs:
+  version:
+    description: "logicpacks version to install, pinned exactly (e.g. 1.1.1). latest takes the newest release."
+    required: false
+    default: latest
+  native:
+    description: "true also downloads the native binaries lpc pins (lpws, sha256-checked, via lpc doctor --fetch). Needed for lpc code/hub/share, not for --json commands."
+    required: false
+    default: "false"
+  cache:
+    description: "true caches uv downloads and the native binaries with actions/cache between runs."
+    required: false
+    default: "true"
+  python:
+    description: "Python for the lpc tool env (e.g. 3.12). Empty lets uv pick (it downloads one when the runner has none >= 3.9)."
+    required: false
+    default: ""
+  source:
+    description: "Advanced. Install from this pip spec instead of PyPI (a wheel path, a local checkout, a git URL). version is then only checked, not used to resolve."
+    required: false
+    default: ""
+  uv-version:
+    description: "uv to install when the runner has none on PATH (e.g. 0.9.5). latest takes the newest."
+    required: false
+    default: latest
+  agent-env:
+    description: "true sets LPC_NO_INPUT=1 and LPC_NO_BROWSER=1 for later steps, so lpc never waits for a prompt or opens a browser in CI."
+    required: false
+    default: "true"
+outputs:
+  version:
+    description: "The logicpacks version installed (lpc version --json)."
+    value: ${{ steps.setup.outputs.version }}
+  binaries:
+    description: "The native binaries version this lpc uses."
+    value: ${{ steps.setup.outputs.binaries }}
+  lpc-path:
+    description: "Absolute path of the lpc executable."
+    value: ${{ steps.setup.outputs.lpc-path }}
+  bin-dir:
+    description: "The folder added to PATH (holds lpc and logicpacks)."
+    value: ${{ steps.setup.outputs.bin-dir }}
+runs:
+  using: composite
+  steps:
+    - name: Restore the lpc cache
+      if: inputs.cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: "~/.cache/setup-lpc/uv\n~/.logicpacks/bin"
+        key: setup-lpc-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-native-${{ inputs.native }}
+        restore-keys: setup-lpc-${{ runner.os }}-${{ runner.arch }}-
+    - name: Install lpc
+      id: setup
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/setup-lpc.sh"
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_NATIVE: ${{ inputs.native }}
+        INPUT_CACHE: ${{ inputs.cache }}
+        INPUT_PYTHON: ${{ inputs.python }}
+        INPUT_SOURCE: ${{ inputs.source }}
+        INPUT_UV_VERSION: ${{ inputs.uv-version }}
+        INPUT_AGENT_ENV: ${{ inputs.agent-env }}

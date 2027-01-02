@@ -1,0 +1,255 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:gen.video.schema.json",
+ "title": "lpc gen video --json",
+ "description": "make a picture or a video from the terminal, on your own provider key or LogicPacks credits; saved in ./creative/ (sub-command video)",
+ "x-form": "gen video",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "not_signed_in",
+  "api_unavailable",
+  "missing_dependency",
+  "limit",
+  "network",
+  "forbidden",
+  "not_found"
+ ],
+ "x-observed-successes": 1,
+ "x-observed-scenarios": [
+  "fake-api"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "id": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "status": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "model": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "model id"
+    },
+    "label": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "model name"
+    },
+    "seconds": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "resolution": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "credits": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-spec": "credits used (0 on an own key)"
+    },
+    "estimated": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "file": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "absolute path written"
+    },
+    "bytes": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-spec": "file size"
+    },
+    "own_key": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "true when your own key paid"
+    },
+    "provider": {
+     "x-spec": "own-key provider or null",
+     "x-observed": false
+    },
+    "models": {
+     "x-spec": "with --models: [{id, kind, label, own, provider, ...}]",
+     "x-observed": false
+    },
+    "api": {
+     "x-spec": "with --models: false when the LogicPacks API is not answering (credits' models not listed), true when it answered",
+     "x-observed": false
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "api",
+    "bytes",
+    "command",
+    "credits",
+    "estimated",
+    "exit_code",
+    "file",
+    "id",
+    "label",
+    "model",
+    "models",
+    "ok",
+    "own_key",
+    "provider",
+    "resolution",
+    "seconds",
+    "status"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [
+   "estimated",
+   "id",
+   "resolution",
+   "seconds",
+   "status"
+  ]
+ }
+}

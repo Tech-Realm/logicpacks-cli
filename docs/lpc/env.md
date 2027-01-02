@@ -15,13 +15,15 @@ Provider keys (`OPENAI_API_KEY`, `VAST_API_KEY`, ...) are on [keys.md](keys.md).
 
 ## lpc (every LPC_* variable, and LP_* variables read under lp/lpc)
 
-61 variables.
+64 variables.
 
 | Variable | Meaning | Read in |
 |---|---|---|
 | `LPC_API_BASE` | The LogicPacks API base URL lpc talks to (default `https://api.logicpacks.io`; `LP_REGISTRY` is the fallback). | `lpc/account.py`, `lpc/api.py` |
 | `LPC_API_OFF` | Switch: act as if the LogicPacks API is not answering (no probe; credits off, own keys and local models still work). | `lpc/account.py`, `lpc/api.py`, `lpc/cmd_gen.py` |
 | `LPC_API_TIMEOUT` | Seconds `lpc spaces` waits for the LogicPacks API before it works from the local copy (default 4). | `lpc/spaces.py` |
+| `LPC_APPROVAL_TOKEN` | A standing approvals token from `lpc approvals token` (a person makes it at a terminal): lets an AI agent attach files from the token's folder to email without a card, until it expires. Never printed; every use is logged. | `lpc/approvals.py` |
+| `LPC_BIN_BAKED` | Folder with native binaries baked into an image (the docker image sets `/opt/lpc/native`): used when it holds the binary, any other one is downloaded as usual. | `lpc/binaries.py`, `lpc/cmd_doctor.py` |
 | `LPC_BIN_DIR` | Folder with the native binaries (`lpws`, `m70`, `lpmail`) to use instead of the downloaded ones; an error when the binary is not in it. | `gpurent/link/move.py`, `lpc/binaries.py`, `lpc/cmd_doctor.py`, `lpc/cmd_mail.py` |
 | `LPC_BIN_VERSION` | Pin the native binaries to this release version instead of the one the package was built with. | `lpc/binaries.py` |
 | `LPC_CF_API` | Cloudflare API base for `lpc connect cloudflare`, `lpc deploy` and `lpc share --domain` (tests; default Cloudflare's v4 API). | `deploy.py`, `lpc/conn.py` |
@@ -39,12 +41,13 @@ Provider keys (`OPENAI_API_KEY`, `VAST_API_KEY`, ...) are on [keys.md](keys.md).
 | `LPC_GPU_START_TIMEOUT` | Seconds `lpc gpu` waits for a rented machine to start (default 900). | `gpurent/session.py` |
 | `LPC_HUB_ORIGIN` | The hub page's origin a local Jupyter allows to frame it (default: the address the running hub wrote). | `jupyterlocal.py` |
 | `LPC_HUB_URL` | Set by the hub for its children: Spaces links open in this running hub (`<url>/#spaces=...`) instead of a separate page. | `lpc/spaces_api.py` |
-| `LPC_JSON` | Switch, same as `--json`: one JSON object on stdout, human text on stderr, no prompts. | `lpc/cmd_spaces.py`, `lpc/fast.py`, `lpc/out.py`, `mediaprov/stability.py` |
+| `LPC_JSON` | Switch, same as `--json`: one JSON object on stdout, human text on stderr, no prompts. | `lpc/cmd_spaces.py`, `lpc/fast.py`, `lpc/out.py`, `mediaprov/stability.py` +1 |
 | `LPC_LOCK_TIMEOUT` | Seconds lpc waits for another lpc's lock on the spaces config or notes index before it exits 8 (default 30). | `lpc/filelock.py` |
 | `LPC_LPWS` | Path of an `lpws` binary for `lpc share` to use instead of the managed one. | `lpc/share.py` |
 | `LPC_M70` | Path of an `m70` (Creative Studio) binary to use; an error when the file is not there. | `lpc/media_bin.py` |
 | `LPC_M70_ASSETS` | Folder with Creative Studio's assets to use instead of the downloaded asset pack. | `lpc/media_bin.py` |
 | `LPC_MANIFEST_URL` | URL (or file) of the binaries manifest lpc downloads `lpws`/`m70`/`lpmail` by (tests, mirrors). | `lpc/binaries.py` |
+| `LPC_MCP_CMD` | Command line (shell-style) the lpc MCP bridge runs instead of this lpc (tests, custom installs). | `lpcmcp.py` |
 | `LPC_MODAL_BREAKER_S` | Seconds Modal calls fail at once after Modal was unreachable, instead of waiting again (default 60). | `gpuprov/modal_sbx.py` |
 | `LPC_MODAL_CALL_DEADLINE_S` | Seconds any one Modal call may take (default 15). | `gpuprov/modal_sbx.py` |
 | `LPC_MODAL_CONNECT_TIMEOUT_S` | Seconds to connect to Modal's server, DNS included (default 3). | `gpuprov/modal_sbx.py` |
@@ -58,7 +61,7 @@ Provider keys (`OPENAI_API_KEY`, `VAST_API_KEY`, ...) are on [keys.md](keys.md).
 | `LPC_NOTES_DIR` | Notes folder `lpc spaces import-check` reads when no DIR is given (there is no default). | `lpc/spaces_import.py` |
 | `LPC_NO_BROWSER` | Switch, same as `--no-open`: never open a browser, print the link. Passed on to child processes. | `gpurent/link/modes.py`, `lpc/cmd_spaces.py`, `lpc/fast.py`, `lpc/out.py` +2 |
 | `LPC_NO_FETCH` | Switch: never download a missing Creative Studio binary; fail with a plain message instead. | `lpc/media_bin.py` |
-| `LPC_NO_INPUT` | Switch, same as `--no-input`: never prompt; a step that needs an answer exits 5. | `lpc/cmd_spaces.py`, `lpc/out.py` |
+| `LPC_NO_INPUT` | Switch, same as `--no-input`: never prompt; a step that needs an answer exits 5. | `lpc/approvals.py`, `lpc/cmd_spaces.py`, `lpc/out.py` |
 | `LPC_OFFLINE` | `1`: `lpc spaces` / `lpc note` never call the LogicPacks API (local only). `--offline` sets it. | `lpc/spaces.py` |
 | `LPC_PREFER` | Who pays when both could: `auto` (default: own key first, then credits) or `credits` (credits first, own key as fallback). Any other value acts as `auto`; to force your own key for one call use `lpc gen --own`. | `lpc/account.py` |
 | `LPC_RSYNC` | rsync for `lpc gpu` sync (a path, or a JSON list such as a test fake); default `rsync` on PATH, else tar over ssh. | `gpurent/link/remote.py` |
@@ -77,14 +80,14 @@ Provider keys (`OPENAI_API_KEY`, `VAST_API_KEY`, ...) are on [keys.md](keys.md).
 | `LPC_ZONES_URL` | lpws address `lpc gpu` asks whether this person may rent this GPU type; unset = the owner's own terminal, always allowed. | `gpurent/session.py` |
 | `LP_AGENT` | Name of the agent running lp; recorded as the author in ledgers and key-host changes. | `gpurent/session.py`, `keyhostcmds.py`, `ledger.py`, `lpc/spaces.py` +3 |
 | `LP_AI_URL` | The AI gateway base (default `<API>/ai`); lpc adds `/v1`. | `credits.py`, `lpc/account.py` |
-| `LP_HOME` | The LogicPacks home folder: vault, keys, account cache, hub and server state (default `~/.logicpacks`). | `cflogin.py`, `gpuprov/modal_sbx.py`, `gpuprov/runpod.py`, `gpuprov/tensordock.py` +17 |
+| `LP_HOME` | The LogicPacks home folder: vault, keys, account cache, hub and server state (default `~/.logicpacks`). | `cflogin.py`, `gpuprov/hyperbolic.py`, `gpuprov/modal_sbx.py`, `gpuprov/runpod.py` +18 |
 | `LP_NO_BROWSER` | Switch: lp never opens a browser (the lp side of `LPC_NO_BROWSER`). | `gpurent/link/modes.py`, `lpc/cmd_spaces.py`, `lpc/spaces_api.py`, `overlaycmds.py` +1 |
 | `LP_REGISTRY` | The LogicPacks registry/API base for lp (default `https://api.logicpacks.io`); lpc's fallback for `LPC_API_BASE`. | `lpc/account.py`, `lpc/api.py`, `util.py` |
 
 ## Read by the lp CLI and library (lp/, outside lp/lpc)
 
 lpc reuses these modules (vault, keys, packs, GPU, deploy), so the same variables apply when lpc runs them.
-101 variables.
+103 variables.
 
 | Variable | Meaning | Read in |
 |---|---|---|
@@ -113,6 +116,7 @@ lpc reuses these modules (vault, keys, packs, GPU, deploy), so the same variable
 | `LP_FULL_PARSER` | Switch: always build lp's full argument parser (no fast path; for debugging help output). | `cli.py` |
 | `LP_GH` | Path of the `gh` CLI for invites (default: `gh` on PATH). | `invite.py` |
 | `LP_GIT_BASE` | Git base URL for `lp open` and repo sharing (tests, mirrors). | `open.py`, `sharerepo.py` |
+| `LP_GPUPROV_HYPERBOLIC_BASE` | Hyperbolic API base for your own Hyperbolic key (tests; default `https://api.hyperbolic.xyz`). | `gpuprov/hyperbolic.py` |
 | `LP_GPUPROV_RUNPOD_BASE` | RunPod API base for your own RunPod key (tests; default `https://api.runpod.io`). | `gpuprov/runpod.py` |
 | `LP_GPUPROV_TENSORDOCK_BASE` | TensorDock API base for your own TensorDock key (tests; default `https://dashboard.tensordock.com/api/v2`). | `gpuprov/tensordock.py` |
 | `LP_GPU_ASK_FILE` | Inside a workspace: file where a GPU request id is written so the workspace shows a card for it. | `gpu.py` |
@@ -138,8 +142,9 @@ lpc reuses these modules (vault, keys, packs, GPU, deploy), so the same variable
 | `LP_MCP_TOKEN` | Bearer token the lp MCP server over HTTP asks for. | `mcp.py` |
 | `LP_MCP_TOOLS` | Which tools the lp MCP server offers (a set name or a list; `--tools` sets it). | `mcp.py` |
 | `LP_MEDIAPROV_IDEOGRAM_BASE` | Ideogram API base for your own Ideogram key (tests, proxies; must be http(s)). | `mediaprov/ideogram.py` |
-| `LP_MEDIAPROV_NO_VAULT` | Switch: own-key image and video adapters read keys from the environment only, never the local vault (tests). | `mediaprov/registry.py` |
+| `LP_MEDIAPROV_NO_VAULT` | Switch: own-key image and video adapters read keys from the environment only, never the local vault (tests). | `mediaprov/openrouter_image.py`, `mediaprov/registry.py`, `mediaprov/vidu.py`, `mediaprov/xai.py` |
 | `LP_MEDIAPROV_STABILITY_BASE` | Stability AI API base for your own Stability key (tests; default `https://api.stability.ai`). | `mediaprov/stability.py` |
+| `LP_MEDIAPROV_TOGETHER_BASE` | Together AI API base for your own Together key (tests, proxies; https, or http only to this computer). | `mediaprov/together.py` |
 | `LP_MOCK_OPEN` | Switch: the local mock server accepts any key, not only `lpmock_` keys. | `mockserver.py` |
 | `LP_MOCK_ROUTES` | Comma list of routes a pack run answers from mocks (`lp run --mock` adds to it). | `runner.py` |
 | `LP_MODEL` | Default model for `lp agent` (same as `LP_AGENT_MODEL`). | `agent.py`, `settings.py` |

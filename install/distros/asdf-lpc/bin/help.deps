@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+echo "Python >= 3.9 (python3 on PATH or ASDF_LPC_PYTHON). uv is used when it is on PATH (ASDF_LPC_USE_UV=0 to skip it)."

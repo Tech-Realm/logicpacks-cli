@@ -107,5 +107,30 @@ class NetGuard(unittest.TestCase):
                 self.assertEqual(set(json.loads(ln)), {"pid", "argv", "what", "target", "test"})
 
 
+class NoLookup(unittest.TestCase):
+    """The guard decides on a name without asking DNS anything: on the hosted Macs a lookup of the computer's own name
+    stalled past a test's whole budget. Runs with or without the guard on (only its decision function is used)."""
+
+    def test_refusing_a_name_does_no_lookup_of_its_own(self):
+        real = dict(lpc_netguard._REAL)
+        saved = lpc_netguard._STATE["own"]
+
+        def no_lookup(*a, **k):
+            raise AssertionError("the guard looked up %r" % (a[:1],))
+        lpc_netguard._REAL.update(getaddrinfo=no_lookup, socket=real.get("socket", socket.socket),
+                                  connect=real.get("connect", socket.socket.connect))
+        lpc_netguard._STATE["own"] = None
+        try:
+            self.assertFalse(lpc_netguard._allowed_host("github.com"))
+            self.assertFalse(lpc_netguard._allowed_host("203.0.113.9"))
+            self.assertTrue(lpc_netguard._allowed_host("127.0.0.1"))
+            self.assertTrue(lpc_netguard._allowed_host("localhost"))
+        finally:
+            lpc_netguard._REAL.clear()
+            lpc_netguard._REAL.update(real)
+            lpc_netguard._STATE["own"] = saved
+
+
+
 if __name__ == "__main__":
     unittest.main()

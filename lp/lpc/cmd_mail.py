@@ -28,6 +28,8 @@ Attachments in a draft made without a terminal (or with --json): only files in t
 (~/.logicpacks/mail) or a file a person picked with `lpc mail pick FILE` (asks on a terminal; good for 12 hours).
 Keys and sign-ins (~/.ssh, ~/.aws, .env files, the LogicPacks home, ...) are never attached. A refusal exits 13
 (forbidden). On the Mail page the person attaches files directly with the file picker.
+An AI agent's attachment also needs a person's yes: exit 5 with a code; the person runs `lpc approve CODE` (or
+clicks on the Mail page). `--approval-token T` / LPC_APPROVAL_TOKEN: a token from `lpc approvals token` (one folder).
 
 `lpc mail save` never writes into a key or sign-in folder (~/.ssh, ...), the LogicPacks home (except mail/ and spaces/),
 a shell startup file, autostart / LaunchAgents / systemd / cron, a git hook, a system folder or a folder on PATH, over an
@@ -135,7 +137,10 @@ def call(args, stdin=None, tty=False):
         code = e.get("code") if e.get("code") in out.CODE else "error"
         hint = {"needs_confirm": "lpc mail send ... --dry-run, check it, then the same with --yes",
                 "not_found": "lpc mail accounts / lpc mail ls"}.get(code)
-        raise out.Fail(code, e.get("message") or "failed", hint=hint)
+        extra = {k: d[k] for k in ("needs_confirm", "code", "expires", "approve") if k in d}   # M19: lpmail's own approvals gate
+        if extra.get("code"):
+            hint = "lpc approve %s (a person, in a terminal) or the Mail page" % extra["code"]
+        raise out.Fail(code, e.get("message") or "failed", hint=hint, **extra)
     d.pop("ok", None)
     return d
 
@@ -218,6 +223,10 @@ def _fields(argv, files=None):
     return args
 
 
+def _vals(args, flag):
+    return [args[i + 1] for i in range(len(args) - 1) if args[i] == flag]
+
+
 def _no_rest(argv, cmd):
     if argv:
         raise out.Fail("usage", "unknown argument %s" % argv[0], hint="lpc mail --help (%s)" % cmd)
@@ -278,14 +287,31 @@ def _send(argv, draft=False):
     from . import mailguard
     dry = bool(_take(argv, "--dry-run", False))
     with_secrets = [os.path.abspath(v) for v in _take(argv, "--with-secrets")]
+    token = _one(argv, "--approval-token")     # M19: a standing token (also $LPC_APPROVAL_TOKEN)
     files = []
     args = _fields(argv, files)
     _no_rest(argv, "send")
     agent = draft and not out.interactive()
+    from . import approvals
+    if with_secrets and approvals.agent_markers():
+        raise out.Fail("forbidden", "--with-secrets is only honoured for a person at a terminal, not under an AI agent (%s)"
+                       % approvals.agent_markers()[0], hint="run the command yourself in a terminal")
     # keys and sign-ins never reach lpmail (exit 13); only a person at a terminal may let one exact file through
     allow = mailguard.guard(files, with_secrets, agent=agent)
     args += sum((["--allow-secret", p] for p in allow), [])
     tty = bool(allow)                      # lpmail honours --allow-secret only with the terminal on its stdin
+    attach = [v for i, v in enumerate(args) if i and args[i - 1] == "--attach"]
+    if attach and not dry:
+        # M19: an AI agent's attachment needs a person's yes first (after the hard blocks above, which nothing passes)
+        if approvals.is_person():
+            tty = True                     # lpmail (0.1.2+) sees the person's terminal and asks nothing more
+        else:
+            present = [p for p in attach if os.path.isfile(p)]
+            act = approvals.mail_action(present, to=_vals(args, "--to"), cc=_vals(args, "--cc"), bcc=_vals(args, "--bcc"),
+                                        account=_vals(args, "--account")[-1] if _vals(args, "--account") else "")
+            got = approvals.require("mail.attach", act, token=token)
+            if got.get("code"):
+                args += ["--approval-grant", got["code"]]
     if draft:
         # without a person at the terminal (agents, scripts, --json) the attach policy applies: workspace or picked files only
         d = call(["draft"] + args + (["--agent"] if agent else []), tty=tty)

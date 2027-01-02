@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# asdf / mise plugin for lpc: download (the work is in ../lib/lpc_asdf.py, standard library Python only)
+set -euo pipefail
+plugin_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/utils.bash
+source "$plugin_dir/lib/utils.bash"
+py="$(asdf_lpc_python)"  # an assignment, so set -e stops here when no Python fits
+exec "$py" -I "$plugin_dir/lib/lpc_asdf.py" download

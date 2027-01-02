@@ -339,6 +339,17 @@ $ lpc code --port-typo 9 --json
 [exit 2]
 ```
 
+### 9. Attaching a file waits for a person (approvals)
+
+`lpc mail send|draft --attach FILE` from an agent (no terminal, `--json`, or an agent environment) stops with exit 5 and
+a `code` in the answer: `{"error": {"code": "needs_confirm", ...}, "needs_confirm": {"scope": "mail.attach", "files":
+[...], "recipients": [...]}, "code": "K7QM-4XPD"}`. Tell the person the code and what it is for; they run
+`lpc approve K7QM-4XPD` in their own terminal or click on the Mail page. Then rerun the exact same command once. Do not
+try to approve it yourself: `lpc approve` and `lpc approvals token` refuse agents (exit 13), and that attempt is logged.
+A denied action answers exit 13 with `"denied": true`; do not retry it. With a token the person made
+(`LPC_APPROVAL_TOKEN`), files in its folder go through without a code. Keys, `.env` files and the vault are refused
+before any code exists (exit 13). See [approvals.md](approvals.md).
+
 ## Recipe: rent a GPU and work on it
 
 Only when the person asked to rent: it costs money until it is stopped. Agents also need the person's one-time

@@ -43,6 +43,8 @@
 - `lpc tool < {"name": TOOL, "args": {...}, "cwd": DIR}`: (for the workspace agent) run one Cloudflare/GitHub connection tool: the JSON request in $LPC_TOOL_REQ or on stdin; deletes run only with confirmed=true, which lpws sets after the person confirms on the card. JSON: `result`, `error`.
 - `lpc mail [DIR] | lpc mail add|accounts|remove|folders|ls|read|search|save|summarise|send|draft|drafts|pick|picks ...`: the Email workspace: sign in with IMAP/SMTP (app password) or OAuth, read, search, reply, send with a confirm. JSON: `url`, `port`, `pid`, `reused`, `ms`, `opened`. Confirms: send: the message and 'Send?'; remove: 'Forget this account?'; pick: 'Let the AI agent attach FILE?' (no --yes: a person must answer) (`--yes`).
 - `lpc keys ls | lpc keys add PROVIDER [--stdin | --from-env VAR] [--no-check] | lpc keys rm PROVIDER | lpc keys providers`: your own provider keys (OpenAI, Anthropic, Google, OpenRouter, Replicate, Vast, fal, ...) in this computer's vault: lpc gen / gpu / the agent use them with no sign-in; values never printed. JSON: `keys`. Confirms: the key (hidden) on a TTY without --stdin/--from-env; a confirm before replacing or removing a key (`--yes`).
+- `lpc approve CODE`: allow an agent's needs_confirm code. JSON: `code`, `decision`.
+- `lpc approvals pending|ls|token|revoke|log`: approvals: codes, tokens, log.
 
 ## Exit codes
 

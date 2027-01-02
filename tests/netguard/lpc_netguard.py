@@ -21,14 +21,11 @@ _STATE = {"log": None, "own": None}
 
 
 def _own_addrs():
-    """This computer's addresses: its hostname's and the one a UDP connect picks (no packet is sent)."""
+    """This computer's addresses: the ones a UDP connect picks (no packet is sent). Not a lookup of the hostname: on the
+    hosted macOS runners that name lookup stalls for longer than a test's whole budget (bare `lpc code` under the argv
+    fuzz sat 15 s here before the guard refused github.com)."""
     if _STATE["own"] is None:
         own = set()
-        try:
-            for fam, _t, _p, _c, sa in _REAL["getaddrinfo"](socket.gethostname(), None):
-                own.add(sa[0])
-        except (OSError, UnicodeError):
-            pass
         for fam, probe in ((socket.AF_INET, ("10.255.255.255", 1)), (socket.AF_INET6, ("fd00::1", 1))):
             try:
                 s = _REAL["socket"](fam, socket.SOCK_DGRAM)
@@ -61,7 +58,19 @@ def _allowed_host(host):
             return True
     except OSError:
         pass
+    if not _ip_literal(h):         # a name is never one of the addresses below: refuse it without touching the network
+        return False
     return h in _own_addrs()
+
+
+def _ip_literal(h):
+    for fam in (socket.AF_INET, socket.AF_INET6):
+        try:
+            socket.inet_pton(fam, h)
+            return True
+        except (OSError, ValueError):
+            pass
+    return False
 
 
 def _record(what, target):
@@ -147,6 +156,20 @@ def install(log=None):
     socket.getaddrinfo = _getaddrinfo
     socket.gethostbyname = _gethostbyname
     socket.gethostbyname_ex = _gethostbyname_ex
+
+
+def uninstall():
+    """Put the real socket functions back (a test class that installed the guard in-process calls this when it ends, so
+    later tests in the same unittest run are not guarded)."""
+    if not _REAL:
+        return
+    socket.socket.connect = _REAL["connect"]
+    socket.socket.connect_ex = _REAL["connect_ex"]
+    socket.socket.sendto = _REAL["sendto"]
+    socket.getaddrinfo = _REAL["getaddrinfo"]
+    socket.gethostbyname = _REAL["gethostbyname"]
+    socket.gethostbyname_ex = _REAL["gethostbyname_ex"]
+    _REAL.clear()
 
 
 def installed():

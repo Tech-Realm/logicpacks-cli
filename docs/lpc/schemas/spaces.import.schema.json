@@ -1,0 +1,566 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:spaces.import.schema.json",
+ "title": "lpc spaces import --json",
+ "description": "your spaces (notebooks; the same ledgers as lp and the Mac app), local first: ls, new, open, search, serve; import copies a notes folder into a space (its JSON: verdict, leftovers, counts, classes, changes, verify, manifest, dry_run; verdict import_mismatch = ok false, exit 1) (sub-command import)",
+ "x-form": "spaces import",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "needs_confirm",
+  "not_found",
+  "not_signed_in",
+  "api_unavailable",
+  "conflict",
+  "forbidden"
+ ],
+ "x-observed-successes": 1,
+ "x-observed-scenarios": [
+  "offline"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "dry_run": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "from": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "source": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "lp_home": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "space": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "space_path": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "verdict": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "clean": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "leftovers": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {},
+     "x-not-in-spec": true
+    },
+    "counts": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "attachments": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "files": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "kept_not_indexed": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "notes": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "runs": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "secret_looking": {
+       "type": [
+        "number",
+        "null"
+       ]
+      }
+     },
+     "x-not-in-spec": true
+    },
+    "classes": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "attachment_kinds": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        ".html": {
+         "type": [
+          "number",
+          "null"
+         ]
+        }
+       }
+      },
+      "attachments": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "bytes": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "files": {
+         "type": [
+          "number",
+          "null"
+         ]
+        }
+       }
+      },
+      "categories": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "categories": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "space": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "excluded": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "files": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "rule": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "symlinks": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "inside_dir_links_skipped": {
+         "type": [
+          "number",
+          "null"
+         ]
+        }
+       }
+      },
+      "titles": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "shared_titles": {
+         "type": [
+          "number",
+          "null"
+         ]
+        }
+       }
+      }
+     },
+     "x-not-in-spec": true
+    },
+    "resolved_warnings": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "category_spellings_merged": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "hidden_skipped": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "ignored_files": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "no_category": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "no_frontmatter": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "no_title": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "reserved_skipped": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "secret_looking": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "symlink_outside": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "title_collisions": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "x-not-in-spec": true
+    },
+    "changes": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "added": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "deleted_here": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "kept_local_edits": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "not_ours": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "unchanged": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "updated": {
+       "type": [
+        "number",
+        "null"
+       ]
+      }
+     },
+     "x-not-in-spec": true
+    },
+    "manifest": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "verify": {
+     "x-seen": [
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "spaces": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "x-spec": "[{id, owner, slug, title, notes, local, synced, role, group, path}] (new/open answer {space, path, notes, url}; open --no-open --json: page instead of url)",
+     "x-observed": false
+    },
+    "api": {
+     "x-spec": "online | offline | skipped (the LogicPacks API, for shared spaces)",
+     "x-observed": false
+    },
+    "handle": {
+     "x-spec": "owner of your spaces here",
+     "x-observed": false
+    },
+    "signed_in": {
+     "x-spec": "false: local spaces only (owner local)",
+     "x-observed": false
+    },
+    "account": {
+     "x-spec": "signed-in account handle or null",
+     "x-observed": false
+    },
+    "sync": {
+     "x-spec": "ready | claim_needed | mismatch | local (claim answers {handle, claimed, already, local_spaces})",
+     "x-observed": false
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "account",
+    "api",
+    "changes",
+    "classes",
+    "clean",
+    "command",
+    "counts",
+    "dry_run",
+    "exit_code",
+    "from",
+    "handle",
+    "leftovers",
+    "lp_home",
+    "manifest",
+    "ms",
+    "ok",
+    "resolved_warnings",
+    "signed_in",
+    "source",
+    "space",
+    "space_path",
+    "spaces",
+    "sync",
+    "verdict",
+    "verify"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [
+   "changes",
+   "classes",
+   "clean",
+   "counts",
+   "dry_run",
+   "from",
+   "leftovers",
+   "lp_home",
+   "manifest",
+   "ms",
+   "resolved_warnings",
+   "source",
+   "space",
+   "space_path",
+   "verdict",
+   "verify"
+  ]
+ }
+}

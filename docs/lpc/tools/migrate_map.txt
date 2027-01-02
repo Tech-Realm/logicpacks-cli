@@ -1,0 +1,36 @@
+# lp -> lpc command map for docs/lpc/migrate.md (table written by gen_migrate.py --write).
+# One row per line: lp command | lpc command | what changes. Lines starting with # are comments.
+# Literal command words are lowercase; arguments are UPPERCASE or start with . - [ < so the test knows where the words stop.
+# tests/test_docs_lpc_migrate.py checks every lp word against lp/cmdindex.py (and lp's parser for the second word) and runs
+# the real `lpc WORDS --help` for every lpc row (exit 0 = the command exists).
+lp workspace up | lpc . | the hub for the current folder, on your computer; a second `lpc .` reuses the running one
+lp workspace ssh | lpc . | the Terminal tile in the hub, or simply your own terminal: the files are already here
+lp ssh | lpc . | same as above: no remote shell needed, the workspace is this folder
+lp workspace down | lpc stop | stops the local servers of a folder; `--all` for every folder
+lp workspace status | lpc doctor | what runs on this computer, the binaries, tools, ports, and whether the LogicPacks API answers
+lp login | lpc login | the same account and the same sign-in on this computer; one `login` serves both tools
+lp logout | lpc logout | forgets this computer's sign-in
+lp whoami | lpc whoami | handle, credits and key names (never values)
+lp credits | lpc credits | AI, Studio and GPU credits
+lp image PROMPT | lpc gen image PROMPT | on LogicPacks credits when signed in, or your own image key
+lp video PROMPT | lpc gen video PROMPT | same, for video
+lp gpu launch | lpc gpu GPU | opens a terminal on the machine; when it ends lpc asks whether to stop it
+lp cloudflare login | lpc connect cloudflare | the same wrangler sign-in, kept in the local key store
+lp deploy --cloudflare | lpc deploy | the same job: your own Cloudflare account (Pages or Workers) with your wrangler login
+lp key add NAME | lpc keys own add PROVIDER | the same vault; the value is read hidden or from stdin. A key added earlier with `lp key add` is still used, but `lpc keys own ls` does not list it
+lp key ls | lpc whoami | every key name in the vault on this computer (never values), keys from `lp key add` included
+lp keys own | lpc keys own | the same own-key store: keys added with `lp keys own` show in `lpc keys own ls`, and the reverse
+lp ledger ls | lpc spaces ls | your ledgers are your spaces: the same notebooks, nothing to convert
+lp ledger new NAME | lpc spaces new NAME | `--path DIR` adopts an existing notes folder as it is
+lp note add TITLE | lpc note new TITLE | the same note files; secret-looking values are refused in both
+lp note read NOTE | lpc note read NOTE | the note and its comments
+lp note edit NOTE | lpc note edit NOTE | the same
+lp note search WORDS | lpc note search WORDS | ranked hits over every space; `lpc spaces search` is the same search
+lp note ls | lpc note ls | the same
+lp comment add NOTE | lpc note comment NOTE | a comment on a note, with `--kind` as before
+lp doctor | lpc doctor | checks this computer for lpc
+lp self-update | lpc update | `lpc update` gets the native binaries; update the package the way you installed it
+lp push | lpc push | not the same job: `lp push` puts a pack in your space, `lpc push` puts the folder on GitHub
+lp share | lpc share | not the same job: `lp share` invites @someone to a space, pack or key, `lpc share` gives a link to a folder's workspace
+lp init | lpc init | not the same job: `lp init` makes a repo pack, `lpc init` gets a folder ready for lpc (and signs in)
+lp deploy | lpc deploy | not the same job: `lp deploy` hosts the app on LogicPacks, `lpc deploy` goes to your own Cloudflare (like `lp deploy --cloudflare`)

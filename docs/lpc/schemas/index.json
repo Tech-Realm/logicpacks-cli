@@ -1,0 +1,384 @@
+{
+ "schema": "lpc-json-schemas/1",
+ "generator": "docs/lpc/tools/gen_schemas.py",
+ "forms": {
+  "code": "code.schema.json",
+  "creative": "creative.schema.json",
+  "gpu": "gpu.schema.json",
+  "gpu ls": "gpu.ls.schema.json",
+  "gpu stop": "gpu.stop.schema.json",
+  "gpu ssh": "gpu.ssh.schema.json",
+  "gpu sync": "gpu.sync.schema.json",
+  "gpu prices": "gpu.prices.schema.json",
+  "gpu connect": "gpu.connect.schema.json",
+  "deploy": "deploy.schema.json",
+  "push": "push.schema.json",
+  "share": "share.schema.json",
+  "connect": "connect.schema.json",
+  "connect cloudflare": "connect.cloudflare.schema.json",
+  "connect github": "connect.github.schema.json",
+  "connect vast": "connect.vast.schema.json",
+  "connect ls": "connect.ls.schema.json",
+  "connect rm": "connect.rm.schema.json",
+  "gen": "gen.schema.json",
+  "gen image": "gen.image.schema.json",
+  "gen video": "gen.video.schema.json",
+  "doctor": "doctor.schema.json",
+  "update": "update.schema.json",
+  "stop": "stop.schema.json",
+  "version": "version.schema.json",
+  "hub": "hub.schema.json",
+  "login": "login.schema.json",
+  "logout": "logout.schema.json",
+  "whoami": "whoami.schema.json",
+  "credits": "credits.schema.json",
+  "init": "init.schema.json",
+  "spaces": "spaces.schema.json",
+  "spaces ls": "spaces.ls.schema.json",
+  "spaces new": "spaces.new.schema.json",
+  "spaces open": "spaces.open.schema.json",
+  "spaces search": "spaces.search.schema.json",
+  "spaces serve": "spaces.serve.schema.json",
+  "spaces claim": "spaces.claim.schema.json",
+  "spaces stop": "spaces.stop.schema.json",
+  "spaces import-check": "spaces.import-check.schema.json",
+  "spaces import": "spaces.import.schema.json",
+  "note": "note.schema.json",
+  "note ls": "note.ls.schema.json",
+  "note read": "note.read.schema.json",
+  "note new": "note.new.schema.json",
+  "note edit": "note.edit.schema.json",
+  "note search": "note.search.schema.json",
+  "note comment": "note.comment.schema.json",
+  "agent-help": "agent-help.schema.json",
+  "tool": "tool.schema.json",
+  "mail": "mail.schema.json",
+  "mail add": "mail.add.schema.json",
+  "mail accounts": "mail.accounts.schema.json",
+  "mail remove": "mail.remove.schema.json",
+  "mail folders": "mail.folders.schema.json",
+  "mail ls": "mail.ls.schema.json",
+  "mail read": "mail.read.schema.json",
+  "mail search": "mail.search.schema.json",
+  "mail save": "mail.save.schema.json",
+  "mail summarise": "mail.summarise.schema.json",
+  "mail send": "mail.send.schema.json",
+  "mail draft": "mail.draft.schema.json",
+  "mail drafts": "mail.drafts.schema.json",
+  "mail pick": "mail.pick.schema.json",
+  "mail picks": "mail.picks.schema.json",
+  "mail tools": "mail.tools.schema.json",
+  "mail presets": "mail.presets.schema.json",
+  "keys": "keys.schema.json",
+  "keys ls": "keys.ls.schema.json",
+  "keys add": "keys.add.schema.json",
+  "keys rm": "keys.rm.schema.json",
+  "keys providers": "keys.providers.schema.json",
+  "approve": "approve.schema.json",
+  "approvals": "approvals.schema.json",
+  "approvals pending": "approvals.pending.schema.json",
+  "approvals ls": "approvals.ls.schema.json",
+  "approvals token": "approvals.token.schema.json",
+  "approvals revoke": "approvals.revoke.schema.json",
+  "approvals end": "approvals.end.schema.json",
+  "approvals log": "approvals.log.schema.json"
+ },
+ "error": "error.schema.json",
+ "help": "help.schema.json",
+ "drift": {
+  "creative": {
+   "not_in_spec": [
+    "version"
+   ],
+   "spec_not_seen": [
+    "ms",
+    "opened",
+    "pair",
+    "reused",
+    "stopped"
+   ]
+  },
+  "gpu ls": {
+   "not_in_spec": [
+    "notes",
+    "rentals"
+   ]
+  },
+  "gpu prices": {
+   "not_in_spec": [
+    "errors",
+    "offers"
+   ]
+  },
+  "connect rm": {
+   "not_in_spec": [
+    "had",
+    "removed"
+   ]
+  },
+  "gen": {
+   "not_in_spec": [
+    "note"
+   ],
+   "spec_not_seen": [
+    "provider"
+   ]
+  },
+  "gen image": {
+   "not_in_spec": [
+    "estimated",
+    "resolution"
+   ]
+  },
+  "gen video": {
+   "not_in_spec": [
+    "estimated",
+    "id",
+    "resolution",
+    "seconds",
+    "status"
+   ]
+  },
+  "login": {
+   "not_in_spec": [
+    "already",
+    "stored"
+   ],
+   "spec_not_seen": []
+  },
+  "whoami": {
+   "not_in_spec": [
+    "ai_base",
+    "checked",
+    "key_hint",
+    "note",
+    "source"
+   ],
+   "spec_not_seen": []
+  },
+  "spaces ls": {
+   "not_in_spec": [
+    "hint"
+   ]
+  },
+  "spaces new": {
+   "not_in_spec": [
+    "existed",
+    "local",
+    "notes",
+    "path",
+    "space",
+    "synced"
+   ]
+  },
+  "spaces open": {
+   "not_in_spec": [
+    "categories",
+    "local",
+    "notes",
+    "page",
+    "path",
+    "runs",
+    "space",
+    "total"
+   ]
+  },
+  "spaces search": {
+   "not_in_spec": [
+    "ms",
+    "query",
+    "results"
+   ]
+  },
+  "spaces serve": {
+   "not_in_spec": [
+    "pid",
+    "port",
+    "token",
+    "url"
+   ]
+  },
+  "spaces claim": {
+   "not_in_spec": [
+    "already",
+    "claimed",
+    "local_spaces"
+   ]
+  },
+  "spaces stop": {
+   "not_in_spec": [
+    "stopped"
+   ]
+  },
+  "spaces import-check": {
+   "not_in_spec": [
+    "already_adopted_as",
+    "api_note",
+    "blockers",
+    "categories",
+    "clean",
+    "counts",
+    "issues",
+    "ms",
+    "read_only",
+    "side_effects_after_adopt",
+    "source",
+    "space",
+    "space_exists",
+    "verdict",
+    "warnings",
+    "would_run"
+   ]
+  },
+  "spaces import": {
+   "not_in_spec": [
+    "changes",
+    "classes",
+    "clean",
+    "counts",
+    "dry_run",
+    "from",
+    "leftovers",
+    "lp_home",
+    "manifest",
+    "ms",
+    "resolved_warnings",
+    "source",
+    "space",
+    "space_path",
+    "verdict",
+    "verify"
+   ]
+  },
+  "note read": {
+   "not_in_spec": [
+    "author",
+    "body",
+    "category",
+    "comments",
+    "frontmatter",
+    "mtime",
+    "note",
+    "path",
+    "ref",
+    "tags",
+    "text",
+    "title"
+   ]
+  },
+  "note new": {
+   "not_in_spec": [
+    "category",
+    "note",
+    "path",
+    "ref",
+    "title"
+   ]
+  },
+  "note edit": {
+   "not_in_spec": [
+    "changed",
+    "note",
+    "path",
+    "ref"
+   ]
+  },
+  "note search": {
+   "not_in_spec": [
+    "ms",
+    "query",
+    "results",
+    "spaces"
+   ]
+  },
+  "note comment": {
+   "not_in_spec": [
+    "id",
+    "kind",
+    "note",
+    "ref"
+   ]
+  },
+  "agent-help": {
+   "not_in_spec": [
+    "default_command",
+    "env",
+    "program",
+    "rules",
+    "success_shape"
+   ],
+   "spec_not_seen": []
+  },
+  "tool": {
+   "not_in_spec": [
+    "destructive"
+   ],
+   "spec_not_seen": [
+    "error",
+    "result"
+   ]
+  },
+  "keys": {
+   "not_in_spec": [
+    "env"
+   ],
+   "spec_not_seen": []
+  },
+  "keys ls": {
+   "not_in_spec": [
+    "env"
+   ]
+  },
+  "keys add": {
+   "not_in_spec": [
+    "added",
+    "check",
+    "hint",
+    "replaced",
+    "serves",
+    "vault_name",
+    "where"
+   ]
+  },
+  "keys rm": {
+   "not_in_spec": [
+    "had",
+    "removed",
+    "vault_name"
+   ]
+  },
+  "keys providers": {
+   "not_in_spec": [
+    "providers"
+   ]
+  },
+  "approvals": {
+   "not_in_spec": [
+    "sessions",
+    "tokens"
+   ],
+   "spec_not_seen": []
+  },
+  "approvals pending": {
+   "not_in_spec": [
+    "pending"
+   ]
+  },
+  "approvals ls": {
+   "not_in_spec": [
+    "sessions",
+    "tokens"
+   ]
+  },
+  "approvals end": {
+   "not_in_spec": [
+    "ended"
+   ]
+  },
+  "approvals log": {
+   "not_in_spec": [
+    "log"
+   ]
+  }
+ }
+}

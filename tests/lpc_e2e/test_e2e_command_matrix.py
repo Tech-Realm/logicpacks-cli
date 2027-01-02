@@ -121,6 +121,15 @@ RUN = {
     "mail": {"argv": ["mail", "presets"]},
     "mail pick": ["mail", "pick", "{dir}/index.html"],        # no terminal here: needs_confirm, nothing is picked
     "mail picks": {"argv": ["mail", "picks"]},
+    # M19 approvals: no terminal here, so approve/token refuse (13); an unknown code/token is not_found; nothing is approved
+    "approve": ["approve", "AAAA-BBBB"],
+    "approvals": ["approvals", "ls"],
+    "approvals pending": ["approvals", "pending"],
+    "approvals ls": ["approvals", "ls"],
+    "approvals token": ["approvals", "token", "--scope", "mail.attach", "--folder", "{dir}"],
+    "approvals revoke": ["approvals", "revoke", "nosuch"],
+    "approvals end": ["approvals", "end", "nosuch"],
+    "approvals log": ["approvals", "log"],
 }
 # mail sub-commands: each needs the lpmail binary (and an IMAP account). Here there is none: lpc looks for it at the closed
 # manifest port and must say so with a documented exit (missing_dependency / network ...), in one JSON object.

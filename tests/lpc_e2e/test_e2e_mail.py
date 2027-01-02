@@ -237,9 +237,15 @@ class TestLpcMailE2E(unittest.TestCase):
         cls.ssh_file = os.path.join(cls.home, ".ssh", "id_ed25519")
         with open(cls.ssh_file, "w") as f:
             f.write(cls.ssh_key)
-        cls.ok_att = os.path.join(cls.tmp, "notes-%s.txt" % cls.tag)
+        share = os.path.join(cls.tmp, "share")
+        os.makedirs(share)
+        cls.ok_att = os.path.join(share, "notes-%s.txt" % cls.tag)
         with open(cls.ok_att, "wb") as f:
             f.write(b"fine to share " + cls.tag.encode())
+        # M19: this script attaches with a standing approvals token for share/ (else a person must `lpc approve` it)
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        from approvals_help import mail_token
+        cls.env["LPC_APPROVAL_TOKEN"] = mail_token(env["LP_HOME"], share, home=cls.home)
 
     @classmethod
     def tearDownClass(cls):

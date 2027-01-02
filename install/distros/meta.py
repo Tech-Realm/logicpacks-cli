@@ -6,7 +6,7 @@
     python3 install/distros/meta.py write [--json]    rewrite the packaging files from meta.json
 
 What it keeps in step: the deb builder, the rpm spec + its install helper, both AUR PKGBUILDs (+ their generated local
-files and .SRCINFO, through aur/update_aur.py), the Nix package (which reads meta.json itself), the snap recipe, the
+files and .SRCINFO, through aur/update_aur.py), the Alpine APKBUILD (+ its .post-install/.post-upgrade), the Nix package (which reads meta.json itself), the snap recipe, the
 Chocolatey nuspec, the Scoop manifest, the winget templates, the smoke matrix and install/install.sh. It also inlines
 the one lpc name-clash check (install/distros/clash-check.sh) into every Linux/macOS install path.
 
@@ -302,6 +302,35 @@ def aur_install(m):
             + "\npost_upgrade() {\n    post_install\n}\n")
 
 
+def edit_apkbuild(text, m, path):
+    lx = m["linux"]
+    text = _sub_line(text, r"^# Maintainer:.*$", "# Maintainer: " + m["maintainer"], path)
+    text = _sub_line(text, r"^pkgname=.*$", "pkgname=%s" % m["ids"]["apk"], path)
+    text = _sub_line(text, r"^pkgdesc=.*$", 'pkgdesc="%s"' % m["summary"].replace('"', '\\"'), path)
+    text = _sub_line(text, r"^url=.*$", 'url="%s"' % m["urls"]["homepage"], path)
+    text = _sub_line(text, r"^license=.*$", 'license="%s"' % m["license"], path)
+    text = _sub_line(text, r"^depends=.*$", 'depends="python3>=%s py3-cryptography>=%s"' % (m["python_min"], m["cryptography_min"]), path)
+    text = _sub_line(text, r"^_libdir=.*$", '_libdir="%s"' % lx["lib_dir"], path)
+    text = _sub_line(text, r"^_lpcdir=.*$", '_lpcdir="%s"' % lx["lpc_dir"], path)
+    text = _sub_line(text, r"^_usrbinlpc=.*$", "_usrbinlpc=%d" % (1 if lx["usr_bin_lpc"]["apk"] else 0), path)
+    return text
+
+
+def apk_post_install(m):
+    """logicpacks.post-install: apk runs it (busybox sh) after the files are on disk; same note as deb/rpm/AUR."""
+    return ("#!/bin/sh\n"
+            "# logicpacks.post-install: apk runs this after the package is on disk (busybox ash).\n"
+            "# Written by install/distros/meta.py from meta.json + clash-check.sh; do not edit by hand.\n"
+            + clash_block() + post_note(m, "apk") + "exit 0\n")
+
+
+def apk_post_upgrade(m):
+    return ("#!/bin/sh\n"
+            "# logicpacks.post-upgrade: the same lpc name-clash note as post-install.\n"
+            "# Written by install/distros/meta.py; do not edit by hand.\n"
+            + clash_block() + post_note(m, "apk") + "exit 0\n")
+
+
 def edit_python_block(values):
     def ed(text, m, path):
         return _sub_block(text, PY_BEGIN.split(" (")[0], PY_END, py_block(values(m)), path)
@@ -380,6 +409,7 @@ def targets(m):
           ("install/install.sh", edit_install_sh)]
     for pkg in m["ids"]["aur"]:
         t.append((d + "aur/%s/PKGBUILD" % pkg, edit_pkgbuild))
+    t.append((d + "alpine/APKBUILD", edit_apkbuild))
     return t
 
 
@@ -391,6 +421,8 @@ def generated_files(m):
         out += [(base + "logicpacks.install", aur_install(m)),
                 (base + "logicpacks.sh", profile_sh(m)),
                 (base + "logicpacks.fish", fish_conf(m))]
+    out += [("install/distros/alpine/%s.post-install" % m["ids"]["apk"], apk_post_install(m)),
+            ("install/distros/alpine/%s.post-upgrade" % m["ids"]["apk"], apk_post_upgrade(m))]
     return out
 
 

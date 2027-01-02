@@ -7,6 +7,8 @@ sha256-checked, cached in ~/.logicpacks/bin/<version>/. Manifest format: lpc-man
 Keys are <name>-<os>-<arch>, os in darwin|linux|windows, arch in arm64|x64. A url may be relative to the manifest's own URL.
 
   LPC_BIN_DIR=/path/to/target/release   use local dev builds from that folder as they are (no manifest, no hash)
+  LPC_BIN_BAKED=/opt/lpc/native         binaries preinstalled in an image (docker): used when the folder holds the name,
+                                        any other name comes from the cache or is downloaded as usual (never a hard pin)
   LPC_MANIFEST_URL=<url or file path>   another manifest (tests, a staging release)
   LPC_BIN_VERSION=0.1.2                 another binaries version than the one this lpc was released with
 """
@@ -142,12 +144,24 @@ def _save_current(d):
     os.replace(tmp, p)
 
 
+def _baked(name):
+    """`name` from LPC_BIN_BAKED (binaries baked into an image), or None: a soft fallback, unlike LPC_BIN_DIR."""
+    d = os.environ.get("LPC_BIN_BAKED")
+    if not d:
+        return None
+    p = os.path.join(os.path.expanduser(d), exe(name))
+    return p if os.path.isfile(p) else None
+
+
 def cached(name):
     """The installed path of `name` for this computer, or None, without any network (size checked, not the hash)."""
     d = os.environ.get("LPC_BIN_DIR")
     if d:
         p = os.path.join(os.path.expanduser(d), exe(name))
         return p if os.path.isfile(p) else None
+    p = _baked(name)
+    if p:
+        return p
     cur = _current()
     e = (cur.get("files") or {}).get(key(name))
     if not e:
@@ -283,6 +297,9 @@ def verify_cached(name):
     if os.environ.get("LPC_BIN_DIR"):
         p = cached(name)
         return (bool(p), p or "missing in LPC_BIN_DIR")
+    p = _baked(name)
+    if p:
+        return True, p + " (baked in)"
     e = (_current().get("files") or {}).get(key(name))
     if not e:
         return False, "not installed"

@@ -54,6 +54,7 @@ def _env(**kv):
 ADAPTERS = [
     ("reference", "gpukit.refprovider:kit_adapter"),
     ("legacy_shape", "gpukit.legacy_example:kit_adapter"),     # M5-shaped, plugged in through module patches only
+    ("paperspace", "gpukit.paperspace:kit_adapter"),           # lp/gpuprov/paperspace.py, Paperspace API v1 dialect
     # ("runpod", "gpukit_runpod:kit_adapter"),
 ]
 

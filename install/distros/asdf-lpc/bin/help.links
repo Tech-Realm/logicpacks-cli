@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+echo "Homepage: https://logicpacks.io"
+echo "Docs:     https://logicpacks.io/docs"
+echo "Source:   https://github.com/Tech-Realm/logicpacks-cli"
+echo "PyPI:     https://pypi.org/project/logicpacks/"

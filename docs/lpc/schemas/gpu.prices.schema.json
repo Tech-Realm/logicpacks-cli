@@ -1,0 +1,312 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:gpu.prices.schema.json",
+ "title": "lpc gpu prices --json",
+ "description": "rent a GPU with your own provider key (or LogicPacks credits) and open a terminal on it (or sync this folder, write a note, move the workspace); stop shows the cost. Agents: --yes --json -- COMMAND runs it and stops; --yes --json alone leaves it running (ssh in the answer) until lpc gpu stop ID, the idle stop or --hours (sub-command prices)",
+ "x-form": "gpu prices",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "not_signed_in",
+  "api_unavailable",
+  "needs_confirm",
+  "missing_dependency",
+  "limit",
+  "forbidden",
+  "not_found",
+  "conflict",
+  "network",
+  "unsupported",
+  "interrupted"
+ ],
+ "x-observed-successes": 1,
+ "x-observed-scenarios": [
+  "fake-api"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "offers": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object",
+      "properties": {
+       "disk_gb": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "dph": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "gpu": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "id": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "provider": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "reliability": {
+        "x-seen": [
+         "null"
+        ]
+       },
+       "vram_gb": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "where": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
+     },
+     "x-not-in-spec": true
+    },
+    "errors": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {},
+     "x-not-in-spec": true
+    },
+    "id": {
+     "x-spec": "rental id (gpu-...)",
+     "x-observed": false
+    },
+    "mode": {
+     "x-spec": "terminal | sync | note | move",
+     "x-observed": false
+    },
+    "note_path": {
+     "x-spec": "GPU-ACCESS.md written here (null for terminal)",
+     "x-observed": false
+    },
+    "sync": {
+     "x-spec": "--sync: {state, last_push, last_pull, conflicts, files, bytes, kept_back [{path, reason}], kept_secret, live}",
+     "x-observed": false
+    },
+    "move": {
+     "x-spec": "--move: {state, url, remote_dir, files}",
+     "x-observed": false
+    },
+    "warning": {
+     "x-spec": "why the mode fell back to terminal (RunPod's proxy ssh: sync, note and move need its direct TCP ssh)",
+     "x-observed": false
+    },
+    "provider": {
+     "x-spec": "vast | runpod | lambda | tensordock | modal | pool",
+     "x-observed": false
+    },
+    "provider_id": {
+     "x-spec": "the provider's id",
+     "x-observed": false
+    },
+    "gpu": {
+     "x-spec": "card",
+     "x-observed": false
+    },
+    "price_per_hour": {
+     "x-spec": "dollars per hour",
+     "x-observed": false
+    },
+    "state": {
+     "x-spec": "running | destroyed",
+     "x-observed": false
+    },
+    "ssh": {
+     "x-spec": "ssh command (while running)",
+     "x-observed": false
+    },
+    "stop": {
+     "x-spec": "the command that stops it",
+     "x-observed": false
+    },
+    "cost_so_far": {
+     "x-spec": "dollars so far (final once destroyed)",
+     "x-observed": false
+    },
+    "deadline": {
+     "x-spec": "epoch seconds when it stops at the latest (--hours; the box's guard ends it then)",
+     "x-observed": false
+    },
+    "idle_stop_minutes": {
+     "x-spec": "idle stop, null = off",
+     "x-observed": false
+    },
+    "remote_exit_code": {
+     "x-spec": "with -- COMMAND",
+     "x-observed": false
+    },
+    "output": {
+     "x-spec": "with -- COMMAND (last 20000 chars)",
+     "x-observed": false
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "command",
+    "cost_so_far",
+    "deadline",
+    "errors",
+    "exit_code",
+    "gpu",
+    "id",
+    "idle_stop_minutes",
+    "mode",
+    "move",
+    "note_path",
+    "offers",
+    "ok",
+    "output",
+    "price_per_hour",
+    "provider",
+    "provider_id",
+    "remote_exit_code",
+    "ssh",
+    "state",
+    "stop",
+    "sync",
+    "warning"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [
+   "errors",
+   "offers"
+  ]
+ }
+}

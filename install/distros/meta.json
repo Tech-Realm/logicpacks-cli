@@ -1,5 +1,5 @@
 {
-  "##": "The ONE metadata source for every distro package of lpc (deb, rpm, AUR, Nix, snap, Chocolatey, Scoop, winget, the smoke matrix and install.sh's clash note). The version is not here: it is lp/__init__.py's __version__. Edit this file, then run: python3 install/distros/meta.py write   (meta.py check fails the tests when a packaging file drifts from it).",
+  "##": "The ONE metadata source for every distro package of lpc (deb, rpm, apk, AUR, Nix, snap, Chocolatey, Scoop, winget, the smoke matrix and install.sh's clash note). The version is not here: it is lp/__init__.py's __version__. Edit this file, then run: python3 install/distros/meta.py write   (meta.py check fails the tests when a packaging file drifts from it).",
   "package": "logicpacks",
   "commands": ["lpc", "logicpacks"],
   "title": "lpc (LogicPacks CLI)",
@@ -28,6 +28,7 @@
   "ids": {
     "deb": "logicpacks",
     "rpm": "logicpacks",
+    "apk": "logicpacks",
     "aur": ["logicpacks", "logicpacks-bin"],
     "nix": "logicpacks",
     "snap": "lpc",
@@ -43,24 +44,25 @@
     "powershell": "install/distros/completions/lpc.ps1"
   },
   "linux": {
-    "##": "System packages (deb, rpm, AUR) put lpc in lpc_dir and a profile.d / fish snippet that puts lpc_dir first on PATH for non-root shells, because another package owns or shadows `lpc` (clash below). usr_bin_lpc: whether that package also ships /usr/bin/lpc (only where nothing else can own that path).",
+    "##": "System packages (deb, rpm, apk, AUR) put lpc in lpc_dir and a profile.d / fish snippet that puts lpc_dir first on PATH for non-root shells, because another package owns or shadows `lpc` (clash below). usr_bin_lpc: whether that package also ships /usr/bin/lpc (only where nothing else can own that path).",
     "lib_dir": "/usr/lib/logicpacks",
     "lpc_dir": "/usr/lib/logicpacks/bin",
     "profile_sh": "/etc/profile.d/logicpacks.sh",
     "fish_conf": "/usr/share/fish/vendor_conf.d/logicpacks.fish",
-    "usr_bin_lpc": {"deb": true, "rpm": false, "aur": false}
+    "usr_bin_lpc": {"deb": true, "rpm": false, "aur": false, "apk": true}
   },
   "clash": {
     "##": "Other commands named lpc. check is the one clash check (POSIX sh); meta.py inlines it into deb postinst, rpm %post, the AUR .install file and install.sh. user_path: the usual PATH of a normal user on that distro, in order.",
     "check": "install/distros/clash-check.sh",
     "known": {
-      "/usr/sbin/lpc": "the CUPS printer tool (Debian/Ubuntu cups-bsd, lprng; macOS)",
+      "/usr/sbin/lpc": "the CUPS printer tool (Debian/Ubuntu cups-bsd, lprng; Alpine cups-client; macOS)",
       "/usr/bin/lpc": "the CUPS printer tool (Arch cups, Fedora cups-client)"
     },
     "user_path": {
       "deb": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
       "rpm": "/usr/local/bin:/usr/bin:/usr/local/sbin:/usr/sbin",
-      "aur": "/usr/local/sbin:/usr/local/bin:/usr/bin"
+      "aur": "/usr/local/sbin:/usr/local/bin:/usr/bin",
+      "apk": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     }
   }
 }

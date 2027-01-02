@@ -1,0 +1,3845 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:agent-help.schema.json",
+ "title": "lpc agent-help --json",
+ "description": "this reference: every command, flag, exit code and JSON shape (--json: as a schema)",
+ "x-form": "agent-help",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage"
+ ],
+ "x-observed-successes": 1,
+ "x-observed-scenarios": [
+  "offline"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "schema": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "lpc-agent-help/1"
+    },
+    "program": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "default_command": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "global_flags": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object",
+      "properties": {
+       "flag": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "help": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
+     },
+     "x-spec": "[{flag, help}]"
+    },
+    "env": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "LPC_API_BASE": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "LPC_JSON": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "LPC_NO_BROWSER": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "LPC_NO_INPUT": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "LPC_YES": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "LP_HOME": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "x-not-in-spec": true
+    },
+    "exit_codes": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object",
+      "properties": {
+       "code": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "meaning": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "name": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
+     },
+     "x-spec": "[{code, name, meaning}]"
+    },
+    "success_shape": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "...": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "ok": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      }
+     },
+     "x-not-in-spec": true
+    },
+    "error_shape": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "command": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "error": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "code": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "hint": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "message": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "exit_code": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "ok": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      }
+     },
+     "x-spec": "the error object"
+    },
+    "rules": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "string"
+     },
+     "x-not-in-spec": true
+    },
+    "commands": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "agent-help": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "commands": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "error_shape": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "exit_codes": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "global_flags": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "schema": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "code": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "folder": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "kind": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ms": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "opened": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "pid": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "port": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "reused": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "url": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "connect": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "connections": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "subcommands": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "cloudflare": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "github": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ls": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "rm": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "vast": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "creative": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "dir": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ms": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "opened": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "pair": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "pid": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "port": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "reused": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "running": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "stopped": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "url": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "credits": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "api": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "checked": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "credits": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "handle": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "plan": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "deploy": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "domain_url": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "domain_verified": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "kind": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "preview": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "project": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "status": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "url": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "verified": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "worker": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "doctor": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "checks": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "network": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "gen": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "api": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "bytes": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "credits": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "file": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "label": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "model": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "models": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "own_key": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "provider": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "subcommands": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "image": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "video": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "gpu": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "cost_so_far": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "deadline": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "gpu": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "id": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "idle_stop_minutes": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "mode": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "move": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "note_path": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "output": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "price_per_hour": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "provider": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "provider_id": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "remote_exit_code": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ssh": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "state": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "stop": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "sync": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "warning": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "subcommands": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "connect": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ls": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "prices": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ssh": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "stop": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "sync": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "hub": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "folder": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "kind": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ms": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "opened": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "pid": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "port": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "reused": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "url": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "init": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "account": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "folder": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "folder_setup": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "handle": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "keys": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "keys": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "subcommands": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "add": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ls": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "providers": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "rm": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "login": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "account_keys": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "credits": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "handle": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "plan": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "logout": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "handle": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "key_switched_off": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "was_signed_in": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "mail": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "ms": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "opened": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "pid": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "port": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "reused": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "url": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "subcommand_json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "draft": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ls": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "pick": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "picks": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "read": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "search": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "send": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "send --dry-run": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "subcommands": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "accounts": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "add": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "draft": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "drafts": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "folders": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ls": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "pick": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "picks": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "presets": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "read": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "remove": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "save": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "search": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "send": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "summarise": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "tools": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "note": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "categories": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "notes": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "runs": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "space": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "subcommands": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "comment": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "edit": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ls": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "new": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "read": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "search": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "push": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "branch": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "commit": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "created": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "private": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "repo": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "url": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "share": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "folder": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "links": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "mode": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "note": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "people": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "stopped": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "url": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "why": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "spaces": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "account": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "api": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "handle": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "signed_in": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "spaces": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "sync": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "subcommands": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "claim": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "import": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "import-check": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ls": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "new": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "open": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "search": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "serve": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "stop": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "stop": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "default": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "name": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "skipped": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "stopped": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "tool": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "error": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "result": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "update": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "files": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "version": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "version": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "binaries": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "version": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      },
+      "whoami": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "args": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {}
+        },
+        "destructive": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "example": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "exits": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "string"
+         }
+        },
+        "json": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "account_keys": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "api": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "api_base": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "credits": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "handle": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "own_keys": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "plan": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "signed_in": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         }
+        },
+        "options": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "properties": {
+           "flag": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "help": {
+            "type": [
+             "string",
+             "null"
+            ]
+           }
+          }
+         }
+        },
+        "prompts": {
+         "x-seen": [
+          "null"
+         ]
+        },
+        "summary": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "usage": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      }
+     },
+     "x-spec": "{name: spec}"
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "command",
+    "commands",
+    "default_command",
+    "env",
+    "error_shape",
+    "exit_code",
+    "exit_codes",
+    "global_flags",
+    "ok",
+    "program",
+    "rules",
+    "schema",
+    "success_shape"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [
+   "default_command",
+   "env",
+   "program",
+   "rules",
+   "success_shape"
+  ],
+  "spec_not_seen": []
+ }
+}

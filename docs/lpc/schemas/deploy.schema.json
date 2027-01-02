@@ -1,0 +1,211 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:deploy.schema.json",
+ "title": "lpc deploy --json",
+ "description": "deploy the folder to your Cloudflare: a static site / Vite / Next export to Pages, a Worker (wrangler.toml or worker.js) to Workers; --domain attaches a host on your zone; prints the live URL and checks it answers HTTP 200",
+ "x-form": "deploy",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "missing_dependency",
+  "forbidden",
+  "not_found",
+  "conflict",
+  "limit",
+  "network",
+  "timeout",
+  "interrupted",
+  "terminated"
+ ],
+ "x-observed-successes": 0,
+ "x-observed-scenarios": [],
+ "x-unverified": true,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "kind": {
+     "x-spec": "pages | worker",
+     "x-observed": false
+    },
+    "url": {
+     "x-spec": "live address",
+     "x-observed": false
+    },
+    "project": {
+     "x-spec": "Pages project",
+     "x-observed": false
+    },
+    "worker": {
+     "x-spec": "Worker name",
+     "x-observed": false
+    },
+    "verified": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "true when the URL answered HTTP 200",
+     "x-observed": false
+    },
+    "status": {
+     "x-spec": "last HTTP status",
+     "x-observed": false
+    },
+    "domain_url": {
+     "x-spec": "https://HOST with --domain",
+     "x-observed": false
+    },
+    "domain_verified": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "true when the domain answered HTTP 200",
+     "x-observed": false
+    },
+    "preview": {
+     "x-spec": "--preview: true; also branch, branch_source (flag|env|git|detached), alias, production=false, deployment_url (pages), version_id + version_url + url_guessed (worker: true when wrangler printed no preview URL and lpc built it, so it may not exist)",
+     "x-observed": false
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "command",
+    "domain_url",
+    "domain_verified",
+    "exit_code",
+    "kind",
+    "ok",
+    "preview",
+    "project",
+    "status",
+    "url",
+    "verified",
+    "worker"
+   ],
+   "x-unverified": true
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [],
+  "spec_not_seen": [
+   "domain_url",
+   "domain_verified",
+   "kind",
+   "preview",
+   "project",
+   "status",
+   "url",
+   "verified",
+   "worker"
+  ]
+ }
+}

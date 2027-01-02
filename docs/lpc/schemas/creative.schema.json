@@ -1,0 +1,228 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:creative.schema.json",
+ "title": "lpc creative --json",
+ "description": "Creative Studio (images and video) for a folder in the browser, on your own provider keys or LogicPacks credits; a running one is reused",
+ "x-form": "creative",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "missing_dependency",
+  "timeout",
+  "not_found"
+ ],
+ "x-observed-successes": 1,
+ "x-observed-scenarios": [
+  "offline"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "running": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "with --status"
+    },
+    "url": {
+     "x-seen": [
+      "null"
+     ],
+     "x-spec": "the server (127.0.0.1)"
+    },
+    "pid": {
+     "x-seen": [
+      "null"
+     ],
+     "x-spec": "server process id"
+    },
+    "port": {
+     "x-seen": [
+      "null"
+     ],
+     "x-spec": "127.0.0.1 port"
+    },
+    "dir": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "where results go (DIR/creative)"
+    },
+    "version": {
+     "x-seen": [
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "pair": {
+     "x-spec": "one-time pair link (2 minutes) that opens it signed in",
+     "x-observed": false
+    },
+    "reused": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "true when an already running server was reused",
+     "x-observed": false
+    },
+    "ms": {
+     "x-spec": "milliseconds until ready",
+     "x-observed": false
+    },
+    "opened": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "true when a browser was opened",
+     "x-observed": false
+    },
+    "stopped": {
+     "x-spec": "with --stop",
+     "x-observed": false
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "command",
+    "dir",
+    "exit_code",
+    "ms",
+    "ok",
+    "opened",
+    "pair",
+    "pid",
+    "port",
+    "reused",
+    "running",
+    "stopped",
+    "url",
+    "version"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [
+   "version"
+  ],
+  "spec_not_seen": [
+   "ms",
+   "opened",
+   "pair",
+   "reused",
+   "stopped"
+  ]
+ }
+}

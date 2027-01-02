@@ -98,7 +98,10 @@ class Vast:
                     last.unreachable = "HTTP %d, busy or down" % e.code
                     time.sleep(2 + attempt * 3)
                     continue
-                raise VastError("vast %s %s: HTTP %d %s" % (method, path, e.code, msg))
+                err = VastError("vast %s %s: HTTP %d %s" % (method, path, e.code, msg))
+                if e.code in (401, 403):       # a refused key: lpc gpu exits 13 (forbidden), not a generic 1
+                    err.lpc = "forbidden"
+                raise err
             except (urllib.error.URLError, OSError) as e:
                 last = VastError("vast %s %s: %s" % (method, path, self._scrub(e)))
                 why = getattr(e, "reason", e)

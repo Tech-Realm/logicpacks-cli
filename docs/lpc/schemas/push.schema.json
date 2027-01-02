@@ -1,0 +1,185 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:push.schema.json",
+ "title": "lpc push --json",
+ "description": "push the folder to GitHub with your connection or gh login: git init, a sane .gitignore and the first commit when needed, makes the repo when missing (private unless you say public), never pushes .env or key files, refuses when a secret is found",
+ "x-form": "push",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "missing_dependency",
+  "forbidden",
+  "conflict",
+  "not_found",
+  "network"
+ ],
+ "x-observed-successes": 0,
+ "x-observed-scenarios": [],
+ "x-unverified": true,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "repo": {
+     "x-spec": "owner/name",
+     "x-observed": false
+    },
+    "url": {
+     "x-spec": "repo address",
+     "x-observed": false
+    },
+    "created": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "true when the repo was made",
+     "x-observed": false
+    },
+    "private": {
+     "x-spec": "visibility of a new repo",
+     "x-observed": false
+    },
+    "branch": {
+     "x-spec": "pushed branch",
+     "x-observed": false
+    },
+    "commit": {
+     "x-spec": "pushed commit sha",
+     "x-observed": false
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "branch",
+    "command",
+    "commit",
+    "created",
+    "exit_code",
+    "ok",
+    "private",
+    "repo",
+    "url"
+   ],
+   "x-unverified": true
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [],
+  "spec_not_seen": [
+   "branch",
+   "commit",
+   "created",
+   "private",
+   "repo",
+   "url"
+  ]
+ }
+}

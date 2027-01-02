@@ -108,7 +108,7 @@ class Fail(Exception):
     """A command failure with a documented exit code: raise Fail("not_found", "message", hint="what to do").
     Message and hint go through lpc_words(), so an lp error passed through names lpc's commands."""
 
-    def __init__(self, code, message, hint=None, exit=None, **extra):
+    def __init__(self, code, message, /, hint=None, exit=None, **extra):   # positional-only: extra may carry "code"
         if code not in CODE:
             raise ValueError("unknown lpc error code %r" % code)
         if exit is not None and NAME.get(exit) != code:
@@ -393,7 +393,7 @@ def ask(question, default=None, flag=None):
     return a or default
 
 
-def error_obj(code, message, hint=None, command=None, exit_code=None, **extra):
+def error_obj(code, message, /, hint=None, command=None, exit_code=None, **extra):
     e = {"code": code, "message": message}
     if hint:
         e["hint"] = hint

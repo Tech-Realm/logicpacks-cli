@@ -1,0 +1,64 @@
+# Maintainer: TechRealm <security@logicpacks.io>
+# LogicPacks for Alpine: the `lpc` and `logicpacks` commands + the Python SDK, from the prebuilt py3-none-any wheel.
+# Template: build_apk.sh fills @APKVERSION@ (apk form), @PYVERSION@ (the wheel's PEP 440 version), @PKGREL@ and the
+# sha512sums (abuild checksum); never edit those by hand. `build_apk.sh render 1.1.1` prints the filled file.
+# pkgname/pkgdesc/url/license/depends/_libdir/_lpcdir/_usrbinlpc come from install/distros/meta.json (meta.py write).
+#
+# Layout (same as the .deb/.rpm, README.md): the wheel unpacked in _libdir, /usr/bin/logicpacks, lpc in _lpcdir and
+# /usr/bin/lpc (Alpine's cups-client ships the printer tool as /usr/sbin/lpc, so /usr/bin/lpc is free). Alpine's
+# /etc/profile puts /usr/sbin before /usr/bin for every user, so /etc/profile.d/logicpacks.sh puts _lpcdir first for
+# non-root login shells; logicpacks.post-install says so when another lpc comes first.
+pkgname=logicpacks
+pkgver=@APKVERSION@
+_pyver=@PYVERSION@
+pkgrel=@PKGREL@
+pkgdesc="LogicPacks lpc: local workspaces, coding agent, image and video gen in one CLI"
+url="https://logicpacks.io"
+arch="noarch"
+license="Apache-2.0"
+depends="python3>=3.9 py3-cryptography>=41"
+makedepends="python3"
+# !tracedeps: abuild would add "provides cmd:lpc" for /usr/bin/lpc, and cups-client provides cmd:lpc for its
+# /usr/sbin/lpc, so apk would refuse to install both ("conflicts: cups-client[cmd:lpc]"). The files do not clash, so the
+# command provides are written by hand (cmd:logicpacks only) and the runtime depends above are complete.
+options="!tracedeps"
+provides="cmd:logicpacks=$pkgver-r$pkgrel"
+install="$pkgname.post-install $pkgname.post-upgrade"
+subpackages="$pkgname-doc $pkgname-bash-completion $pkgname-zsh-completion $pkgname-fish-completion"
+_libdir="/usr/lib/logicpacks"
+_lpcdir="/usr/lib/logicpacks/bin"
+_usrbinlpc=1
+_whl="logicpacks-$_pyver-py3-none-any.whl"
+# lp_rpm_install.py is install/distros/rpm/lp_rpm_install.py (the one wheel-to-layout helper every distro package
+# uses); the man page and completions are docs/lpc/man/lpc.1 and install/distros/completions/*. build_apk.sh copies
+# them next to this file.
+source="https://files.pythonhosted.org/packages/py3/l/logicpacks/$_whl
+	lp_rpm_install.py
+	lpc.1
+	lpc.bash
+	_lpc
+	lpc.fish
+	"
+builddir="$srcdir"
+
+check() {
+	# the wheel imports as a zip (put first, ahead of the current folder) and carries the version we package
+	python3 -B -s -c "import sys; sys.path.insert(0, '$srcdir/$_whl'); import lp
+assert lp.__file__.startswith('$srcdir/$_whl'), lp.__file__
+assert lp.__version__ == '$_pyver', lp.__version__"
+}
+
+package() {
+	mkdir -p "$srcdir"/extras
+	cp -L "$srcdir"/lpc.1 "$srcdir"/lpc.bash "$srcdir"/_lpc "$srcdir"/lpc.fish "$srcdir"/extras/
+	python3 "$srcdir"/lp_rpm_install.py --wheel "$srcdir/$_whl" --root "$pkgdir" --libdir "$_libdir" \
+		--bindir /usr/bin --extras "$srcdir"/extras \
+		--manager apk --upgrade "sudo apk upgrade logicpacks" >/dev/null
+	if [ "$_usrbinlpc" = 1 ]; then
+		install -Dm755 "$pkgdir$_lpcdir"/lpc "$pkgdir"/usr/bin/lpc
+	fi
+	# ship the bytecode (owned by the package: apk del leaves nothing; the wrappers never write .pyc)
+	python3 -m compileall -q -j0 -d "$_libdir" "$pkgdir$_libdir" >/dev/null
+}
+
+sha512sums=""

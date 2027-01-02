@@ -1,0 +1,208 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:credits.schema.json",
+ "title": "lpc credits --json",
+ "description": "your LogicPacks credits: AI, Studio and GPU (the credits part of lpc whoami)",
+ "x-form": "credits",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "not_signed_in",
+  "api_unavailable"
+ ],
+ "x-observed-successes": 1,
+ "x-observed-scenarios": [
+  "fake-api"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "handle": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "account handle"
+    },
+    "plan": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "plan or null"
+    },
+    "credits": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "ai_usd": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "compute_credits": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "gpu_credits": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "studio_usd": {
+       "type": [
+        "number",
+        "null"
+       ]
+      }
+     },
+     "x-spec": "{ai_usd, studio_usd, gpu_credits, compute_credits} (the same object as lpc whoami)"
+    },
+    "checked": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-spec": "when the numbers were fetched (unix time) or null"
+    },
+    "api": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "true | false | null (not checked)"
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "api",
+    "checked",
+    "command",
+    "credits",
+    "exit_code",
+    "handle",
+    "ok",
+    "plan"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [],
+  "spec_not_seen": []
+ }
+}

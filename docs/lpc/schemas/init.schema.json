@@ -1,0 +1,212 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:init.schema.json",
+ "title": "lpc init --json",
+ "description": "sign in when needed (asks; --yes signs in) and set the folder up for lpc",
+ "x-form": "init",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "needs_confirm",
+  "api_unavailable",
+  "not_found",
+  "timeout",
+  "forbidden",
+  "interrupted"
+ ],
+ "x-observed-successes": 2,
+ "x-observed-scenarios": [
+  "fake-api",
+  "offline"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok",
+    "account",
+    "folder",
+    "folder_setup",
+    "handle"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "folder": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "absolute folder path"
+    },
+    "account": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "signed_in | own_keys | offline | skipped"
+    },
+    "handle": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-spec": "account handle or null"
+    },
+    "folder_setup": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "properties": {
+      "created": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "stack": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "undo": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "wrote": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "x-spec": "what the pack setup did"
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "account",
+    "command",
+    "exit_code",
+    "folder",
+    "folder_setup",
+    "handle",
+    "ok"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [],
+  "spec_not_seen": []
+ }
+}

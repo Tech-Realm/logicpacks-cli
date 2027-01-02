@@ -100,6 +100,15 @@ RUN = {
     "spaces import": ["spaces", "import", "--from", "cherry", "--source", "{missing}"],
     "mail pick": ["mail", "pick", "{missing}"],                  # no terminal: needs_confirm, nothing picked
     "mail picks": ["mail", "picks"],
+    # M19 approvals: no terminal here, so approve/token refuse (13); an unknown code/token is not_found; nothing is approved
+    "approve": ["approve", "AAAA-BBBB"],
+    "approvals": ["approvals", "ls"],
+    "approvals pending": ["approvals", "pending"],
+    "approvals ls": ["approvals", "ls"],
+    "approvals token": ["approvals", "token", "--scope", "mail.attach", "--folder", "{dir}"],
+    "approvals revoke": ["approvals", "revoke", "nosuch"],
+    "approvals end": ["approvals", "end", "nosuch"],
+    "approvals log": ["approvals", "log"],
     "keys": ["keys"],
     "keys ls": ["keys", "ls"],
     "keys add": ["keys", "add", "openai"],                       # no terminal, no --stdin: nothing stored

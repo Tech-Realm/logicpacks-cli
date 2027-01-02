@@ -13,7 +13,7 @@ function __lpc_pos
             continue
         end
         switch $t
-            case --account --append --approve --attach --bcc --body --branch --category --cc --disk --domain --email --file --folder --forward --from --from-env --handle --host --hours --idle --idle-min --image --imap --into --invite --kick --kind --limit --link --login --max-price --message --model --name --oauth --org --out --output --page --path --port --preset --provider --query --ratio --ref --reply-to --role --seconds --size --smtp --source --space --start --state --subject --tags --text --text-file --timeout --title --to --token --token-env --uids --version --wait --with-secrets -m -o -s
+            case --account --append --approve --attach --bcc --body --branch --category --cc --disk --domain --email --expires --file --folder --forward --from --from-env --handle --host --hours --idle --idle-min --image --imap --into --invite --kick --kind --limit --link --login --max-price --message --model --name --oauth --org --out --output --page --path --port --preset --provider --query --ratio --ref --reply-to --role --scope --seconds --size --smtp --source --space --start --state --subject --tags --text --text-file --timeout --title --to --token --token-env --uids --version --wait --with-secrets -m -o -s
                 set skip 1
             case '-*'
             case '*'
@@ -81,6 +81,8 @@ complete -c lpc -n '__lpc_ctx 0' -a whoami -d 'who is signed in: plan, AI / Stud
 complete -c lpc -n '__lpc_ctx 0' -a credits -d 'your LogicPacks credits: AI, Studio and GPU (the credits part of whoami)'
 complete -c lpc -n '__lpc_ctx 0' -a init -d 'lpc login plus pack init of the folder (.logicpacks/ and LOGICPACKS.md)'
 complete -c lpc -n '__lpc_ctx 0' -a spaces -d 'your spaces (notebooks; the same ledgers as lp and the Mac app), local first'
+complete -c lpc -n '__lpc_ctx 0' -a approve -d 'allow or deny what an AI agent asked for (a person, at a terminal)'
+complete -c lpc -n '__lpc_ctx 0' -a approvals -d 'approvals for AI agents: pending codes, scoped expiring tokens, revoke, audit log'
 complete -c lpc -n '__lpc_ctx 0' -a keys -d 'your own AI and provider keys (lpc keys providers lists them) in this computer\'s vault; never printed'
 complete -c lpc -n '__lpc_ctx 0' -a note -d 'notes in your spaces (main by default; --space S, or write space:note); notes never hold secrets'
 complete -c lpc -n '__lpc_ctx 0' -a doctor -d 'what this computer has: binaries, keys (never shown), tools, ports, the LogicPacks API'
@@ -392,6 +394,20 @@ complete -c lpc -n '__lpc_in spaces import' -l into -x -a '(__fish_complete_dire
 complete -c lpc -n '__lpc_in spaces import' -l limit -x -d 'sample paths per leftover class'
 complete -c lpc -n '__lpc_in spaces import' -l no-git -d 'do not commit the import in the space\'s git'
 complete -c lpc -n '__lpc_ctx 0 spaces import-check' -a '(__fish_complete_directories (commandline -ct))' -d 'notes folder (required unless LPC_NOTES_DIR is set)'
+
+# lpc approve
+
+# lpc approvals
+complete -c lpc -n '__lpc_ctx 0 approvals' -a pending -d 'codes waiting for a person'
+complete -c lpc -n '__lpc_ctx 0 approvals' -a ls -d 'tokens (never shown in full) and allow-all sessions'
+complete -c lpc -n '__lpc_ctx 0 approvals' -a token -d 'make a scoped, expiring token (a person at a terminal; shown once)'
+complete -c lpc -n '__lpc_ctx 0 approvals' -a revoke -d 'stop a token now'
+complete -c lpc -n '__lpc_ctx 0 approvals' -a end -d 'end an allow-all session grant'
+complete -c lpc -n '__lpc_ctx 0 approvals' -a log -d 'the approvals audit log'
+complete -c lpc -n '__lpc_in approvals token' -l scope -x -a 'mail.attach' -d 'what it allows'
+complete -c lpc -n '__lpc_in approvals token' -l folder -x -a '(__fish_complete_directories (commandline -ct))' -d 'files under this folder only'
+complete -c lpc -n '__lpc_in approvals token' -l expires -x -d '30m, 2h (default), 1d; at most 7d'
+complete -c lpc -n '__lpc_in approvals log' -l limit -x -d 'the last N lines'
 
 # lpc keys
 complete -c lpc -n '__lpc_in keys' -l stdin -d 'add: read the key from stdin (never pass a key as an argument)'

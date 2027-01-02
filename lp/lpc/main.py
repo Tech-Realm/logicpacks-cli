@@ -11,6 +11,7 @@
   lpc keys add|ls|rm PROVIDER       your own provider keys (OpenAI, Replicate, Vast, ...) in the local vault, never shown
   lpc gen image|video PROMPT
   lpc mail [DIR]         the Email workspace: inbox, read, reply, send (with a confirm); lpc mail --help
+  lpc approve CODE       allow (or deny) what an AI agent asked for, like attaching a file; lpc approvals ls|token|revoke
   lpc doctor             what this computer has: binaries, keys (never shown), tools, ports, the LogicPacks API
   lpc update             get the newest binaries
   lpc stop [DIR|--all]   stop the servers of a folder (or every one)
@@ -34,7 +35,8 @@ import sys
 from . import out, preflight
 
 COMMANDS = ("code", "creative", "gpu", "deploy", "push", "share", "connect", "gen", "doctor", "update", "stop", "version", "hub",
-            "login", "logout", "whoami", "credits", "init", "spaces", "note", "agent-help", "tool", "mail", "keys")
+            "login", "logout", "whoami", "credits", "init", "spaces", "note", "agent-help", "tool", "mail", "keys",
+            "approve", "approvals")
 
 
 def _version_text():

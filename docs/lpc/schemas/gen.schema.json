@@ -1,0 +1,322 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:gen.schema.json",
+ "title": "lpc gen --json",
+ "description": "make a picture or a video from the terminal, on your own provider key or LogicPacks credits; saved in ./creative/",
+ "x-form": "gen",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "not_signed_in",
+  "api_unavailable",
+  "missing_dependency",
+  "limit",
+  "network",
+  "forbidden",
+  "not_found"
+ ],
+ "x-observed-successes": 3,
+ "x-observed-scenarios": [
+  "fake-api",
+  "offline",
+  "offline-key"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok",
+    "models"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "models": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object",
+      "properties": {
+       "available": {
+        "type": [
+         "boolean",
+         "null"
+        ]
+       },
+       "credits": {
+        "type": [
+         "object",
+         "null"
+        ],
+        "properties": {
+         "1K": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "2K": {
+          "type": [
+           "number",
+           "null"
+          ]
+         }
+        }
+       },
+       "default_resolution": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "id": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "kind": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "label": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "note": {
+        "x-seen": [
+         "null"
+        ]
+       },
+       "off": {
+        "x-seen": [
+         "null"
+        ]
+       },
+       "own": {
+        "type": [
+         "boolean",
+         "null"
+        ]
+       },
+       "payg_credits": {
+        "x-seen": [
+         "null"
+        ]
+       },
+       "per": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "ratios": {
+        "type": [
+         "array",
+         "null"
+        ],
+        "items": {
+         "type": "string"
+        }
+       },
+       "resolutions": {
+        "type": [
+         "array",
+         "null"
+        ],
+        "items": {
+         "type": "string"
+        }
+       },
+       "seconds": {
+        "x-seen": [
+         "null"
+        ]
+       }
+      }
+     },
+     "x-spec": "with --models: [{id, kind, label, own, provider, ...}]"
+    },
+    "api": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "with --models: false when the LogicPacks API is not answering (credits' models not listed), true when it answered"
+    },
+    "note": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "file": {
+     "x-spec": "absolute path written",
+     "x-observed": false
+    },
+    "model": {
+     "x-spec": "model id",
+     "x-observed": false
+    },
+    "label": {
+     "x-spec": "model name",
+     "x-observed": false
+    },
+    "provider": {
+     "x-spec": "own-key provider or null",
+     "x-observed": false
+    },
+    "own_key": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "x-spec": "true when your own key paid",
+     "x-observed": false
+    },
+    "credits": {
+     "x-spec": "credits used (0 on an own key)",
+     "x-observed": false
+    },
+    "bytes": {
+     "x-spec": "file size",
+     "x-observed": false
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "api",
+    "bytes",
+    "command",
+    "credits",
+    "exit_code",
+    "file",
+    "label",
+    "model",
+    "models",
+    "note",
+    "ok",
+    "own_key",
+    "provider"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [
+   "note"
+  ],
+  "spec_not_seen": [
+   "provider"
+  ]
+ }
+}

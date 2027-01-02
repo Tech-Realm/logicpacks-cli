@@ -12,6 +12,9 @@ Each entry names the doctor line that detects it as `group / name` (the group he
 only ever reported as `set (env)`, `set (vault)` or `not set`: `lpc doctor` never prints a key, and neither should you when
 you ask for help. Where an entry says "no doctor line", nothing in `lpc doctor` catches it yet.
 
+A command stopped with an error message? Look the message up in [errors.md](errors.md): every message lpc can print, with
+its exit code and the fix, generated from the code. The exit codes themselves are in [exit-codes.md](exit-codes.md).
+
 Where things live: `~/.logicpacks` (or `LP_HOME`) holds `bin/<version>/` (the downloaded binaries), `run/` (one
 `<hash>.json` per running server, its `.lock` and `.log`) and `ws/<hash>/` (server state). On Windows that is
 `%USERPROFILE%\.logicpacks`.

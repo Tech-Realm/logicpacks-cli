@@ -90,6 +90,16 @@ class AttachPolicyE2E(unittest.TestCase):
                 break
             except OSError:
                 time.sleep(0.02)
+        # M19 (lpmail 0.1.2+): every agent attachment waits for a person. These tests are about the attach POLICY, so the
+        # agents here run with a person's "allow all" (the page agent's and one CLI agent session); tests/test_approvals_lpmail.py
+        # covers the cards themselves. Older binaries ignore the grants.
+        sys.path.insert(0, os.path.join(REPO, "tests"))
+        from approvals_help import allow_all, page_agent_key
+        sid = "c" * 32
+        allow_all(env["LP_HOME"], sid, owner_pid=os.getpid(), home=cls.home)
+        env["LPC_AGENT_SESSION"] = sid
+        with open(os.path.join(cls.state, "agent.token")) as f:
+            allow_all(env["LP_HOME"], page_agent_key(cls.p.pid, f.read().strip()), home=cls.home)
 
     @classmethod
     def tearDownClass(cls):

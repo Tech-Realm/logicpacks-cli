@@ -1,0 +1,216 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:logicpacks:lpc:schemas:spaces.serve.schema.json",
+ "title": "lpc spaces serve --json",
+ "description": "your spaces (notebooks; the same ledgers as lp and the Mac app), local first: ls, new, open, search, serve; import copies a notes folder into a space (its JSON: verdict, leftovers, counts, classes, changes, verify, manifest, dry_run; verdict import_mismatch = ok false, exit 1) (sub-command serve)",
+ "x-form": "spaces serve",
+ "x-exits": [
+  "ok",
+  "error",
+  "usage",
+  "needs_confirm",
+  "not_found",
+  "not_signed_in",
+  "api_unavailable",
+  "conflict",
+  "forbidden"
+ ],
+ "x-observed-successes": 1,
+ "x-observed-scenarios": [
+  "offline-extra"
+ ],
+ "x-unverified": false,
+ "if": {
+  "properties": {
+   "ok": {
+    "const": true
+   }
+  },
+  "required": [
+   "ok"
+  ]
+ },
+ "then": {
+  "$ref": "#/$defs/success"
+ },
+ "else": {
+  "$ref": "#/$defs/error"
+ },
+ "$defs": {
+  "success": {
+   "type": "object",
+   "required": [
+    "ok"
+   ],
+   "properties": {
+    "ok": {
+     "const": true
+    },
+    "command": {
+     "type": "string"
+    },
+    "exit_code": {
+     "const": 0
+    },
+    "pid": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "port": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "url": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "token": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "x-not-in-spec": true
+    },
+    "spaces": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "x-spec": "[{id, owner, slug, title, notes, local, synced, role, group, path}] (new/open answer {space, path, notes, url}; open --no-open --json: page instead of url)",
+     "x-observed": false
+    },
+    "api": {
+     "x-spec": "online | offline | skipped (the LogicPacks API, for shared spaces)",
+     "x-observed": false
+    },
+    "handle": {
+     "x-spec": "owner of your spaces here",
+     "x-observed": false
+    },
+    "signed_in": {
+     "x-spec": "false: local spaces only (owner local)",
+     "x-observed": false
+    },
+    "account": {
+     "x-spec": "signed-in account handle or null",
+     "x-observed": false
+    },
+    "sync": {
+     "x-spec": "ready | claim_needed | mismatch | local (claim answers {handle, claimed, already, local_spaces})",
+     "x-observed": false
+    }
+   },
+   "additionalProperties": true,
+   "x-strict-properties": [
+    "account",
+    "api",
+    "command",
+    "exit_code",
+    "handle",
+    "ok",
+    "pid",
+    "port",
+    "signed_in",
+    "spaces",
+    "sync",
+    "token",
+    "url"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "description": "lpc's error object (lp/lpc/out.py): error.code is the exit code's name, exit_code the process exit",
+   "required": [
+    "ok",
+    "error",
+    "exit_code"
+   ],
+   "properties": {
+    "ok": {
+     "const": false
+    },
+    "exit_code": {
+     "type": "integer",
+     "enum": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      130,
+      143
+     ]
+    },
+    "command": {
+     "type": "string"
+    },
+    "error": {
+     "type": "object",
+     "required": [
+      "code",
+      "message"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "enum": [
+        "error",
+        "usage",
+        "not_signed_in",
+        "api_unavailable",
+        "needs_confirm",
+        "not_found",
+        "limit",
+        "conflict",
+        "missing_dependency",
+        "unsupported",
+        "timeout",
+        "network",
+        "forbidden",
+        "name_clash",
+        "interrupted",
+        "terminated"
+       ]
+      },
+      "message": {
+       "type": "string",
+       "minLength": 1
+      },
+      "hint": {
+       "type": "string"
+      },
+      "detail": {}
+     },
+     "additionalProperties": true
+    }
+   },
+   "additionalProperties": true
+  }
+ },
+ "x-drift": {
+  "not_in_spec": [
+   "pid",
+   "port",
+   "token",
+   "url"
+  ]
+ }
+}
