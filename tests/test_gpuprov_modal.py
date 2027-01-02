@@ -167,7 +167,7 @@ def test_ready_when_modal_is_installed_but_broken(monkeypatch):
                                         ("A10", "A10"), ("a100", "A100-40GB"), ("A100-80GB", "A100-80GB"),
                                         ("l40s", "L40S"), ("Tesla T4", "T4"), ("rtx pro 6000", "RTX-PRO-6000"),
                                         ("RTX 6000 Pro", "RTX-PRO-6000"), ("A100 80GB", "A100-80GB"),
-                                        ("A100 40GB", "A100-40GB")])
+                                        ("A100 40GB", "A100-40GB"), ("H200 SXM", "H200"), ("Nvidia H200 SXM", "H200")])
 def test_gpu_mapping(typed, want):
     assert M.map_gpu(typed) == (want, None)
 

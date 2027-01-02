@@ -1,6 +1,6 @@
 {
     "##": "lpc for Windows via Scoop. Installs the logicpacks PyPI wheel (hash-checked by Scoop) with uv, else py -m pip install --user, and adds shims for lpc and logicpacks. Install: scoop install <path or URL of this file>.",
-    "version": "1.0.46",
+    "version": "1.1.0",
     "description": "LogicPacks lpc: local workspaces, coding agent, image and video gen in one CLI.",
     "homepage": "https://logicpacks.io",
     "license": "Apache-2.0",
@@ -8,8 +8,8 @@
         "uv": "main/uv",
         "Python": "main/python"
     },
-    "url": "https://files.pythonhosted.org/packages/py3/l/logicpacks/logicpacks-1.0.46-py3-none-any.whl#/logicpacks-1.0.46-py3-none-any.whl",
-    "hash": "833907355d67ef0d2adbae2529cc74cda138ec30bb5e8f81b63f43f970023193",
+    "url": "https://files.pythonhosted.org/packages/py3/l/logicpacks/logicpacks-1.1.0-py3-none-any.whl#/logicpacks-1.1.0-py3-none-any.whl",
+    "hash": "774e928d4eedde82bbbfc849ceb77290c125e20ca55d4350aad1a47291fa4d45",
     "installer": {
         "script": [
             "# lpc Scoop installer: installs the logicpacks wheel Scoop downloaded (hash-checked) with uv, else Python's pip --user.",

@@ -1,15 +1,18 @@
 # lpc gpu
 
-Rent a GPU with your own provider account, get a terminal on it, and stop it when you are done.
+Rent a GPU with your own provider account, get a terminal on it (or your folder, a note for agents, or the whole
+workspace), and stop it when you are done.
 
 ## Synopsis
 
 ```sh
 lpc gpu [GPU] [--provider NAME] [--max-price USD] [--hours H] [--idle MIN | --no-idle-stop]
               [--image pytorch|cuda|base|IMAGE] [--disk GB] [--yes] [--open] [--keep] [--json] [-- COMMAND...]
+              [--terminal | --sync | --note | --move] [--with-secrets PATH...] [--bring-back | --no-bring-back]
 lpc gpu ls [--all] [--json]
 lpc gpu prices [GPU] [--provider NAME] [--json]
 lpc gpu ssh ID [--ask-stop]
+lpc gpu sync ID [--push | --pull] [--json]
 lpc gpu stop ID | --all [--json]
 lpc connect vast
 ```
@@ -36,9 +39,11 @@ lpc gpu RTX4090
    runs until its deadline. Then it asks `Rent it? [Y/n]`. Answer `n` and nothing is rented.
 3. Rent. It rents the offer (if someone else just took it, the next one is tried) and shows one live status line: the
    provider's state, the time so far and the cost so far.
-4. Terminal. When ssh answers, an interactive terminal opens on the GPU. Ctrl-C goes to the remote shell, not to `lpc`.
+4. What goes on the GPU. When ssh answers, it asks `What do you want on the GPU? [t]erminal [s]ync [n]ote [m]ove`.
+   Enter means the terminal. See [What goes on the GPU](#what-goes-on-the-gpu) for the other three.
+5. Terminal. An interactive terminal opens on the GPU. Ctrl-C goes to the remote shell, not to `lpc`.
    Leave with Ctrl-D or `exit`.
-5. On exit it asks `Stop the GPU? (cost so far $...) [Y/n]`. Stop is the default: press Enter and it is stopped, and you
+6. On exit it asks `Stop the GPU? (cost so far $...) [Y/n]`. Stop is the default: press Enter and it is stopped, and you
    see how long it ran and what it cost. Answer `n` and it keeps running: you get the commands to come back
    (`lpc gpu ssh ID`) and to stop it (`lpc gpu stop ID`), and when it will stop by itself.
 
@@ -71,7 +76,13 @@ opened there still stops by itself after its idle time.
 | `--open` | show the terminal in the hub instead of here | built |
 | `-- COMMAND...` | run this command on the GPU (no terminal), print its output, then stop the GPU | built |
 | `--keep` | with `-- COMMAND` or `--json`: leave the GPU running afterwards (stop it yourself with `lpc gpu stop ID`) | built |
-| `--json` | one JSON object on stdout; renting with `--json` needs `--yes` and opens no terminal | built |
+| `--json` | one JSON object on stdout; renting with `--json` needs `--yes`, opens no terminal and writes the note | built |
+| `--terminal` | a terminal on the GPU (the menu's default) | built |
+| `--sync` | copy this folder to the GPU, open the terminal in it, sync both ways while it runs | built |
+| `--note` | write `GPU-ACCESS.md` and `.lpc/gpu.json` here, open no terminal | built |
+| `--move` | move the workspace to the GPU; the hub tab follows it | built |
+| `--with-secrets PATH...` | also copy these files, which the secret rules keep back | built |
+| `--bring-back`, `--no-bring-back` | on stop, copy the GPU's changes back (or not) without asking | built |
 | `--no-input` | never ask; renting without `--yes` fails with `needs_confirm` instead (global lpc flag; also `LPC_NO_INPUT=1`) | built |
 | `--stop-on-exit` | stop without asking when the terminal ends | planned (today: with no terminal to answer, stop is taken) |
 
@@ -90,10 +101,198 @@ lp machine config max_hours 4
 | `lpc gpu ls --all` | also the ended ones and why they ended |
 | `lpc gpu prices [GPU]` | current offers (card, price per hour, memory, provider, where); rents nothing |
 | `lpc gpu ssh ID` | a terminal on a running GPU again; `--ask-stop` asks "Stop the GPU?" when it ends |
+| `lpc gpu sync ID` | copy changes both ways now; `--push` only up, `--pull` only back |
 | `lpc gpu stop ID` | stop one GPU; returns once the provider no longer lists it, and prints what it cost |
 | `lpc gpu stop --all` | stop every GPU this computer rented, with the total cost |
 | `lpc gpu stop ... --json` | the same, as `{"stopped": [...], "failed": N, "total_cost": USD}` |
 | `lpc connect vast` | store your Vast.ai key (`lpc gpu connect vast` is the same command) |
+
+## What goes on the GPU
+
+A terminal is only one way to use a rented GPU. `lpc gpu` can also copy your folder to it and keep it in step, leave a
+note for agents, or move the whole workspace onto it.
+
+### The four modes
+
+| mode | flag | what you get |
+|---|---|---|
+| terminal | `--terminal` | a terminal on the GPU, as before. Nothing is copied. |
+| sync | `--sync` | this folder is copied to `~/<folder name>` on the GPU, the terminal opens in it, and changes go both ways while it runs |
+| note | `--note` | `GPU-ACCESS.md` and `.lpc/gpu.json` in this folder: how to reach, sync and stop the GPU. No terminal. |
+| move | `--move` | the workspace (files and agent chats) moves to the GPU and the hub keeps showing it in the same tab |
+
+### The menu
+
+At a terminal, once the GPU is up, `lpc gpu` asks:
+
+```text
+What do you want on the GPU? [t]erminal [s]ync [n]ote [m]ove
+```
+
+Press Enter for the terminal. A mode flag skips the menu.
+
+With `--json`, or with no terminal and no mode flag, the mode is `note`. `lpc gpu` never prompts there.
+`--move` still works with `--json`: see [Move](#move). A `-- COMMAND` run writes no note.
+
+RunPod's proxy ssh cannot copy files. On such a machine the mode falls back to the terminal, and the answer carries a
+`warning`: sync, note and move need RunPod's direct TCP ssh (expose port 22 on the pod).
+
+### Flags
+
+| flag | what it does |
+|---|---|
+| `--terminal` | a terminal only (the menu's default) |
+| `--sync` | copy this folder up, open the terminal in it, sync both ways while it runs |
+| `--note` | write `GPU-ACCESS.md` and `.lpc/gpu.json`, open no terminal |
+| `--move` | move the workspace to the GPU and switch the hub tab to it |
+| `--with-secrets PATH...` | also copy these files, which the secret rules would keep back (see below) |
+| `--bring-back` | on stop, copy changes back without asking |
+| `--no-bring-back` | on stop, leave the GPU's changes there and do not ask |
+
+Use one mode flag at a time. Two mode flags are a usage error (exit 2).
+
+### Sync
+
+```sh
+lpc gpu RTX4090 --sync
+```
+
+1. `lpc gpu` picks the files to copy (see [What is never copied](#what-is-never-copied)) and pushes them to
+   `~/<folder name>` on the GPU.
+2. The terminal opens in that folder.
+3. While the terminal is open, changes on either side are copied to the other side. Changes sync in a few seconds each
+   way (about 3-4 s on distant boxes).
+4. When you leave the terminal, or stop the GPU, it asks `Bring changes back? [Y/n]`. Yes copies the GPU's changes into
+   this folder. Then the GPU is stopped and you see the cost.
+
+You can sync by hand at any time while the GPU runs:
+
+```sh
+lpc gpu sync ID            # one round, both ways
+lpc gpu sync ID --push     # this folder to the GPU only
+lpc gpu sync ID --pull     # the GPU to this folder only
+```
+
+Run it in the folder you rented from. `lpc gpu ls` shows the ids.
+
+Without a terminal (`--json`, or an agent), the answer to "Bring changes back?" is yes, unless you pass
+`--no-bring-back`.
+
+### Conflicts
+
+If a file changed on both sides, the newer one wins. The other copy is not lost: it is saved under
+`.lpc/conflicts/<time>/<path>`, and a line goes to `.lpc/conflicts.log`. The count is in the JSON answer (`sync.conflicts`).
+
+If a file was deleted on the GPU, the sync does not just delete it here: it moves it to `.lpc/trash/<time>/`, where it is
+kept for 7 days.
+
+### The note: GPU-ACCESS.md and .lpc/gpu.json
+
+```sh
+lpc gpu RTX4090 --note
+```
+
+`lpc gpu` writes two files in this folder. `GPU-ACCESS.md` is for people and agents to read. `.lpc/gpu.json` is the same
+for programs. Both say how to reach the GPU, how to sync, how to stop it, and when it stops by itself. Neither is ever
+copied to the GPU.
+
+`.lpc/gpu.json` (an example):
+
+```json
+{"v": 1, "kind": "lpc-gpu", "id": "gpu-...", "state": "running", "mode": "note", "provider": "vast", "gpu": "RTX 4090",
+ "price_per_hour": 0.4, "started": 1798700000, "deadline": 1798714400, "idle_stop_minutes": 30,
+ "ended": null, "cost_usd": null, "started_utc": "2026-12-31T08:53:20Z", "deadline_utc": "2026-12-31T12:53:20Z",
+ "ended_utc": null, "host": "gpu-host", "port": 41022, "user": "root",
+ "ssh": "ssh -i ~/.logicpacks/ssh/... -p 41022 root@gpu-host", "ssh_key_path": "~/.logicpacks/ssh/...",
+ "remote_dir": "~/my-project", "sync": null, "stop": "lpc gpu stop gpu-...",
+ "sync_cmd": {"push": "lpc gpu sync gpu-... --push", "pull": "lpc gpu sync gpu-... --pull", "both": "lpc gpu sync gpu-..."},
+ "terminal": "lpc gpu ssh gpu-...", "note": "GPU-ACCESS.md", "updated": 1798700000}
+```
+
+| field | meaning |
+|---|---|
+| `v`, `kind` | the schema: `1` and `lpc-gpu`. New fields may be added; none is renamed or removed while `v` is 1. |
+| `id` | the rental id |
+| `state` | `running`, then `stopped` |
+| `mode` | `terminal`, `sync`, `note` or `move` |
+| `provider`, `gpu`, `price_per_hour` | who rents it, the card, US dollars per hour |
+| `started`, `deadline` | when it was ready, and when it stops at the latest (seconds since 1970) |
+| `idle_stop_minutes` | the idle stop, `null` when off |
+| `ended`, `cost_usd` | `null` while it runs; once stopped, when it ended and what it cost in US dollars |
+| `started_utc`, `deadline_utc`, `ended_utc` | the same times as ISO 8601 text |
+| `host`, `port`, `user` | the GPU's ssh address |
+| `ssh` | the ssh command while it runs, `null` once stopped |
+| `ssh_key_path` | where the ssh key is on this computer: the path only, never the key |
+| `remote_dir` | the folder on the GPU (`~/<folder name>`) |
+| `sync` | the sync state (`state`, `last_push`, `last_pull`, `conflicts`, `error`), else `null` |
+| `stop` | `lpc gpu stop ID` |
+| `sync_cmd` | `push`: `lpc gpu sync ID --push`, `pull`: `lpc gpu sync ID --pull`, `both`: `lpc gpu sync ID` |
+| `terminal` | `lpc gpu ssh ID` |
+| `note`, `updated` | the note's file name, and when the file was last written |
+| `keeper` | with `--move` and no terminal: the process id of the background keeper (see [Move](#move)) |
+
+A text that looks like a key or a token is never written: it is left out (`null`) instead. In a git folder, both files
+are added to `.git/info/exclude` (on this computer only), never to `.gitignore`.
+
+When the GPU stops, both files are rewritten as stopped, with the end time and the cost. They are kept, not deleted, so
+an agent that reads them later sees that the GPU is gone.
+
+### What is never copied
+
+Secrets stay on this computer in every mode. `lpc gpu` never copies:
+
+- `.env` and `.env.*` files (`.env.example`, `.env.sample` and `.env.template` are sent when nothing in them looks like a key)
+- private keys and certificates: `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`
+- the folders `.ssh/`, `.logicpacks/` and `.lpc/`, and vault files
+- token files: `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`
+- cloud logins: `.aws/`, `gcloud/`, `*credentials*.json`, `service-account*.json`
+- any file whose start looks like a key or a token (the same check `lpc` uses everywhere before text leaves)
+
+It also skips what `.gitignore` and `.lpcignore` leave out, plus `.git`, `node_modules`, `.venv` and `__pycache__`.
+`lpc gpu` lists the files it kept back and why, never their content.
+
+To copy one of those files anyway, name it:
+
+```sh
+lpc gpu RTX4090 --sync --with-secrets config/model.key
+```
+
+Only the paths you name are copied. Keys the GPU needs at run time, such as your own AI keys, go in as
+environment variables on the ssh session. They are never stored on the GPU.
+
+### Move
+
+```sh
+lpc gpu RTX4090 --move
+```
+
+1. `lpc gpu` installs the same version of `lpc` on the GPU. This can take several minutes on some hosts, so use
+   `--hours 0.5` or more.
+2. It copies the folder and the workspace state there: agent chats, checkpoints and terminals, with the same secret
+   rules. Creative Studio state stays on this computer for now.
+3. It starts `lpc .` on the GPU and forwards it over ssh. The hub ([lpc .](hub.md)) switches the same workspace tab to
+   it. The tab shows a badge with the card, the price per hour and a stop button. Your chat goes on where it was.
+4. On stop (the badge, `lpc gpu stop ID`, the idle stop or the deadline), the files and chats are copied back, the tab
+   switches back to this computer, the GPU is stopped and you see the cost.
+
+With `--json` (or no terminal), `lpc gpu` returns once the move is done. A small background keeper on this computer holds
+the connection and keeps it alive. Every 5 minutes it copies the files and chats back as a checkpoint, and once more 2
+minutes before the deadline or the idle stop. Its process id is `keeper` in `.lpc/gpu.json`, and its log is
+`~/.logicpacks/gpu/keep-ID.log`. `lpc gpu stop ID` stops the keeper, brings the files and chats back, then stops the GPU. If the GPU then stops by itself with nobody there, at most about 5 minutes of work since the
+last checkpoint can be lost.
+
+While a workspace runs on a GPU, only you can use it. People you shared it with are asked to sign in and cannot get in
+until it is back on this computer. Sharing a moved workspace is planned.
+
+### Windows
+
+When `rsync` is not there, `lpc gpu` copies with `tar` over ssh instead. Push and pull work the same. Live sync checks
+for changes every few seconds.
+
+### Sync errors
+
+If copying fails, `lpc gpu` exits 1 with what went wrong. The GPU keeps running (it still bills), and the message says
+how to stop it: `lpc gpu stop ID`.
 
 ## Own provider keys
 
@@ -157,6 +356,8 @@ always check and stop it in your provider's own dashboard too.
 - Renting needs a confirm at a terminal or `--yes`. With no terminal and no `--yes`, it rents nothing and exits 5 (`needs_confirm`).
 - An AI agent (a process with `LP_AGENT` set) cannot rent unless you opted in once at a terminal:
   `lp machine config allow_rent true`. Without it, renting stops with `forbidden` (exit 13) and nothing is rented.
+- Secrets never leave this computer unless you name them with `--with-secrets`. See
+  [What is never copied](#what-is-never-copied).
 - No paid action happens behind your back: `lpc gpu ls` and `lpc gpu prices` never rent anything.
 
 ## JSON output
@@ -191,6 +392,13 @@ always check and stop it in your provider's own dashboard too.
 | `idle_stop_minutes` | the idle stop, `null` when off |
 | `remote_exit_code` | with `-- COMMAND`: the command's exit code on the GPU |
 | `output` | with `-- COMMAND`: its output (the last 20000 characters) |
+| `mode` | `terminal`, `sync`, `note` or `move` (with `--json` and no mode flag: `note`) |
+| `note_path` | where `GPU-ACCESS.md` was written, when there is a note |
+| `sync` | with `--sync` or `--move`: `state` (`running`, `stopped` or `error`), `last_push`, `last_pull` (seconds since 1970), `conflicts` (a count), `error` |
+| `move` | with `--move`: `state`, the local `url` the hub shows, `remote_dir` (the folder on the GPU) and `files` (how many were copied) |
+| `warning` | when the mode fell back to the terminal, why (for example RunPod's proxy ssh) |
+
+`lpc gpu sync ID --json` answers `{"id": "...", "sync": {...}}` with the same `sync` object.
 
 Every `--json` answer also carries `"ok"`, `"command": "gpu"` and `"exit_code"`. If you answer no at the confirm, the
 answer is `{"rented": false}`. On failure stdout holds one error object, for example with no provider connected:
@@ -206,8 +414,8 @@ lpc commands share one table. The ones `lpc gpu` returns:
 | code | name | when |
 |---|---|---|
 | 0 | `ok` | rented and stopped, still running by your choice, you declined the confirm, or `ls` / `prices` / `stop` worked |
-| 1 | `error` | renting, starting or stopping failed (a failed stop says the box may still bill), or the `-- COMMAND` exited non-zero on the GPU (see `remote_exit_code`) |
-| 2 | `usage` | an unknown option, a bad `--idle`, nothing after `--`, `stop` with no id, `ssh` with `--json`, or a machine id that has ended |
+| 1 | `error` | renting, starting or stopping failed (a failed stop says the box may still bill), the `-- COMMAND` exited non-zero on the GPU (see `remote_exit_code`), or copying files failed (the GPU keeps running: stop it with `lpc gpu stop ID`) |
+| 2 | `usage` | an unknown option, a bad `--idle`, nothing after `--`, `stop` or `sync` with no id, `sync --push --pull`, two mode flags, `ssh` with `--json`, or a machine id that has ended |
 | 3 | `not_signed_in` | `--provider pool` (LogicPacks credits) without a sign-in: `lpc login`, or your own key (`lpc connect vast`) |
 | 4 | `api_unavailable` | LogicPacks credits are the way to rent and LogicPacks GPU is not reachable right now (signed in or not); your own Vast key still works |
 | 5 | `needs_confirm` | renting needs a confirm and there is no terminal (or `--no-input` / `--json`): pass `--yes` |
@@ -242,6 +450,8 @@ lpc gpu RTX4090
 lpc gpu RTX4090 --max-price 0.6 --hours 2 --idle 15
 lpc gpu A100 --open
 lpc gpu RTX4090 --yes -- python train.py
+lpc gpu RTX4090 --sync
+lpc gpu sync gpu-... --pull
 lpc gpu ls
 lpc gpu stop --all
 ```
@@ -263,6 +473,9 @@ lpc gpu stop --all
 lpc gpu prices RTX4090 --json                         # rents nothing
 lpc gpu any --yes --json -- nvidia-smi                # rents, runs it, stops; needs allow_rent for agents
 lpc gpu RTX4090 --yes --json                          # rents and leaves it running: the answer has ssh and stop
+cat .lpc/gpu.json                                     # the same, written in this folder (GPU-ACCESS.md for reading)
+lpc gpu RTX4090 --yes --json --sync                   # also copies this folder up (secrets stay here)
+lpc gpu sync ID --pull --json                         # bring the results back
 lpc gpu ls --json
 lpc gpu stop --all --json                             # always stop what you rented
 ```

@@ -176,7 +176,8 @@ lpc commands share one table. The ones `lpc gen` returns:
 | 0 | `ok` | the file was saved, the video was started (`--no-wait`), or the list was printed (also an empty list) |
 | 1 | `error` | anything not listed here, for example: `--credits` while signed in but credits are not available (the LogicPacks API does not answer); `--own` with no own key; an `own:` model id that does not exist; an empty prompt; references with a credit model; the provider failed |
 | 2 | `usage` | no kind (`image` or `video`), or an unknown option |
-| 3 | `not_signed_in` | no `-m`, `--own` or `--credits`, no own key, and no credits to use (not signed in, the LogicPacks API does not answer, or none left); or `--credits` / `-m` with a credit model while you are not signed in |
+| 3 | `not_signed_in` | no `-m`, `--own` or `--credits`, no own key, and no credits to use (not signed in, or none left); or `--credits` / `-m` with a credit model while you are not signed in |
+| 4 | `api_unavailable` | signed in, no own key for this, and the LogicPacks API is not answering: credits are off for now (an own key or a local model still works; the hint names `lpc keys add`) |
 | 6 | `not_found` | the provider does not know that model or job (it may have been renamed) |
 | 7 | `limit` | your provider account is out of credit, or the provider rate-limited you |
 | 9 | `missing_dependency` | reserved for a missing tool or key; this build reports a missing key as 3 or 13 instead |

@@ -56,28 +56,30 @@ function Find-Lpc {
     return $null
 }
 
-function Remove-Entry([string]$key) {
-    if ($DryRun) { Write-Output "would remove HKCU\$key"; return }
+# Write-/Clear- (not Set-/Remove-) and -Dry passed in: PSScriptAnalyzer stays clean (tests/test_open_with_windows.py).
+function Clear-MenuEntry([string]$Key, [bool]$Dry) {
+    if ($Dry) { Write-Output "would remove HKCU\$Key"; return }
     $hkcu = [Microsoft.Win32.Registry]::CurrentUser
-    if ($hkcu.OpenSubKey($key)) { $hkcu.DeleteSubKeyTree($key) ; Write-Output "removed HKCU\$key" }
+    $k = $hkcu.OpenSubKey($Key)
+    if ($k) { $k.Close(); $hkcu.DeleteSubKeyTree($Key); Write-Output "removed HKCU\$Key" }
 }
 
-function Set-Entry([string]$key, [string]$command, [string]$icon) {
-    if ($DryRun) { Write-Output "would write HKCU\$key\command = $command"; return }
+function Write-MenuEntry([string]$Key, [string]$Command, [string]$Icon, [bool]$Dry) {
+    if ($Dry) { Write-Output "would write HKCU\$Key\command = $Command"; return }
     $hkcu = [Microsoft.Win32.Registry]::CurrentUser
-    $k = $hkcu.CreateSubKey($key)
+    $k = $hkcu.CreateSubKey($Key)
     $k.SetValue("", $MenuText)
-    $k.SetValue("Icon", $icon)
+    $k.SetValue("Icon", $Icon)
     $k.Close()
-    $c = $hkcu.CreateSubKey("$key\command")
-    $c.SetValue("", $command)
+    $c = $hkcu.CreateSubKey("$Key\command")
+    $c.SetValue("", $Command)
     $c.Close()
-    Write-Output "wrote HKCU\$key"
+    Write-Output "wrote HKCU\$Key"
 }
 
 if ($Uninstall) {
-    Remove-Entry $DirKey
-    Remove-Entry $BgKey
+    Clear-MenuEntry -Key $DirKey -Dry $DryRun
+    Clear-MenuEntry -Key $BgKey -Dry $DryRun
     exit 0
 }
 
@@ -92,7 +94,7 @@ if ($LpcPath.Contains('"')) {
     exit 2
 }
 
-Set-Entry $DirKey ($DirCommand -f $LpcPath) "$LpcPath,0"
-Set-Entry $BgKey ($BgCommand -f $LpcPath) "$LpcPath,0"
+Write-MenuEntry -Key $DirKey -Command ($DirCommand -f $LpcPath) -Icon "$LpcPath,0" -Dry $DryRun
+Write-MenuEntry -Key $BgKey -Command ($BgCommand -f $LpcPath) -Icon "$LpcPath,0" -Dry $DryRun
 Write-Output "Right-click a folder in Explorer: $MenuText. Remove: install-context-menu.ps1 -Uninstall"
 exit 0

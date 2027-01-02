@@ -258,28 +258,183 @@ def clean_stop(e, wait=3.0):
     return not pid_alive(pid)
 
 
+def _posix_term(pid, wait=3.0, group=False):
+    """SIGTERM, wait up to `wait` s (reaping our own child), then SIGKILL. group=True signals the process group `pid` leads
+    (what lpws hub starts its children as: the child and everything it started), when it does lead one."""
+    import signal
+    pid = int(pid)
+    if group:
+        try:
+            group = os.getpgid(pid) == pid   # lpc-posix-ok: _posix_term runs only off Windows (kill_tree / stop_entry branch on paths.IS_WIN)
+        except OSError:
+            group = False
+    send = (lambda sig: os.killpg(pid, sig)) if group else (lambda sig: os.kill(pid, sig))   # lpc-posix-ok: _posix_term runs only off Windows (kill_tree / stop_entry branch on paths.IS_WIN)
+    send(signal.SIGTERM)
+    t0 = time.time()
+    while pid_alive(pid) and time.time() - t0 < wait:
+        try:
+            os.waitpid(pid, os.WNOHANG)      # lpc-posix-ok: off Windows only (_posix_term); our own child: reap it so it stops being 'alive'
+        except ChildProcessError:
+            pass
+        time.sleep(0.02)
+    if pid_alive(pid):
+        send(signal.SIGKILL)   # lpc-posix-ok: _posix_term runs only off Windows (kill_tree / stop_entry branch on paths.IS_WIN)
+    elif group:
+        try:
+            os.killpg(pid, signal.SIGKILL)   # lpc-posix-ok: off Windows only (_posix_term); what the group left behind
+        except OSError:
+            pass
+
+
+def kill_tree(pid, wait=3.0, group=False):
+    """End process `pid` and everything it started. True when it is gone.
+
+    Windows: `taskkill /T /F /PID` (the whole tree: m70's ffmpeg, uv's jupyter, the hub's children), then
+    TerminateProcess (os.kill) if it still runs. POSIX: SIGTERM, then SIGKILL after `wait` s (group=True: its process
+    group, when it leads one)."""
+    if not pid_alive(pid):
+        return True
+    try:
+        if paths.IS_WIN:
+            import subprocess
+            try:
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(int(pid))], capture_output=True, timeout=30,
+                               stdin=subprocess.DEVNULL, creationflags=0x08000000)       # CREATE_NO_WINDOW
+            except (OSError, ValueError, subprocess.TimeoutExpired):     # ValueError: no taskkill flags (a mocked nt)
+                pass
+            t0 = time.time()
+            while pid_alive(pid) and time.time() - t0 < wait:
+                time.sleep(0.05)
+            if pid_alive(pid):
+                import signal
+                os.kill(int(pid), signal.SIGTERM)          # TerminateProcess: at least the process itself
+        else:
+            _posix_term(pid, wait, group)
+    except (OSError, ValueError):
+        pass
+    t0 = time.time()
+    while pid_alive(pid) and time.time() - t0 < 1.0:
+        time.sleep(0.02)
+    return not pid_alive(pid)
+
+
+def norm_path(p):
+    """A folder path for comparing: the Windows verbatim prefix (backslash backslash ? backslash, what Rust's canonicalize
+    gives lpws and m70) dropped, then realpath + normcase."""
+    p = str(p or "")
+    if p.startswith("\\\\?\\UNC\\"):
+        p = "\\\\" + p[8:]
+    elif p.startswith("\\\\?\\"):
+        p = p[4:]
+    return os.path.normcase(folder_of(p)) if p else ""
+
+
+def shown_path(p):
+    """A folder path as lpc prints it (--json too): the Windows verbatim prefix Rust's canonicalize gives lpws and m70
+    dropped, so every entry looks like the plain paths the registry keeps."""
+    if p is None:
+        return None
+    p = str(p)
+    if p.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + p[8:]
+    if p.startswith("\\\\?\\"):
+        return p[4:]
+    return p
+
+
+def _parents_win():
+    """{pid: parent pid} of every process (Toolhelp32 snapshot), or {}."""
+    import ctypes
+    from ctypes import wintypes
+
+    class PE(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_char * 260)]
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k.Process32First.argtypes = k.Process32Next.argtypes = [wintypes.HANDLE, ctypes.POINTER(PE)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    snap = k.CreateToolhelp32Snapshot(0x00000002, 0)          # TH32CS_SNAPPROCESS
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return {}
+    out = {}
+    try:
+        e = PE()
+        e.dwSize = ctypes.sizeof(PE)
+        ok = k.Process32First(snap, ctypes.byref(e))
+        while ok:
+            out[int(e.th32ProcessID)] = int(e.th32ParentProcessID)
+            ok = k.Process32Next(snap, ctypes.byref(e))
+    finally:
+        k.CloseHandle(snap)
+    return out
+
+
+def _parents_posix():
+    """{pid: parent pid} of every process (`ps -A -o pid=,ppid=`), or {}."""
+    import subprocess
+    try:
+        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, timeout=5, stdin=subprocess.DEVNULL)   # lpc-posix-ok: the POSIX half of parents(); Windows uses the Toolhelp snapshot
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    out = {}
+    for line in r.stdout.decode("ascii", "replace").splitlines():
+        w = line.split()
+        if len(w) == 2 and w[0].isdigit() and w[1].isdigit():
+            out[int(w[0])] = int(w[1])
+    return out
+
+
+def ancestors():
+    """The pids whose process tree this lpc runs in: itself, its parent, and so on up (an agent's lpc inside a hub or lpws
+    terminal has that server here). Stopping one of them as a tree (taskkill /T) would end this lpc halfway."""
+    me = os.getpid()
+    out = {me}
+    try:
+        parents = _parents_win() if paths.IS_WIN else _parents_posix()
+    except Exception:                  # noqa: no ctypes / ps: the parent at least
+        parents = {}
+    if not parents and hasattr(os, "getppid"):
+        parents = {me: os.getppid()}
+    p = parents.get(me)
+    while p and p not in out and len(out) < 256:
+        out.add(p)
+        p = parents.get(p)
+    return out
+
+
+def holds_me(pid, group=False, mine=None):
+    """Would stopping `pid` (group=True: its process group, POSIX) end this lpc too?"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid in (mine if mine is not None else ancestors()):
+        return True
+    if group and not paths.IS_WIN:
+        try:
+            return os.getpgid(0) == pid
+        except OSError:
+            return False
+    return False
+
+
 def stop_entry(e, wait=3.0, drop_file=True):
-    """Stop the server of registry entry `e` (its pid only) and drop its file. True when it was running."""
+    """Stop the server of registry entry `e` and drop its file. True when it was running. Windows: lpws is asked to stop
+    itself first (clean_stop), then the process tree is ended (kill_tree: taskkill /T); POSIX: SIGTERM, then SIGKILL."""
     pid = e.get("pid")
     was = pid_alive(pid)
     if was:
-        import signal
         try:
             if paths.IS_WIN:
                 # Windows has no SIGTERM: os.kill is TerminateProcess, which ends lpws without its clean stop. Ask it first.
                 if not clean_stop(e, wait) and pid_alive(pid):
-                    os.kill(int(pid), signal.SIGTERM)
+                    kill_tree(pid, wait)
             else:
-                os.kill(int(pid), signal.SIGTERM)
-                t0 = time.time()
-                while pid_alive(pid) and time.time() - t0 < wait:
-                    try:
-                        os.waitpid(int(pid), os.WNOHANG)      # our own child: reap it so it stops being 'alive'
-                    except ChildProcessError:
-                        pass
-                    time.sleep(0.02)
-                if pid_alive(pid):
-                    os.kill(int(pid), signal.SIGKILL)
+                _posix_term(pid, wait)
         except (OSError, ValueError):
             pass
     if not drop_file:

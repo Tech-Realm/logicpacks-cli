@@ -20,7 +20,6 @@ or, behind the hub's proxy, the hub adds the header itself.
 Errors: {"ok": false, "error", "kind"} with 400 usage / 403 refused / 404 not found / 500.
 Writes from the page are signed as the person (@handle); send X-LPC-Agent: <name> to sign as an agent.
 """
-import hmac
 import json
 import os
 import secrets
@@ -78,13 +77,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def _authed(self):
-        tok = self.server.token
-        got = self.headers.get("X-LPC-Token") or ""
-        if not got:
-            auth = self.headers.get("Authorization") or ""
-            if auth.lower().startswith("bearer "):
-                got = auth[7:].strip()
-        return bool(got) and hmac.compare_digest(got.encode(), tok.encode())
+        from . import localguard
+        return localguard.token_ok(localguard.token_from(self.headers), self.server.token)
 
     def _json_body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -103,6 +97,10 @@ class _Handler(BaseHTTPRequestHandler):
         return ("agent:" + ag) if ag else "person"
 
     def _route(self, method):
+        from . import localguard     # loopback Host (no DNS rebinding), same or no Origin on writes (lpws policy)
+        bad = localguard.check(self, method=method)
+        if bad:
+            return self._send(bad[0], {"ok": False, "error": bad[1], "kind": "refused"})
         self.server.last = time.time()
         u = urlparse(self.path)
         path = u.path
@@ -216,8 +214,10 @@ def serve(host="127.0.0.1", port=0, token=None, idle_min=0, state=None, as_json=
     if state:
         util.write_private(state, json.dumps(info))
     # the token goes only to whoever started us (a pipe); the hub passes its own with LPC_SPACES_TOKEN / --token
-    sys.stdout.write((json.dumps(info) if as_json else "Spaces API on %s (token in X-LPC-Token)" % url) + "\n")
-    sys.stdout.flush()
+    from . import out                # under `lpc ... --json` stdout is buffered until exit: this line must go out now
+    if not (as_json and out.emit_now(info)):
+        sys.stdout.write((json.dumps(info) if as_json else "Spaces API on %s (token in X-LPC-Token)" % url) + "\n")
+        sys.stdout.flush()
     if idle_min and idle_min > 0:
         def watch():
             while True:

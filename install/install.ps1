@@ -27,7 +27,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$LpcVersionPin = '1.1.1'   # the logicpacks release this installer installs (bumped at each release)
+$LpcVersionPin = '1.1.2'   # the logicpacks release this installer installs (bumped at each release)
 $UvVersion = '0.14.0'      # uv used when none is installed; SHA-256 from its GitHub release
 $UvSums = @{
   'x86_64-pc-windows-msvc'  = '4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f'

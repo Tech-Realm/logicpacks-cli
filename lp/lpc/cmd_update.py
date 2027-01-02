@@ -12,6 +12,8 @@ def run(argv):
     try:
         v, done = binaries.update(ver=ver)
     except binaries.BinError as e:
+        if getattr(e, "network", False):
+            raise out.Fail("network", str(e), hint="check the connection (or a proxy), then run lpc update again")
         raise out.Fail("error", str(e), hint="lpc doctor")
     if out.json_mode():
         out.emit({"version": v, "files": [{"name": n, "path": p} for n, p in done]})

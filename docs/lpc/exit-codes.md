@@ -22,7 +22,9 @@ without reading the text. Codes are never renumbered; new ones are only added.
 | 11 | `timeout` | timed out waiting |
 | 12 | `network` | a remote service (GitHub, Cloudflare, a provider) is unreachable |
 | 13 | `forbidden` | signed in, but the key or role may not do this |
+| 14 | `name_clash` | another program named lpc comes first in PATH (the CUPS printer command /usr/sbin/lpc) |
 | 130 | `interrupted` | stopped by Ctrl-C / SIGINT |
+| 143 | `terminated` | stopped by SIGTERM (SIGHUP: exit 129); what it started was stopped first |
 
 Each command's `lpc agent-help` entry (and llms.txt) lists the codes that command can return.
 

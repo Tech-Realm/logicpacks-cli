@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import os
+import socket
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,8 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FAKE = os.path.join(ROOT, "tests", "fixtures", "lpc", "fake_lpws.py")
 IS_WIN = sys.platform.startswith("win")
+if ROOT not in sys.path:        # runs alone too (pytest tests/test_lpc_agentux.py), not only after a module that adds it
+    sys.path.insert(0, ROOT)
 
 from lp.lpc import binaries, cmd_agent_help, main as lpcmain, out, spec  # noqa: E402
 
@@ -39,6 +42,11 @@ class Home(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        # in-process commands without a folder act on the cwd: run them in a temp folder, never in the checkout
+        here = os.getcwd()
+        os.makedirs(os.path.join(self.tmp, "inproc-cwd"))
+        os.chdir(os.path.join(self.tmp, "inproc-cwd"))
+        self.addCleanup(os.chdir, here)
 
     def run_main(self, argv, stdin=None):
         o, e = io.StringIO(), io.StringIO()
@@ -75,7 +83,7 @@ class TestOut(Home):
         # documented numbers: never renumber (agents and llms.txt depend on them)
         want = {"ok": 0, "error": 1, "usage": 2, "not_signed_in": 3, "api_unavailable": 4, "needs_confirm": 5,
                 "not_found": 6, "limit": 7, "conflict": 8, "missing_dependency": 9, "unsupported": 10, "timeout": 11,
-                "network": 12, "forbidden": 13, "interrupted": 130}
+                "network": 12, "forbidden": 13, "name_clash": 14, "interrupted": 130, "terminated": 143}
         self.assertEqual(out.CODE, want)
         self.assertEqual(len(set(out.CODE.values())), len(out.CODE))
 
@@ -303,8 +311,21 @@ class TestEveryCommand(Home):
         os.makedirs(self.proj)
         self.bindir = os.path.join(self.tmp, "bin")
         _fake_bin(self.bindir)
-        self.env = dict(os.environ, LPC_BIN_DIR=self.bindir, PYTHONPATH=ROOT,
-                        LPC_MANIFEST_URL="file://" + os.path.join(self.tmp, "no-release", "manifest.json"))
+        # No internet from this suite: `lpc share` would fetch the real cloudflared (~40 MB; minutes on a slow link).
+        # A proxy on a closed local port makes every outside download fail at once (plain words, exit 12 network).
+        dead = socket.socket()
+        dead.bind(("127.0.0.1", 0))
+        proxy = "http://127.0.0.1:%d" % dead.getsockname()[1]
+        dead.close()
+        # A temp HOME keeps the person's gh/git/wrangler logins out of every command.
+        fake_home = os.path.join(self.tmp, "user-home")
+        os.makedirs(fake_home)
+        import site
+        self.env = dict(os.environ, LPC_BIN_DIR=self.bindir, PYTHONPATH=ROOT, HOME=fake_home, USERPROFILE=fake_home,
+                        XDG_CONFIG_HOME=os.path.join(fake_home, ".config"), PYTHONUSERBASE=site.getuserbase(),
+                        LPC_MANIFEST_URL="file://" + os.path.join(self.tmp, "no-release", "manifest.json"),
+                        HTTPS_PROXY=proxy, https_proxy=proxy, HTTP_PROXY=proxy, http_proxy=proxy,
+                        NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
         # `lpc share` with no cloudflared downloads the real one from GitHub (~30 MB, up to 120 s) before it can fail or
         # print: the hang this suite saw. The fixture's quick-tunnel stand-in keeps the whole run offline.
         cf = os.path.join(self.bindir, "cloudflared")
@@ -313,6 +334,22 @@ class TestEveryCommand(Home):
                 f.write('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, os.path.join(ROOT, "tests", "fixtures", "llms", "fake_cloudflared.py")))
             os.chmod(cf, 0o755)
             self.env["LPC_CLOUDFLARED"] = cf
+        # No GitHub account of the person running the tests: `lpc push` in the every-command run made real empty private
+        # repos (lpc-ax-<tmp name>) through a gh login or a GH_TOKEN in the environment. Tokens are dropped, gh gets an
+        # empty config folder, and a stand-in gh first on PATH answers "not logged in" (exit 4), so push fails plainly.
+        for k in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "CLOUDFLARE_API_TOKEN",
+                  "CLOUDFLARE_ACCOUNT_ID", "LOGICPACKS_API_KEY"):
+            self.env.pop(k, None)
+        self.env["GH_CONFIG_DIR"] = os.path.join(fake_home, ".config", "gh")
+        self.env["GIT_TERMINAL_PROMPT"] = "0"
+        self.env["GH_PROMPT_DISABLED"] = "1"
+        if not IS_WIN:
+            nogh = os.path.join(self.tmp, "no-github")
+            os.makedirs(nogh)
+            with open(os.path.join(nogh, "gh"), "w") as f:
+                f.write('#!/bin/sh\necho "You are not logged into any GitHub hosts. To log in, run: gh auth login" >&2\nexit 4\n')
+            os.chmod(os.path.join(nogh, "gh"), 0o755)
+            self.env["PATH"] = nogh + os.pathsep + self.env.get("PATH", "")
         self.addCleanup(lambda: self._lpc(["stop", "--all"]))
 
     def _lpc(self, args, env=None, timeout=40):
@@ -349,6 +386,20 @@ class TestEveryCommand(Home):
                     s = spec.get(name)
                     missing = [k for k in s["json"] if k not in obj]
                     self.assertEqual(missing, [], "%s: fields in spec.json but not in the output" % where)
+        if "init" in lpcmain.COMMANDS:       # `lpc init` set up the temp cwd, not the checkout the tests run from
+            self.assertTrue(os.path.isdir(os.path.join(self.proj, ".logicpacks")), os.listdir(self.proj))
+
+    def test_init_and_share_never_touch_the_checkout(self):
+        """`lpc init` (pack setup) and the other folder commands act on the test's own folder: the checkout gets no AGENTS.md,
+        CLAUDE.md, PACK.md, .logicpacks/, .lp-backup/ or .gitignore block (1 Jan: cwd=ROOT wrote a pack into the repo)."""
+        def snap():
+            with open(os.path.join(ROOT, ".gitignore"), "rb") as f:
+                return sorted(os.listdir(ROOT)), hashlib.sha256(f.read()).hexdigest()
+        before = snap()
+        for argv in (["init", "--json"], ["init"], ["share", "--json"]):
+            self._lpc(argv + self._args(argv[0]))
+        self.assertEqual(snap(), before)
+        self.assertTrue(os.path.isdir(os.path.join(self.proj, ".logicpacks")), os.listdir(self.proj))
 
     def test_version_and_help_spellings_json(self):
         # e2e-swarm/bugs/lpc-json-json-output-version.md: `lpc version --json` printed plain text
@@ -460,7 +511,9 @@ class TestAgentHelp(Home):
             self.assertIn(f, o)
         for name, code in out.CODE.items():
             self.assertRegex(o, r"\n  %d\s+%s\s" % (code, name))
-        self.assertLess(len(o), 16500, "agent-help should stay compact")   # 25 commands incl. gpu, share, mail, keys own, credits (16.2 KB at 1.1.1)
+        # 25 commands incl. gpu, share, mail, keys own, credits (16.2 KB at 1.1.1); 1.1.2 adds spaces import, mail pick/picks,
+        # deploy --preview, doctor --timeout/network, exits 14/143 (18.2 KB)
+        self.assertLess(len(o), 19000, "agent-help should stay compact")
 
     def test_json_schema(self):
         rc, o, _ = self.run_main(["agent-help", "--json"])

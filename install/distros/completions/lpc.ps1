@@ -186,6 +186,7 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
                         ,@('--reply-all', '', 'with --reply-to: reply to everyone')
                         ,@('--forward', 'text', 'forward this message UID')
                         ,@('--dry-run', '', 'show what would be sent and remember it; needed before a non-interactive --yes send')
+                        ,@('--with-secrets', 'file', 'a person at a terminal mails this one key-looking file anyway (typed yes)')
                     )
                     Args = @()
                     Many = $false
@@ -206,6 +207,7 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
                         ,@('--reply-to', 'text', 'reply to this message UID')
                         ,@('--reply-all', '', 'with --reply-to: reply to everyone')
                         ,@('--forward', 'text', 'forward this message UID')
+                        ,@('--with-secrets', 'file', 'a person at a terminal mails this one key-looking file anyway (typed yes)')
                     )
                     Args = @()
                     Many = $false
@@ -213,6 +215,24 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
                 }
                 'drafts' = @{
                     Help = 'drafts waiting for a confirm'
+                    Opts = @(
+                        ,@('--account', 'text', 'which mail account (default: the first)')
+                    )
+                    Args = @()
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+                'pick' = @{
+                    Help = 'a person lets the AI agent attach one file from outside the workspace (terminal only; asks)'
+                    Opts = @(
+                        ,@('--account', 'text', 'which mail account (default: the first)')
+                    )
+                    Args = @('file')
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+                'picks' = @{
+                    Help = 'files picked for the agent: pick token, name, size'
                     Opts = @(
                         ,@('--account', 'text', 'which mail account (default: the first)')
                     )
@@ -243,7 +263,14 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
                 ,@('--image', 'words:pytorch cuda base', 'pytorch (default), cuda, base, or a docker image')
                 ,@('--disk', 'text', 'disk GB (default 30)')
                 ,@('--open', '', 'show the terminal in the hub''s Terminal tile instead of here')
-                ,@('--keep', '', 'with -- COMMAND: leave the GPU running afterwards')
+                ,@('--keep', '', 'with -- COMMAND or --json: leave the GPU running afterwards')
+                ,@('--terminal', '', 'a terminal on the GPU (the menu''s default)')
+                ,@('--sync', '', 'copy this folder to ~/<folder> on the GPU, open the terminal in it, sync both ways')
+                ,@('--note', '', 'write GPU-ACCESS.md and .lpc/gpu.json here, open no terminal')
+                ,@('--move', '', 'move this workspace (files and agent chats) to the GPU; the hub tab follows it')
+                ,@('--with-secrets', 'file', 'also copy this file although it looks secret')
+                ,@('--bring-back', '', 'bring the changes back before the stop without asking')
+                ,@('--no-bring-back', '', 'stop without bringing changes back')
             )
             Args = @('words:RTX4090 RTX5090 RTX3090 A100 H100 H200 L40S A6000 A40 L4 T4 any')
             Many = $false
@@ -261,6 +288,8 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
                     Help = 'stop ID, or --all; returns once the provider no longer lists it'
                     Opts = @(
                         ,@('--all', '', 'stop every GPU this computer rented')
+                        ,@('--bring-back', '', 'bring the changes back before the stop without asking')
+                        ,@('--no-bring-back', '', 'stop without bringing changes back')
                     )
                     Args = @('text')
                     Many = $false
@@ -270,6 +299,17 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
                     Help = 'a terminal on a running rental'
                     Opts = @(
                         ,@('--ask-stop', '', 'ask "Stop the GPU?" when the terminal ends (the hub tile uses this)')
+                    )
+                    Args = @('text')
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+                'sync' = @{
+                    Help = 'copy this folder up and the GPU''s changes back (both ways by default)'
+                    Opts = @(
+                        ,@('--push', '', 'only this folder to the GPU')
+                        ,@('--pull', '', 'only the GPU to this folder')
+                        ,@('--with-secrets', 'file', 'also copy this file although it looks secret')
                     )
                     Args = @('text')
                     Many = $false
@@ -303,6 +343,7 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
                 ,@('--name', 'text', 'Pages project / Worker name (default: the folder name, then what was used last)')
                 ,@('--domain', 'text', 'attach this host on one of your Cloudflare zones')
                 ,@('--branch', 'text', 'Pages branch (main = production)')
+                ,@('--preview', '', 'a per-branch preview URL; never touches production')
                 ,@('--replace', '', 'point an existing DNS record at this deploy (never done without it)')
                 ,@('--no-verify', '', 'do not wait for HTTP 200')
                 ,@('--wait', 'text', 'seconds to wait for HTTP 200 (default 90)')
@@ -645,10 +686,25 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
                     Many = $false
                     Subs = [ordered]@{}
                 }
+                'import' = @{
+                    Help = 'copy a notes folder into its own space, lossless and idempotent'
+                    Opts = @(
+                        ,@('--from', 'words:cherry', 'where the notes come from')
+                        ,@('--source', 'dir', 'the notes folder (default LPC_NOTES_DIR)')
+                        ,@('--name', 'text', 'the space to import into (default cherry)')
+                        ,@('--dry-run', '', 'report only; write nothing')
+                        ,@('--into', 'dir', 'write into this LogicPacks home')
+                        ,@('--limit', 'text', 'sample paths per leftover class')
+                        ,@('--no-git', '', 'do not commit the import in the space''s git')
+                    )
+                    Args = @()
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
             }
         }
         'keys' = @{
-            Help = 'your own AI and provider keys (lpc keys own providers lists them) in this computer''s vault; never printed'
+            Help = 'your own AI and provider keys (lpc keys providers lists them) in this computer''s vault; never printed'
             Opts = @(
                 ,@('--stdin', '', 'add: read the key from stdin (never pass a key as an argument)')
                 ,@('--from-env', 'text', 'add: read the key from this environment variable')
@@ -657,8 +713,36 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
             Args = @()
             Many = $false
             Subs = [ordered]@{
+                'ls' = @{
+                    Help = 'the keys here (masked) and what each one serves'
+                    Opts = @()
+                    Args = @()
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+                'add' = @{
+                    Help = 'keep a provider key (asked for hidden; or --stdin / --from-env)'
+                    Opts = @()
+                    Args = @('text')
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+                'rm' = @{
+                    Help = 'forget a provider key on this computer (asks)'
+                    Opts = @()
+                    Args = @('text')
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
+                'providers' = @{
+                    Help = 'what you can bring a key for'
+                    Opts = @()
+                    Args = @()
+                    Many = $false
+                    Subs = [ordered]@{}
+                }
                 'own' = @{
-                    Help = 'ls | add PROVIDER | rm PROVIDER | providers'
+                    Help = 'the same as lpc keys ... (older form): ls | add PROVIDER | rm PROVIDER | providers'
                     Opts = @()
                     Args = @('words:ls add rm providers', 'text')
                     Many = $false
@@ -747,6 +831,7 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
         'doctor' = @{
             Help = 'what this computer has: binaries, keys (never shown), tools, ports, the LogicPacks API'
             Opts = @(
+                ,@('--timeout', 'text', 'seconds for all network checks together (default 1.5)')
                 ,@('--fetch', '', 'first download the native parts this lpc pins (sha256-checked)')
             )
             Args = @()

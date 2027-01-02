@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
 import banned_words  # noqa: E402  (the banned words themselves live in the non-exported tests/private/)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -59,10 +59,11 @@ SECRET_PATTERNS = [
     r"(?i)\b(password|secret|token|api_key)\s*[=:]\s*['\"]?[A-Za-z0-9_\-/+]{12,}",
     r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.",
 ]
-# public text: no internal machines, addresses, accounts or suppliers (hosts, suppliers, internal services and the banned
-# domain come from tests/banned_words.py: not in public files)
-INTERNAL_PATTERNS = [r"\bVPS\b", r"\b(?!127\.0\.0\.1\b)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", r"/[U]sers/",
-                     r"(?i)\blpd\b"] + banned_words.patterns()
+# public text: no internal machines, addresses, accounts or suppliers (hosts, suppliers and the banned domain come from
+# tests/banned_words.py, whose list is not exported; without it only the generic patterns run)
+INTERNAL_PATTERNS = [r"\bVPS\b", r"\b(?!127\.0\.0\.1\b)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b",
+                     r"/[U]sers/", r"(?i)\blpd\b"] + \
+    ["(?i)" + p.pattern for p in banned_words.patterns()]
 
 LINK_LINE = re.compile(r"^- \[([^\]]+)\]\((https://[^\s)]+)\)(: \S.*)?$")
 PAGE_URL = re.compile(r"^https://logicpacks\.io/docs/lpc/([a-z0-9-]+|README)\.md$")

@@ -2,12 +2,15 @@
 
     from tests.fakes.fake_lp_api import start_fake_api
 
-    with start_fake_api("ok") as api:              # modes: ok | down | slow | err5xx | signed_out
+    with start_fake_api("ok") as api:              # modes: ok | down | slow | err5xx | signed_out | rate_limited | expired
+                                                   #        | no_credits | partial   (FAILURE_MODES says what each does)
         url, env = api                             # or api.url / api.env
         subprocess.run([sys.executable, "-m", "lp", "login", "--no-browser"], env=api.child_env(home=tmp))
         api.approve()                              # what clicking Allow on logicpacks.io/access/device does
         api.requests                               # every request (secrets masked), api.find("POST", "/v1/gpu/launch")
         api.set_mode("down")                       # connection refused from now on (the server is closed), "ok" brings it back
+        api.set_mode("rate_limited", retry_after=7)  # 429 + Retry-After: 7 everywhere but health; rate_limit=(n, s) counts calls
+        api.set_mode("slow", slow_s=8)             # the 8 s answer (lpc's own timeouts are shorter)
 
 Paths copy what lp's real clients call (one base URL serves all of them; env() points every override at it):
   registry / access  LP_ACCESS_API, LP_REGISTRY, LPC_API_BASE
@@ -30,7 +33,10 @@ Paths copy what lp's real clients call (one base URL serves all of them; env() p
                                                          goes on unchanged, only lpd's PASS_DOWN headers come back; 503 gateway_down
     GET|POST /v1/ledgers, GET|DELETE /v1/ledgers/<o>/<s>, GET|PUT /v1/ledgers/<o>/<s>/files   spaces/notes sync (lp/ledger.py)
     POST /v1/users, GET /v1/handles/check                 handle claim (registry/server.py): self-signed with the key being
-                                                         registered; a handle held by another key -> 409 + device code
+                                                         registered; a handle held by another key -> 409 + device code;
+                                                         owner check (signed as another handle, a key that signs as
+                                                         another handle, another account's Bearer key -> 403 not_owner);
+                                                         local / localhost / me reserved
     GET  /v1/registry-key, POST /v1/keys                  what `lp login --handle` calls after the claim (pin, key metadata)
     GET  /v1/ledgers/<o>/<s>/members, DELETE .../members/<h>   who a space is shared with (share_ledger() adds one)
   gateway           LP_AI_URL (= <url>/ai), LOGICPACKS_BASE_URL (= <url>/ai/v1)
@@ -56,17 +62,32 @@ Gateway down (api.set_gateway(False), or POST /__fake/gateway {"up": false}): /a
 /v1/lpc/account gives null AI/Studio credits with ai_known false, the probe null AI fields: what lpd does when its gateway is away.
 A client that reads error.code must check that error is a dict first.
 
+Failure modes for lpc's error paths (set_mode(...), POST /__fake/mode {"mode": ..., "retry_after": N, "slow_s": S}):
+  rate_limited  429 + Retry-After (api.retry_after, default 30) and retry_after in the body, on every route but /v1/health, /health,
+                /status/api.json and /v1/lpc/probe. lpd/registry shape {"error": "...", "kind": "rate_limited", "retry_after": N},
+                gateway shape {"error": {"message", "code": "rate_limited", "retry_after"}}. rate_limit=(n, window_s) does the same
+                after n counted calls in window_s, in any mode. api.limited counts the 429s sent.
+  expired       401 token_expired where a sign-in is needed: lpd {"error": "That LogicPacks key has expired.", "kind": "token_expired"},
+                gateway/registry {"error": {"message": "...sign in again: lpc login", "code": "token_expired"}}, signed calls
+                {"error": "signature expired ...", "kind": "token_expired"}; the probe says refused 401. Public routes still answer.
+  no_credits    every balance reads 0 (and payg 0); image/video answer 402 out_of_credits, a GPU launch 402. The real balances
+                come back with the next mode.
+  partial       health is fine, the paths in api.outage_paths (default {"/v1/lpc/account"}) answer 503
+                {"error": "...", "kind": "unavailable", "retry_after": N} + Retry-After.
+  slow          every call waits slow_s (8 s for the matrix) before it is answered.
+
 How this relates to tests/lpc_standin.py (Standin): the stand-in runs the REAL gateway code (gateway/server.py) behind a device
 flow, so metering, rate limits and the real model list are tested there (lpc login/whoami/chat e2e). This fake imports no
 server code and covers the whole surface lpc talks to (vault, gen jobs, GPU pool, share tunnels, ledgers) with failure modes
 (down/slow/err5xx/signed_out) for lpc's degrade paths. Keep shapes in step: when the real gateway or registry changes a shape,
 update this fake (tests/test_fake_lp_api.py runs the real `lpc login/whoami/gen/spaces` against it). lpd's lpc routes are held to
 M12's real answers by tests/test_fake_api_parity.py against tests/fakes/lpd_contract.json (captured from deployd on lpc/api with
-tests/fakes/lpd_contract.py; re-capture after an lpd change). Not copied from lpd: its rate limits (gen 5/s, share mints 1 per 6 s)
-and the Cloudflare side of a mint (the run token here is a fake string).
+tests/fakes/lpd_contract.py; re-capture after an lpd change). Not copied from lpd: its exact rate limits (gen 5/s, share mints 1 per
+6 s; rate_limit=(n, window_s) or the rate_limited mode give lpd-shaped 429s instead) and the Cloudflare side of a mint (the run
+token here is a fake string).
 
 Every request is recorded (api.requests). A request with a raw secret in its query string (an issued key, lpk_/sk- shaped
-values, or ?key=/token=/secret=/api_key=...) is refused with 400 secret_in_query and listed in api.violations. (lp-scan: allow: describes the refused query names)
+values, or a key, token, secret or api_key parameter) is refused with 400 secret_in_query and listed in api.violations.
 Secrets it hands out are fake (lpk_fake...), and records never hold them: Authorization shows as "Bearer <key #n>".
 """
 import base64
@@ -84,7 +105,21 @@ import urllib.parse
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-MODES = ("ok", "down", "slow", "err5xx", "signed_out")
+MODES = ("ok", "down", "slow", "err5xx", "signed_out", "rate_limited", "expired", "no_credits", "partial")
+# The failure modes lpc must survive, one line each (tests/lpc_e2e/test_api_failure_modes.py runs the real commands against them):
+FAILURE_MODES = {
+    "rate_limited": "429 + Retry-After on every call but /v1/health, /status and lpd's probe (the limiter, all routes)",
+    "expired": "401 token_expired on every call that needs a sign-in (the key or signature is too old); public routes answer",
+    "no_credits": "every balance is 0 (account, check, probe, /v1/credits): spending answers 402 (gateway out_of_credits, GPU)",
+    "partial": "health 200, but the routes in outage_paths (default /v1/lpc/account) answer 503: a partial outage",
+    "slow": "every call but /__fake waits slow_s first (set_mode('slow', slow_s=8) is the 8 s answer)",
+}
+# paths that keep answering in rate_limited mode (a limiter in front of lpd lets health checks through)
+RATE_FREE = ("/v1/health", "/health", "/ai/v1/health", "/status/api.json", "/v1/lpc/probe")
+RATE_MSG = "Too many requests. Wait %d s and try again."
+EXPIRED_MSG = "This LogicPacks sign-in expired; sign in again: lpc login"
+LPD_EXPIRED = "That LogicPacks key has expired."
+OUTAGE_MSG = "This part of the LogicPacks API is not answering right now; try again in a minute."
 SHARE_DOMAIN = "example.test"          # lpd mtunnel.py: <name>-lpc.<DOMAIN>
 SHARE_SUFFIX = "-lpc"
 SHARE_TTL = 24 * 3600                      # a tunnel lives TTL after its last beat
@@ -110,6 +145,8 @@ SHARE_OFF = "Share links on our domain are switched off right now. lpc gives a t
 HANDLE = re.compile(r"^[a-z][a-z0-9_]{2,29}$")       # registry/server.py HANDLE
 RESERVED_HANDLES = {"admin", "administrator", "root", "logicpacks", "logicpack", "api", "www", "support", "help",
                     "system", "team", "spaces", "space", "login", "logout", "me", "test", "status"}   # a subset of the registry's
+LOCAL_HANDLES = {"local", "localhost", "me"}          # registry/server.py LOCAL_HANDLES: lpc's markers, nobody's handle
+RESERVED_HANDLES |= LOCAL_HANDLES
 IMAGE_PRICES = {"1K": 0.04, "2K": 0.08}         # USD per picture, by resolution
 VIDEO_PRICES = {"720p": 0.05, "1080p": 0.1}     # USD per second, by resolution
 SECRET_PARAM = re.compile(r"^(key|api_?key|apikey|token|access_?token|secret|password|passwd|auth|authorization|bearer|"
@@ -118,6 +155,9 @@ SECRET_VALUE = re.compile(r"(lpk_[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{8,}|lp_secre
 # env vars that would point lp/lpc somewhere else or carry a real credential: child_env() drops them
 UNSET = ("LOGICPACKS_API_KEY", "LPD_TOKEN", "LOGICPACKS_DEPLOY_TOKEN", "LP_MACHINE", "LP_MACHINE_AI", "LPC_API_OFF",
          "LPC_SHARE_NO_API", "M70_LOGICPACKS_API_KEY", "OPENAI_API_KEY", "VAST_API_KEY", "LP_HANDLE")
+# lp.deps keeps `cryptography` for lp.pyz-style installs in ~/.logicpacks/lib/py3X: a child with a temp HOME would pip-install it
+# again (a network download per test). child_env() points children at this machine's folder (read only) unless LP_DEPS_DIR is set.
+DEPS_DIR = os.environ.get("LP_DEPS_DIR") or os.path.join(os.path.expanduser("~"), ".logicpacks", "lib")
 
 
 def _png_1x1():
@@ -171,7 +211,7 @@ class FakeLpApi:
     def __init__(self, mode="ok", slow_s=2.0, err_code=500, handle="lpqa_fake", plan="access", ai_usd=5.0, studio_usd=2.0,
                  gpu_credits=30.0, compute_credits=30.0, video_polls=2, gpu_polls=2, interval=0, lpc_account=True, port=0,
                  verify_sigs=True, payg_usd=1.25, account_vault_keys=False, gateway_up=True, share_on=True, share_live_max=3,
-                 share_day_max=20, lpd_tier="free"):
+                 share_day_max=20, lpd_tier="free", retry_after=30, outage_paths=("/v1/lpc/account",), rate_limit=None):
         if mode not in MODES:
             raise ValueError("mode must be one of %s" % ", ".join(MODES))
         self.mode, self.slow_s, self.err_code = mode, float(slow_s), int(err_code)
@@ -187,6 +227,12 @@ class FakeLpApi:
         self.share_on, self.share_off_for = share_on, set()
         self.share_live_max, self.share_day_max = int(share_live_max), int(share_day_max)
         self.verify_sigs = verify_sigs
+        self.retry_after = int(retry_after)       # seconds in Retry-After (and retry_after in the body) of a 429
+        self.outage_paths = set(outage_paths)     # partial mode: these answer 503, the rest (and /v1/health) answer as usual
+        self.rate_limit = rate_limit              # (n, window_s): the n+1st counted call inside window_s gets 429, in any mode
+        self._hits = []                           # times of counted calls (rate_limit)
+        self.limited = 0                          # how many 429s were sent
+        self._saved_credits = None                # no_credits mode keeps the real balances here
         self._pubkeys = {}       # handle -> [public32]: who may sign X-LP-User requests (the registry's users table)
         self.requests, self.violations, self.relayed, self.usage = [], [], [], []
         self.lock = threading.RLock()
@@ -203,6 +249,7 @@ class FakeLpApi:
         self.registry_pub = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
         self.key_meta = []       # what POST /v1/keys received (masked metadata; never a value)
         self.add_vault_key("SHOP_API_KEY", "lp_secret_" + _hex(12), provider="custom", hosts=["api.shop.example"])
+        self._credits_for(mode)
 
     # ------------------------------------------------------------------ life
     @property
@@ -225,6 +272,8 @@ class FakeLpApi:
         e.update(self.env)
         if home:
             e.update(LP_HOME=os.path.join(home, ".logicpacks"), HOME=home, USERPROFILE=home)
+            if os.path.isdir(DEPS_DIR):
+                e.setdefault("LP_DEPS_DIR", DEPS_DIR)
         e.update({k: str(v) for k, v in extra.items()})
         return e
 
@@ -267,18 +316,51 @@ class FakeLpApi:
     def stop(self):
         self._close()
 
-    def set_mode(self, mode, slow_s=None, err_code=None):
+    def set_mode(self, mode, slow_s=None, err_code=None, retry_after=None, outage_paths=None):
         if mode not in MODES:
             raise ValueError("mode must be one of %s" % ", ".join(MODES))
         if slow_s is not None:
             self.slow_s = float(slow_s)
         if err_code is not None:
             self.err_code = int(err_code)
+        if retry_after is not None:
+            self.retry_after = int(retry_after)
+        if outage_paths is not None:
+            self.outage_paths = set(outage_paths)
+        self._credits_for(mode)
         self.mode = mode
         if mode == "down":
             self._close()
         else:
             self._listen()
+
+    def _credits_for(self, mode):
+        """no_credits zeroes every balance (and payg) and keeps the real ones aside; leaving it puts them back."""
+        with self.lock:
+            if mode == "no_credits" and self._saved_credits is None:
+                self._saved_credits = (dict(self.credits), self.payg_usd)
+                self.credits = {k: 0.0 for k in self.credits}
+                self.payg_usd = None if self.payg_usd is None else 0.0
+            elif mode != "no_credits" and self._saved_credits is not None:
+                self.credits, self.payg_usd = self._saved_credits
+                self._saved_credits = None
+
+    def rate_hit(self, path):
+        """Seconds to wait when this call is over the limit (rate_limited mode, or rate_limit=(n, window_s)), else None."""
+        if path in RATE_FREE:
+            return None
+        if self.mode == "rate_limited":
+            return self.retry_after
+        if not self.rate_limit:
+            return None
+        n, window = self.rate_limit
+        now = time.time()
+        with self.lock:
+            self._hits = [t for t in self._hits if now - t < window]
+            if len(self._hits) >= n:
+                return max(1, int(window - (now - self._hits[0]) + 0.999))
+            self._hits.append(now)
+        return None
 
     def set_gateway(self, up):
         """The AI gateway behind lpd goes away (False) or comes back (True); the rest of the API keeps answering."""
@@ -567,6 +649,15 @@ def _handler(api):
 
         do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = _do
 
+        def _too_many(self, path, wait):
+            """429 with Retry-After, in the shape of whoever answers that path (lpd, the gateway, or the registry)."""
+            with api.lock:
+                api.limited += 1
+            msg, hd = RATE_MSG % wait, {"Retry-After": wait}
+            if path.startswith("/ai/"):
+                return self.send(429, {"error": {"message": msg, "code": "rate_limited", "retry_after": wait}}, headers=hd)
+            return self.send(429, {"error": msg, "kind": "rate_limited", "retry_after": wait}, headers=hd)
+
         def _reset(self):
             """Drop the connection with a TCP RST (SO_LINGER 0), the way a server that went away mid-request looks."""
             self._status, self._was_reset, self.close_connection = "reset", True, True
@@ -610,13 +701,19 @@ def _handler(api):
                 return self.send(200, {"ok": True, "service": "fake-lp-api"})
             if path == "/status/api.json":
                 return self.send(200, {"status": "ok", "components": []})
+            wait = api.rate_hit(path)
+            if wait is not None:
+                return self._too_many(path, wait)
+            if api.mode == "partial" and path in api.outage_paths:
+                return self.send(503, {"error": OUTAGE_MSG, "kind": "unavailable", "retry_after": api.retry_after},
+                                 headers={"Retry-After": api.retry_after})
             if path.startswith("/v1/web/access/device/"):
                 return self._device(path, body)
             # public GPU routes: no key needed (lp/gpu.py api(..., auth=False))
             if path in ("/v1/gpu/prices", "/v1/gpu/config") and m == "GET":
                 return self._gpu(path, m, body, None)
             if path == "/v1/users" and m == "POST":
-                return self._claim(body, raw)
+                return self._claim(body, raw, kind, who)
             if path == "/v1/handles/check" and m == "GET":
                 h = str((query.get("handle") or [""])[0]).lower()
                 with api.lock:
@@ -636,6 +733,8 @@ def _handler(api):
                     path.startswith("/v1/share/tunnels/"):
                 if api.mode == "signed_out":
                     return self.send(401, {"error": "That key is switched off.", "kind": "invalid_token"})
+                if api.mode == "expired" and kind in ("bearer", "invalid"):
+                    return self.send(401, {"error": LPD_EXPIRED, "kind": "token_expired"})
                 if kind == "invalid":
                     return self.send(401, {"error": LPD_BAD_KEY, "kind": "invalid_token"})
                 if kind != "bearer":                   # lpd takes no X-LP-User signatures: only a key or a deploy token
@@ -696,8 +795,8 @@ def _handler(api):
             if path == "/__fake/mode":
                 mode = body.get("mode")
                 if mode not in MODES or mode == "down":     # down closes this very server: do that from the test process
-                    return self.send(400, {"error": "mode: ok | slow | err5xx | signed_out"})
-                api.set_mode(mode, body.get("slow_s"), body.get("err_code"))
+                    return self.send(400, {"error": "mode: " + " | ".join(m for m in MODES if m != "down")})
+                api.set_mode(mode, body.get("slow_s"), body.get("err_code"), body.get("retry_after"), body.get("outage_paths"))
                 return self.send(200, {"ok": True, "mode": mode})
             if path == "/__fake/gateway":
                 api.set_gateway(body.get("up", True))
@@ -738,8 +837,11 @@ def _handler(api):
             return self.send(404, {"error": "no such device route"})
 
         # ---- account
-        def _claim(self, body, raw):
-            """registry/server.py POST /v1/users: {handle, pubkey}, signed with that same key (X-LP-Time / X-LP-Sig)."""
+        def _claim(self, body, raw, kind=None, who=None):
+            """registry/server.py POST /v1/users: {handle, pubkey}, signed with that same key (X-LP-Time / X-LP-Sig).
+            Owner check as the registry's users_owner_check: X-LP-User, when sent, is the handle asked for (or the key's own device
+            id); an account key (Authorization: Bearer) must be @handle's own; a key that already signs as another handle makes no new
+            handle unless that account key came with it. Joining a taken handle stays 409 + a device code."""
             h, pub = str(body.get("handle") or "").lower(), str(body.get("pubkey") or "")
             if not HANDLE.match(h):
                 return self.send(400, {"error": "handle must be 3-30 chars: a-z first, then a-z 0-9 _"})
@@ -761,7 +863,31 @@ def _handler(api):
                 ok = False
             if not ok:
                 return self.send(401, {"error": "registration must be signed with the key being registered"})
+            signer = self.headers.get("X-LP-User") or ""
+            dev = "~" + base64.b32encode(hashlib.sha256(pk).digest()).decode().lower()[:10]
+            if signer and signer not in (h, dev):
+                return self.send(403, {"error": "this request is signed as @%s, so it cannot register @%s. A handle is registered only "
+                                                "by a request signed as that handle; to change your handle use lp handle rename "
+                                                "(POST /v1/users/%s/rename)." % (signer.lstrip("~"), h, signer), "kind": "not_owner"})
+            proven = False
+            if self.headers.get("Authorization"):
+                if kind != "bearer":
+                    return self.send(401, {"error": "This computer's LogicPacks key is not valid any more. Run `lpc login` again.",
+                                           "kind": "relogin"})
+                if who.get("machine"):
+                    return self.send(403, {"error": "A workspace's or an app's key can't manage your keys.", "kind": "launcher_only"})
+                if who["handle"] != h:
+                    return self.send(403, {"error": "the LogicPacks key sent belongs to @%s, not @%s: a key registers only its own "
+                                                    "account's handle. Claim @%s, or sign in to @%s's account first (lpc login)."
+                                                    % (who["handle"], h, who["handle"], h), "kind": "not_owner"})
+                proven = True
             with api.lock:
+                others = sorted(x for x, ks in api._pubkeys.items() if x != h and pk in ks)
+                if others and not api._pubkeys.get(h) and not proven:
+                    return self.send(403, {"error": "this computer's key already signs as @%s, so it does not make a new handle @%s. To "
+                                                    "change your handle: lp handle rename (POST /v1/users/%s/rename keeps your spaces, "
+                                                    "packs and keys); to use @%s's account, sign in to it (lpc login) and claim with "
+                                                    "its key." % (others[0], h, others[0], h), "kind": "not_owner", "signs_as": others[0]})
                 held = api._pubkeys.get(h)
                 if held and pk not in held:
                     code = "%04d-%04d" % (_secrets.randbelow(10000), _secrets.randbelow(10000))
@@ -797,8 +923,9 @@ def _handler(api):
                    "ai_credits_usd": None, "payg_left_usd": None, "gpu_credits": None, "share_tunnels_left": None}
             if kind in (None, "signed", "badsig"):         # no bearer token: lpd does not read signatures
                 return out
-            if api.mode == "signed_out" or kind != "bearer":
-                out.update(refused=401, why="That key is switched off." if api.mode == "signed_out" else LPD_BAD_KEY)
+            if api.mode in ("signed_out", "expired") or kind != "bearer":
+                why = {"signed_out": "That key is switched off.", "expired": LPD_EXPIRED}.get(api.mode, LPD_BAD_KEY)
+                out.update(refused=401, why=why)
                 return out
             handle = who["handle"]
             out.update(signed_in=True, handle=handle)
@@ -831,6 +958,10 @@ def _handler(api):
             if api.mode == "signed_out":
                 return self.send(401, {"error": {"message": "This computer was signed out of LogicPacks; sign in again: lpc login",
                                                  "code": "signed_out"}, "kind": "signed_out"}) or True
+            if api.mode == "expired" and kind in ("bearer", "signed", "badsig", "invalid"):
+                if kind in ("signed", "badsig"):                       # the registry's plain shape for a refused signature
+                    return self.send(401, {"error": "signature expired: sign in again (lpc login)", "kind": "token_expired"}) or True
+                return self.send(401, {"error": {"message": EXPIRED_MSG, "code": "token_expired"}, "kind": "token_expired"}) or True
             if kind == "badsig":
                 return self.send(401, {"error": who}) or True          # the registry's own shape for a refused signature
             if kind == "invalid":

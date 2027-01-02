@@ -29,7 +29,8 @@ pipx install logicpacks
 uv tool install logicpacks
 ```
 
-Check with `lpc doctor`.
+Homebrew on Linux works too (`brew install tech-realm/tap/lpc`); deb, rpm, AUR, Nix and snap packages are
+coming: [install-linux-packages.md](install-linux-packages.md). Check with `lpc doctor`.
 
 ## 2. First run in a folder
 
@@ -75,4 +76,13 @@ curl -fsSL https://logicpacks.io/install.sh | sh -s -- --uninstall
 Installed with pipx or uv: `pipx uninstall logicpacks` or `uv tool uninstall logicpacks`. `~/.logicpacks` (keys, settings)
 stays until you delete it yourself.
 
-More: [docs index](README.md), [troubleshooting](troubleshooting.md).
+## All docs
+
+<!-- all-docs: generated from README.md by docs/lpc/tools/quickstart_links.py --write -->
+- [Index](README.md)
+- Start here: [quickstart-mac](quickstart-mac.md), [quickstart-linux](quickstart-linux.md), [quickstart-windows](quickstart-windows.md), [install-linux-packages](install-linux-packages.md)
+- Commands: [hub](hub.md), [code](code.md), [creative](creative.md), [gen](gen.md), [gpu](gpu.md), [deploy](deploy.md), [push](push.md), [share](share.md), [connect](connect.md), [mail](mail.md), [login](login.md), [init](init.md), [spaces](spaces.md), [note](note.md), [doctor](doctor.md), [update](update.md), [stop](stop.md), [version](version.md), [agent-help](agent-help.md), [keys](keys.md), [tool](tool.md)
+- Reference: [exit-codes](exit-codes.md), [env](env.md), [for-agents](for-agents.md), [name-clash](name-clash.md), [llms-full](llms-full.md)
+- More: [troubleshooting](troubleshooting.md), [sdk-cookbook](sdk-cookbook.md)
+- Every page: [jupyter-csp](jupyter-csp.md)
+<!-- /all-docs -->

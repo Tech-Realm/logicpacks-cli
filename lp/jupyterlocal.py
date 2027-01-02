@@ -257,15 +257,23 @@ def pid_cmdline(pid):
     """The process's command line as one string, or None when it can't be read."""
     pid = int(pid)
     if WIN:
+        # bytes, decoded here: a folder like "my notebooks \u00e9" comes back in the console code page (0x82 in cp850),
+        # which text=True (UTF-8) cannot decode; its reader thread then dies and the stop took a live lab for stale
         for cmd in (["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                     "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
                      "(Get-CimInstance Win32_Process -Filter 'ProcessId=%d').CommandLine" % pid],
                     ["wmic", "process", "where", "ProcessId=%d" % pid, "get", "CommandLine", "/value"]):
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+                r = subprocess.run(cmd, capture_output=True, timeout=20,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except (OSError, subprocess.SubprocessError):
                 continue
-            out = (r.stdout or "").strip()
+            raw = r.stdout or b""
+            try:
+                out = raw.decode("utf-8").strip()
+            except UnicodeDecodeError:
+                import locale
+                out = raw.decode(locale.getpreferredencoding(False) or "utf-8", "replace").strip()
             if r.returncode == 0 and out:
                 return out[len("CommandLine="):] if out.startswith("CommandLine=") else out
         return None
@@ -280,7 +288,7 @@ def pid_cmdline(pid):
     if not ps:
         return None
     try:
-        r = subprocess.run([ps, "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+        r = subprocess.run([ps, "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, errors="replace", timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     out = (r.stdout or "").strip()

@@ -141,7 +141,8 @@ class ConformanceTest(unittest.TestCase):
 
     def _check_result(self, r, pid):
         self.assertEqual(set(r) - {"job_detail", "elapsed_s"},
-                         {"ok", "provider", "model", "kind", "route", "files", "job", "credits"})
+                         {"ok", "provider", "model", "kind", "route", "files", "job", "credits",
+                          "job_id", "cost_hint", "raw_ref"})          # + lp/mediaprov/result.py (MediaResult)
         self.assertIs(r["ok"], True)
         self.assertEqual((r["provider"], r["route"], r["credits"]), (pid, "own", 0))
         self.assertTrue(r["job"] is None or isinstance(r["job"], str))

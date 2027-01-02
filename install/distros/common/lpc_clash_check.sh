@@ -8,7 +8,7 @@
 #
 #   lpc_clash_check.sh [--json] [--strict] [--path PATH] [--root-path PATH] [--no-run]
 #   env: LPC_CLASH_USER_PATH, LPC_CLASH_ROOT_PATH override the PATHs checked.
-# Exit: 0 always (postinst use); 11 with --strict when there is a clash; 2 on a bad flag.
+# Exit: 0 always (postinst use); 14 (name_clash) with --strict when there is a clash; 2 on a bad flag.
 
 set -f   # PATH entries are never globbed
 FORMS="logicpacks lpc ... or python -m lp.lpc ..."
@@ -29,7 +29,7 @@ usage() {
 usage: lpc_clash_check.sh [--json] [--strict] [--path PATH] [--root-path PATH] [--no-run]
 Checks that `lpc` is LogicPacks lpc (not the CUPS /usr/sbin/lpc) in your PATH and in root's PATH.
   --json        one JSON object on stdout
-  --strict      exit 11 when there is a clash (default: always exit 0, for package postinst scripts)
+  --strict      exit 14 (name_clash) when there is a clash (default: always exit 0, for package postinst scripts)
   --path        the user PATH to check (default: $PATH, or login.defs ENV_PATH when run as root)
   --root-path   root's PATH to check (default: login.defs ENV_SUPATH, or $PATH when run as root); "" skips it
   --no-run      do not run `lpc --version`; judge by file path and script text only
@@ -209,7 +209,7 @@ fi
 clash=0
 { [ $u_clash = 1 ] || [ $root_counts = 1 ]; } && clash=1
 code=0
-[ $opt_strict = 1 ] && [ $clash = 1 ] && code=11
+[ $opt_strict = 1 ] && [ $clash = 1 ] && code=14    # name_clash in lp/lpc/out.py (11 is timeout)
 
 if [ $opt_json = 1 ]; then
     cj=false

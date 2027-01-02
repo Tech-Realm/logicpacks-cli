@@ -36,9 +36,32 @@ def winpath(p):
     return "Z:" + posixpath.normpath(p).replace("/", "\\")
 
 
-def redact(s):
+def verbatim(p):
+    """The same path in the Windows verbatim form (what canonicalize returns): \\\\?\\Z:\\..."""
+    return "\\\\?\\" + winpath(p)
+
+
+def is_plain_under(shown, host_path, tail=""):
+    """None when `shown` is the plain Windows spelling of host_path(+tail) (no \\\\?\\ prefix), else why not."""
+    want = winpath(host_path) + tail
+    if shown.startswith("\\\\?\\"):
+        return "verbatim form %r" % shown
+    if shown.lower() != want.lower():
+        return "%r is not %r" % (shown, want)
+    return None
+
+
+def redact(s, home=None):
+    """Pair tokens out, and this computer's home folder (host and Z:\\ spellings, JSON-escaped too) and LAN addresses
+    replaced, so a results file can be kept in tests/ (it is exported)."""
     s = re.sub(r"(token=)[A-Za-z0-9_\-]+", r"\1<redacted>", s)
     s = re.sub(r"([?&]c=)[A-Za-z0-9_\-]+", r"\1<redacted>", s)
+    home = (home or os.path.expanduser("~")).rstrip("/")
+    if home and home != "/":
+        win = "Z:" + home.replace("/", "\\")
+        for a, b in ((win.replace("\\", "\\\\"), "Z:\\\\home\\\\agent"), (win, "Z:\\home\\agent"), (home, "/home/agent")):
+            s = re.sub(re.escape(a) + r"(?![A-Za-z0-9_.-])", lambda m: b, s, flags=re.I)
+    s = re.sub(r"(?<![\d.])(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(?![\d.])", "<lan address>", s)
     return s
 
 
@@ -326,6 +349,90 @@ class Smoke:
         self.check("m70.exe still healthy after the refused generate", st == 200, "status %s" % st)
         return port
 
+    def verbatim_root(self):
+        """A project opened under a \\\\?\\ path: through lpc, and m70.exe started directly with --root \\\\?\\Z:\\..."""
+        vproj = os.path.join(self.work, "vproj")
+        os.makedirs(vproj, exist_ok=True)
+        with open(os.path.join(vproj, "README.md"), "w") as f:
+            f.write("# verbatim\n")
+        o = self.json_case("lpc --json creative \\\\?\\<proj> (verbatim root)", ["creative", verbatim(vproj)], 0,
+                           extra=lambda o: None if o.get("port") and o.get("pair") else "no port/pair")
+        if o and o.get("port"):
+            base = "http://127.0.0.1:%d" % o["port"]
+            why = is_plain_under(str(o.get("dir") or ""), vproj, "\\creative")
+            self.check("verbatim root: creative dir is shown plain", why is None, why or o.get("dir"))
+            self.check("verbatim root: results folder made", os.path.isdir(os.path.join(vproj, "creative", "images")),
+                       os.path.join(vproj, "creative"))
+            st, body = self.http(base + "/api/health")
+            self.check("verbatim root: m70.exe /api/health", st == 200, "%s %s" % (st, body[:80]))
+            jar = CookieJar()
+            op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+            st, _ = self.http(o["pair"], opener=op)
+            st, body = self.http(base + "/api/state?fresh=1", opener=op, timeout=20)
+            try:
+                d = json.loads(body).get("dir") if st == 200 else None
+            except ValueError:
+                d = None
+            self.check("verbatim root: paired /api/state names dir relative to the root", d == "creative",
+                       "%s dir=%r" % (st, d))
+            # the same folder again, verbatim: the running server is reused and "dir" (from lpc's status) is plain
+            o2 = self.json_case("lpc --json creative \\\\?\\<proj> again (reuse)", ["creative", verbatim(vproj)], 0,
+                                extra=lambda o2: None if o2.get("reused") and o2.get("port") == o["port"] else
+                                "not reused: %s" % redact(json.dumps(o2))[:200])
+            if o2:
+                why = is_plain_under(str(o2.get("dir") or ""), vproj, "\\creative")
+                self.check("verbatim root: reuse shows the creative dir plain", why is None, why or o2.get("dir"))
+            o3 = self.json_case("lpc --json creative \\\\?\\<proj> --status", ["creative", verbatim(vproj), "--status"], 0,
+                                extra=lambda o3: None if o3.get("running") and o3.get("port") == o["port"] else
+                                "not running on %s: %s" % (o["port"], redact(json.dumps(o3))[:200]))
+            if o3:
+                why = is_plain_under(str(o3.get("dir") or ""), vproj, "\\creative")
+                self.check("verbatim root: --status shows the creative dir plain", why is None, why or o3.get("dir"))
+            # stopped with the plain spelling: one folder, one server, whichever spelling started it
+            self.json_case("lpc --json creative <proj> --stop (plain spelling, started verbatim)", ["creative", winpath(vproj), "--stop"], 0,
+                           extra=lambda o: None if o.get("stopped") else "not stopped: %s" % json.dumps(o)[:200])
+            time.sleep(1)
+            st, _ = self.http(base + "/api/health", timeout=2)
+            self.check("verbatim root: m70.exe gone after --stop", st is None, "status %s" % st)
+        # m70.exe directly, --root in the verbatim form: its first stdout line and server.json show plain paths
+        run = os.path.join(self.work, "vrun")
+        o_path = os.path.join(self.work, ".vout")
+        with open(o_path, "wb") as fo, open(os.path.join(self.work, ".verr"), "wb") as fe:
+            p = subprocess.Popen(["wine", os.path.join(self.a.bindir, "m70.exe"), "serve", "--local", "--root", verbatim(vproj),
+                                  "--port", "0", "--run", winpath(run)], env=self.env, cwd=self.work,
+                                 stdin=subprocess.DEVNULL, stdout=fo, stderr=fe)
+        info, t0 = None, time.time()
+        while time.time() - t0 < 90 and info is None:
+            time.sleep(0.5)
+            with open(o_path, "rb") as fo:
+                line = fo.read().split(b"\n")[0]
+            try:
+                info = json.loads(line) if line.strip() else None
+            except ValueError:
+                info = None
+        if not self.check("m70.exe serve --root \\\\?\\Z:\\... starts", bool(info and info.get("url")), redact(str(info))[:200],
+                          int((time.time() - t0) * 1000)):
+            p.kill()
+            return
+        why = [w for w in (is_plain_under(str(info.get("root")), vproj), is_plain_under(str(info.get("dir")), vproj, "\\creative"),
+                           is_plain_under(str(info.get("run")), run)) if w]
+        self.check("m70.exe start line: root/dir/run shown plain", not why, "; ".join(why) or
+                   "root=%s dir=%s" % (info.get("root"), info.get("dir")))
+        try:
+            sj = json.load(open(os.path.join(run, "server.json")))
+        except (OSError, ValueError) as e:
+            sj = {"error": str(e)}
+        why = is_plain_under(str(sj.get("root")), vproj)
+        self.check("m70.exe server.json root shown plain", why is None, why or sj.get("root"))
+        st, _ = self.http(info["url"] + "api/health")
+        self.check("m70.exe (verbatim root) /api/health", st == 200, "status %s" % st)
+        subprocess.run(["wine", "taskkill", "/F", "/PID", str(info.get("pid"))], env=self.env, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        try:
+            p.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            p.kill()
+
     def stop(self, code_port, creative_port):
         self.json_case("lpc --json stop --all", ["stop", "--all"], 0,
                        extra=lambda o: None if isinstance(o.get("stopped"), list) else "no stopped list")
@@ -362,6 +469,7 @@ class Smoke:
             crp = self.creative()
         finally:
             self.stop(cp, crp)
+        self.verbatim_root()
         n = {s: sum(1 for r in self.results if r["status"] == s) for s in ("pass", "fail", "finding")}
         return {"ok": n["fail"] == 0, "counts": n, "seconds": int(time.time() - t0), "results": self.results,
                 "api_base": DEAD_API}
@@ -398,10 +506,10 @@ def main(argv=None):
     rep = Smoke(a).run()
     if a.json_out:
         with open(a.json_out, "w") as f:
-            json.dump(rep, f, indent=1)
+            f.write(redact(json.dumps(rep, indent=1)))
     if a.md_out:
         with open(a.md_out, "w") as f:
-            f.write(markdown(rep, a.meta))
+            f.write(redact(markdown(rep, a.meta)))
     sys.stderr.write("\n%d pass, %d fail, %d finding(s)\n" % (rep["counts"]["pass"], rep["counts"]["fail"], rep["counts"]["finding"]))
     if rep["counts"]["fail"] or (a.strict and rep["counts"]["finding"]):
         return 1

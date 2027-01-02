@@ -33,6 +33,9 @@ class FakeConn:
         self.pages = {}          # name -> project
         self.sites = {}          # host -> files dict
         self.workers = {}        # name -> {"body": bytes, "enabled": bool}
+        self.versions = []       # `wrangler versions upload`: [{"name", "id", "alias", "body"}] (not deployed)
+        self.previews = {}       # preview host -> version (served 200)
+        self.pages_deploys = []  # every `wrangler pages deploy`: {"project", "branch", "production", "host"}
         self.worker_domains = []
         self.tunnels = []
         self.repos = {}          # full -> repo
@@ -120,6 +123,8 @@ class FakeConn:
             return code, {"X-OAuth-Scopes": "repo, workflow"}, out
         # a site
         files = self.sites.get(host)
+        if files is None and host in self.previews:
+            return 200, {"Content-Type": "text/plain"}, b"preview " + self.previews[host]["id"].encode()
         if files is None:
             for d in self.worker_domains:
                 if d["hostname"] == host and d["service"] in self.workers:
@@ -141,14 +146,36 @@ class FakeConn:
             if not proj:
                 return 404, {}, {"error": "no project"}
             sub = proj["subdomain"]
-            host = sub if d["branch"] == "main" else "%s.%s" % (d["branch"], sub)
+            prod = d["branch"] == proj.get("production_branch", "main")
+            # Cloudflare's branch alias: lower case, anything but a-z 0-9 - -> "-", 28 characters at most
+            alias = re.sub(r"[^a-z0-9-]", "-", d["branch"].lower())[:28].strip("-")
+            host = sub if prod else "%s.%s" % (alias, sub)
             self.sites[host] = d["files"]
-            for dom in proj["domains"]:
-                self.sites[dom] = d["files"]
-            return 200, {}, {"ok": True, "url": "https://%s.%s" % (self._id()[-8:], sub)}
+            dep = "%s.%s" % (self._id()[-8:], sub)
+            self.sites[dep] = d["files"]
+            self.pages_deploys.append({"project": d["project"], "branch": d["branch"], "production": prod, "host": dep})
+            if prod:
+                for dom in proj["domains"]:
+                    self.sites[dom] = d["files"]
+            return 200, {}, {"ok": True, "url": "https://" + dep, "alias_url": None if prod else "https://" + host}
         if what == "worker_deployed":
             self.workers[d["name"]] = {"body": d.get("main", "").encode(), "enabled": True, "via": "wrangler"}
             return 200, {}, {"ok": True}
+        if what == "worker_version":
+            # `wrangler versions upload`: a version that is NOT deployed; production (self.workers) is left as it was
+            if d.get("must_exist") and d["name"] not in self.workers:
+                return 200, {}, {"ok": False, "missing": True}
+            vid = "%08x-0000-4000-8000-%012x" % (len(self.versions) + 0xa1b2c3d4, len(self.versions) + 1)
+            v = {"name": d["name"], "id": vid, "alias": d.get("alias"), "body": d.get("main", "")}
+            self.versions.append(v)
+            hosts = ["%s-%s.testsub.workers.dev" % (vid[:8], d["name"])]
+            if d.get("alias"):
+                hosts.append("%s-%s.testsub.workers.dev" % (d["alias"], d["name"]))
+            if d.get("previews", True):
+                for h in hosts:
+                    self.previews[h] = v
+            return 200, {}, {"ok": True, "id": vid, "version_url": "https://" + hosts[0],
+                             "alias_url": "https://" + hosts[1] if len(hosts) > 1 else None}
         return 404, {}, {}
 
     # -------------------------------------------------------------- Cloudflare

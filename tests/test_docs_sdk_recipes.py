@@ -33,27 +33,42 @@ _s.socket.connect_ex = lambda self, addr: (_connect(self, addr), 0)[1]
 '''
 
 
-# What each recipe that may skip needs. When the code under test has it, exit 77 is a failure, not a skip: on a tree that
-# carries the piece (e.g. release/lpc-1.1.0 with the SDK, M15 spaces and the router listing spaces/note), the recipe must run.
+# Why 02/07/08/09 used to need a "combined tree": the cookbook branch (lpc/wf-docs-sdk-cookbook) was cut from an lpc/main
+# that had none of these pieces yet. Each one came with its own milestone branch, and all of them are in release/lpc-1.1.0:
+# on that line (and on anything built on it, e.g. lpc/wf-integ111-dryrun) the recipes need nothing else, no fake server and
+# no extra checkout. What each recipe that may skip needs: (probe run in a child process, the piece, the branch that brings it).
+# When the code under test has the piece, exit 77 is a failure, not a skip. When it lacks it, the skip names both.
 NEEDS = {
-    "02_open_workspace.py": "import logicpacks as l; assert hasattr(l, 'open')",
-    "07_push.py": "import logicpacks as l; assert hasattr(l, 'push')",
-    "08_spaces_and_notes.py": "import lp.lpc.spaces",
-    "09_cli_json_subprocess.py": "import lp.lpc.main as m, lp.lpc.spaces; assert {'spaces', 'note'} <= set(m.COMMANDS)",
+    "02_open_workspace.py": ("import logicpacks as l; assert hasattr(l, 'open')",
+                             "the SDK's lpc.open (local workspaces)", "lpc/sdk (M10)"),
+    "07_push.py": ("import logicpacks as l; assert hasattr(l, 'push')",
+                   "the SDK's lpc.push (GitHub push)", "lpc/sdk (M10)"),
+    "08_spaces_and_notes.py": ("import lp.lpc.spaces",
+                               "lp.lpc.spaces (notes behind lpc note)", "lpc/spaces (M15)"),
+    "09_cli_json_subprocess.py": ("import lp.lpc.main as m, lp.lpc.spaces; assert {'spaces', 'note'} <= set(m.COMMANDS)",
+                                  "the lpc router (lp.lpc.main) listing spaces/note", "lpc/core (M0) + lpc/spaces (M15)"),
 }
 _HAS = {}
 
 
-def tree_has(name):
-    """True when the code under test (CODE) has what recipe `name` needs (checked in a child process, mock mode)."""
+def tree_has(name, code=None):
+    """True when the code under test (CODE, or `code`) has what recipe `name` needs (checked in a child process, mock mode)."""
+    code = code or CODE
     if name not in NEEDS:
         return False
-    if name not in _HAS:
-        env = dict(os.environ, PYTHONPATH=CODE, LOGICPACKS_MOCK="1", PYTHONDONTWRITEBYTECODE="1")
-        p = subprocess.run([sys.executable, "-c", NEEDS[name]], cwd=CODE, env=env, capture_output=True, timeout=60,
-                           stdin=subprocess.DEVNULL)
-        _HAS[name] = p.returncode == 0
-    return _HAS[name]
+    if (name, code) not in _HAS:
+        env = dict(os.environ, PYTHONPATH=code, LOGICPACKS_MOCK="1", PYTHONDONTWRITEBYTECODE="1")
+        with tempfile.TemporaryDirectory(prefix="lpc-recipe-probe-") as d:      # cwd off the checkout: nothing lands in it
+            p = subprocess.run([sys.executable, "-c", NEEDS[name][0]], cwd=d, env=env, capture_output=True,
+                               timeout=60, stdin=subprocess.DEVNULL)
+        _HAS[(name, code)] = p.returncode == 0
+    return _HAS[(name, code)]
+
+
+def missing(name):
+    """'<piece> (brought by <branch>)' for a recipe's skip message."""
+    _, piece, branch = NEEDS.get(name, ("", "an unknown piece", "an unknown branch"))
+    return "missing %s; brought by %s, in release/lpc-1.1.0" % (piece, branch)
 
 
 def recipes():
@@ -86,15 +101,15 @@ def _remove(tmp, wait=10.0):
             time.sleep(0.2)
 
 
-def run_recipe(name, extra_env=None, args=(), timeout=180):
+def run_recipe(name, extra_env=None, args=(), timeout=180, code=None):
     tmp = tempfile.mkdtemp(prefix="lpc-recipe-")
     try:
-        return _run_recipe_in(tmp, name, extra_env, args, timeout)
+        return _run_recipe_in(tmp, name, extra_env, args, timeout, code)
     finally:
         _remove(tmp)
 
 
-def _run_recipe_in(tmp, name, extra_env, args, timeout):
+def _run_recipe_in(tmp, name, extra_env, args, timeout, code=None):
     site = os.path.join(tmp, "site")
     work = os.path.join(tmp, "work")
     os.makedirs(site)
@@ -103,7 +118,7 @@ def _run_recipe_in(tmp, name, extra_env, args, timeout):
         f.write(NO_NET)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LOGICPACKS_", "LPC_", "LP_", "OPENAI_", "REPLICATE_", "VAST_"))}
     env.update(LOGICPACKS_MOCK="1", LP_HOME=os.path.join(tmp, "lphome"), HOME=os.path.join(tmp, "home"), LP_NO_UPDATE_CHECK="1",
-               LP_NO_NOTICES="1", PYTHONPATH=os.pathsep.join([site, CODE]), PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8",
+               LP_NO_NOTICES="1", PYTHONPATH=os.pathsep.join([site, code or CODE]), PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8",
                BROWSER="true")                      # a device sign-in must never open a real browser here
     env.update(extra_env or {})
     os.makedirs(env["HOME"], exist_ok=True)
@@ -122,7 +137,7 @@ class RecipesRun(unittest.TestCase):
             reason = next((ln[5:].strip() for ln in p.stdout.splitlines() if ln.startswith("SKIP:")), "")
             self.assertTrue(reason, "%s exited 77 without a SKIP: reason" % name)
             self.assertFalse(tree_has(name), "%s skipped (%s) but %s has what it needs" % (name, reason, CODE))
-            self.skipTest("%s: %s" % (name, reason))
+            self.skipTest("%s: %s [%s]" % (name, reason, missing(name)))
         self.assertEqual(p.returncode, 0, "%s failed (exit %s):\n%s" % (name, p.returncode, out[-3000:]))
         self.assertNotIn("network blocked by the cookbook test", out, "%s tried the network" % name)
         self.assertIsNone(SECRETISH.search(out), "%s printed something that looks like a secret" % name)
@@ -189,13 +204,66 @@ class RecipesRun(unittest.TestCase):
                 self.assertFalse([f for f in made if f.endswith((".png", ".mp4"))], made)
 
 
-class CombinedTree(unittest.TestCase):
+class Pieces(unittest.TestCase):
     def test_pieces_found_when_present(self):
         """The skip guard's probes are not dead: on a tree with lp/lpc/spaces.py and the SDK's open/push, every probe says yes."""
         if not os.path.isfile(os.path.join(CODE, "lp", "lpc", "spaces.py")):
-            self.skipTest("this tree has no lp/lpc/spaces.py (older than M15)")
+            self.skipTest("this tree has no lp/lpc/spaces.py: %s" % missing("08_spaces_and_notes.py"))
         for name in NEEDS:
-            self.assertTrue(tree_has(name), "%s: probe failed on %s" % (name, CODE))
+            self.assertTrue(tree_has(name), "%s: probe failed on %s (%s)" % (name, CODE, missing(name)))
+
+    def test_release_line_needs_nothing_else(self):
+        """On the 1.1.0 line (lp.__version__ 1.1.x or later) every piece is in the tree itself: no recipe may skip there."""
+        m = re.search(r'(?m)^__version__\s*=\s*"(\d+)\.(\d+)', _read(os.path.join(CODE, "lp", "__init__.py")))
+        if not m or (int(m.group(1)), int(m.group(2))) < (1, 1):
+            self.skipTest("%s is older than the 1.1.0 line (%s)" % (CODE, m.group(0) if m else "no lp.__version__"))
+        self.assertEqual([n for n in NEEDS if not tree_has(n)], [])
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+# A stand-in for an older logicpacks (before 1.1.0): the SDK without open/push, no lp.lpc at all.
+OLD_SDK = '''
+import os
+class Error(Exception):
+    pass
+class _Spaces:
+    def search(self, q):
+        return ["mock space about %s" % q]
+spaces = _Spaces()
+def mock(on=True):
+    os.environ["LOGICPACKS_MOCK"] = "1" if on else "0"
+'''
+
+
+class OlderTree(unittest.TestCase):
+    """The conditional skips are honest: on a tree that really lacks a piece, 02/07/08/09 exit 77 with a SKIP: reason that
+    says what to install, the probe says the piece is missing, and the test's skip text names the branch that brings it."""
+
+    def test_recipes_skip_cleanly_without_the_pieces(self):
+        with tempfile.TemporaryDirectory(prefix="lpc-old-tree-") as old:
+            os.makedirs(os.path.join(old, "logicpacks"))
+            os.makedirs(os.path.join(old, "lp"))
+            with open(os.path.join(old, "logicpacks", "__init__.py"), "w") as f:
+                f.write(OLD_SDK)
+            with open(os.path.join(old, "lp", "__init__.py"), "w") as f:
+                f.write("")
+            for name in sorted(NEEDS):
+                with self.subTest(recipe=name):
+                    self.assertFalse(tree_has(name, code=old), name)
+                    p, made = run_recipe(name, code=old, extra_env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}, timeout=60)
+                    self.assertEqual(p.returncode, SKIP_RC, "%s on an older tree: exit %s\n%s" % (name, p.returncode, p.stdout + p.stderr))
+                    reason = next((ln[5:].strip() for ln in p.stdout.splitlines() if ln.startswith("SKIP:")), "")
+                    self.assertIn("pip install -U logicpacks", reason, name)
+                    self.assertIn("1.1.0", reason, name)
+                    self.assertNotIn("Traceback", p.stderr, name)
+                    self.assertRegex(missing(name), r"brought by lpc/\S+ \(M\d+\)", name)
 
 
 class Harness(unittest.TestCase):

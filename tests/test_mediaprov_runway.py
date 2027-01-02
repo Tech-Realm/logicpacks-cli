@@ -249,7 +249,7 @@ class RunwayTest(unittest.TestCase):
         with self.assertRaises(runway.ProviderError) as cm:
             runway.generate("own:runway/gen4_image", "x", {}, "")
         self.assertEqual(cm.exception.code, "auth")
-        self.assertIn("lpc keys own add runway", cm.exception.message)
+        self.assertIn("lpc keys add runway", cm.exception.message)
         self.assertEqual(FAKE.requests, [])
 
     def test_429_on_create_retries_with_backoff(self):

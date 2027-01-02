@@ -4,7 +4,9 @@ The per-page tests (test_docs_lpc_core, _account, _gen_gpu, _ship, _quickstart, 
 test_docs_sdk_recipes, test_llms_draft) each check their own pages. This file checks what only shows once all the pages
 sit together on the release tree:
 
-  * the index (docs/lpc/README.md) links a page for every command the router registers, and every link resolves;
+  * every command the router registers (lp/lpc/main.py COMMANDS, the internal `tool` too) has a page, linked from the
+    index's Commands section; every docs/lpc/*.md page is linked from the index and from each OS quick start (the
+    quick starts' "All docs" block is docs/lpc/tools/quickstart_links.py --write), and every link resolves;
   * a page of a command that runs does not still call it planned;
   * every `lpc WORD ...` line in a code block names a real command (or sits under a "(planned)" heading);
   * every exit code row uses lpc's one table (lp/lpc/out.py EXIT), with the right name when it gives one;
@@ -30,7 +32,8 @@ from lp.lpc import main as M  # noqa: E402
 from lp.lpc import out as OUT  # noqa: E402
 from lp.lpc import packinit  # noqa: E402
 
-INTERNAL = {"tool"}                                    # for the workspace agent only; llms-full.md lists it as internal
+INTERNAL = frozenset()                                 # every registered command has a page (tool.md for the agent's `lpc tool`)
+QUICKSTARTS = ("quickstart-mac.md", "quickstart-linux.md", "quickstart-windows.md")
 PAGE_OF = {"logout": "login", "whoami": "login", "credits": "login"}       # commands documented on another command's page
 LINK = re.compile(r"\]\(([^)#\s]+\.md)(?:#[^)]*)?\)")
 FENCE = re.compile(r"^```(\w*)\s*$")
@@ -58,6 +61,33 @@ def section(text, heading):
 
 def page_for(cmd):
     return PAGE_OF.get(cmd, cmd) + ".md"
+
+
+def links(text):
+    return set(LINK.findall(text))
+
+
+def unlinked(names, text, skip=("README.md",)):
+    """The page names in `names` that `text` does not link."""
+    have = links(text)
+    return sorted(n for n in names if n not in have and n not in skip)
+
+
+def commands_without_page(commands, docs=DOCS, internal=INTERNAL):
+    """[(command, page)] for every command with no page file, or whose page never names `lpc <command>`."""
+    missing = []
+    for cmd in commands:
+        if cmd in internal:
+            continue
+        page = page_for(cmd)
+        path = os.path.join(docs, page)
+        if not os.path.isfile(path):
+            missing.append((cmd, page))
+            continue
+        with open(path, encoding="utf-8") as f:
+            if ("lpc %s" % cmd if cmd != "hub" else "lpc") not in f.read():
+                missing.append((cmd, page))
+    return missing
 
 
 def shell_lines(text):
@@ -94,6 +124,14 @@ def documented_codes(page):
     codes |= {int(n) for n in re.findall(r"\bexit(?:s| code)? (\d+)\b", text)}
     codes |= {int(n) for n in re.findall(r"^\|\s*`?(\d+)`?\s*\|", text, re.M)}
     return codes
+
+
+def _load_quickstart_links():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_lpc_quickstart_links", os.path.join(DOCS, "tools", "quickstart_links.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 # ------------------------------------------------------------------ the real command, offline and isolated
@@ -151,6 +189,47 @@ class Index(unittest.TestCase):
                 self.assertIn(name, self.targets, "%s is not in the index" % name)
         for target in self.targets:
             self.assertTrue(os.path.isfile(os.path.join(DOCS, target)), "README.md links to missing %s" % target)
+
+    def test_every_command_has_a_page_in_the_commands_section(self):
+        self.assertEqual(commands_without_page(M.COMMANDS), [], "lpc commands with no page (or a page that never names them)")
+        cmds = links(section(self.text, "## Commands"))
+        for cmd in M.COMMANDS:
+            with self.subTest(cmd=cmd):
+                self.assertIn(page_for(cmd), cmds, "README.md's Commands table does not link %s (lpc %s)" % (page_for(cmd), cmd))
+
+    def test_every_page_is_linked_from_each_quickstart(self):
+        for name in QUICKSTARTS:
+            with self.subTest(quickstart=name):
+                self.assertEqual(unlinked(pages(), read(name), skip=()), [],
+                                 "%s does not link these pages: run python docs/lpc/tools/quickstart_links.py --write" % name)
+                for target in links(read(name)):
+                    self.assertTrue(os.path.isfile(os.path.join(DOCS, target)), "%s links to missing %s" % (name, target))
+
+    def test_quickstart_blocks_are_current(self):
+        r = subprocess.run([sys.executable, os.path.join(DOCS, "tools", "quickstart_links.py"), "--check"],
+                           capture_output=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr.decode()[-400:])
+
+    def test_the_checks_fail_on_an_unlinked_page_and_a_command_without_page(self):
+        """The helpers above really catch the two mistakes (a fake docs folder, a fake command list)."""
+        self.assertEqual(unlinked(["a.md", "b.md", "README.md"], "[a](a.md) [c](c.md#x)"), ["b.md"])
+        self.assertEqual(unlinked(["a.md"], "[a](a.md)"), [])
+        tmp = tempfile.mkdtemp(prefix="lpcdocs-sync-")
+        try:
+            with open(os.path.join(tmp, "alpha.md"), "w", encoding="utf-8") as f:
+                f.write("# lpc alpha\n")
+            with open(os.path.join(tmp, "beta.md"), "w", encoding="utf-8") as f:
+                f.write("# something else\n")
+            self.assertEqual(commands_without_page(("alpha", "beta", "gamma"), docs=tmp, internal=frozenset()),
+                             [("beta", "beta.md"), ("gamma", "gamma.md")])
+            self.assertEqual(commands_without_page(("gamma",), docs=tmp, internal=frozenset({"gamma"})), [])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        ql = _load_quickstart_links()
+        idx = "## Start here\n[q](quickstart-mac.md)\n## Commands\n| [hub](hub.md) |\n| [new](new-page.md) |\n"
+        blk = ql.block(idx)
+        self.assertIn("[new-page](new-page.md)", blk)
+        self.assertEqual(ql.with_block("x\n" + ql.BEGIN + "\nold\n" + ql.END + "\ny\n", blk), "x\n" + blk + "\ny\n")
 
     def test_index_rows_are_ready_when_the_page_is_there(self):
         for line in self.text.splitlines():
@@ -233,7 +312,7 @@ class RealCommands(unittest.TestCase):
         forms = [("version", []), ("doctor", []), ("stop", ["--all"]), ("whoami", []), ("logout", []),
                  ("spaces", ["ls"]), ("note", ["ls"]), ("agent-help", []), ("connect", ["ls"]), ("update", []),
                  ("code", ["."]), ("hub", ["."]), ("creative", ["--status"]), ("init", [".", "--no-login"]),
-                 ("login", ["--no-open"]), ("share", ["--stop"]), ("mail", ["--help"])]
+                 ("login", ["--no-open"]), ("share", ["--stop"]), ("mail", ["--help"]), ("keys", ["own", "ls"])]
         for cmd, args in forms:
             with self.subTest(cmd=cmd, args=args):
                 if args == ["--help"]:
@@ -244,6 +323,34 @@ class RealCommands(unittest.TestCase):
                 self.check_shape(rc, obj, cmd)
                 if rc:
                     self.assertIn(rc, documented_codes(page_for(cmd)), "lpc %s %s exits %d: not on %s" % (cmd, " ".join(args), rc, page_for(cmd)))
+
+    def test_tool_page_matches_the_real_lpc_tool(self):
+        """tool.md: the confirm list is what `lpc tool --list` prints; an unknown tool exits 1 with ok false; every tool the
+        page names is one conntools runs."""
+        page = read("tool.md")
+        rc, so, _se = self.lpc.run("tool", "--list")
+        self.assertEqual(rc, 0)
+        listed = json.loads(so)["destructive"]
+        self.assertIn(json.dumps(listed), page, "tool.md shows another confirm list than lpc tool --list")
+        r = subprocess.run([sys.executable, "-m", "lp.lpc.main", "tool"], input=b'{"name": "lpcdocs_no_such_tool"}',
+                           cwd=self.lpc.work, env=self.lpc.env, capture_output=True, timeout=60)
+        self.assertEqual(r.returncode, 1)
+        self.assertIs(json.loads(r.stdout)["ok"], False)
+        self.assertIsInstance(json.loads(r.stdout)["error"], str)
+        # with the global --json flag the error is the usual object, and the page says so
+        r = subprocess.run([sys.executable, "-m", "lp.lpc.main", "tool", "--json"], input=b'{"name": "lpcdocs_no_such_tool"}',
+                           cwd=self.lpc.work, env=self.lpc.env, capture_output=True, timeout=60)
+        self.assertEqual(r.returncode, 1)
+        d = json.loads(r.stdout)
+        self.assertEqual((d["ok"], d["command"], d["exit_code"]), (False, "tool", 1))
+        self.assertLessEqual({"code", "message"}, set(d["error"]))
+        self.assertIn('"error": {"code": "error", "message":', page)
+        self.assertIn('"command": "tool", "exit_code": 1', page)
+        self.assertEqual({c for c, _ in exit_rows(page)}, {0, 1, 2})      # 2: an option lpc tool does not know
+        with open(os.path.join(ROOT, "lp", "lpc", "conntools.py"), encoding="utf-8") as f:
+            names = set(re.findall(r'"((?:cf|gh)_[a-z_]+)"', f.read()))
+        named = set(re.findall(r"`((?:cf|gh)_[a-z_]+)`", page))
+        self.assertEqual(named, names, "tool.md and lp/lpc/conntools.py name different tools")
 
     def test_missing_folder_exit_code_is_documented(self):
         missing = os.path.join(self.lpc.tmp, "no-such-folder")

@@ -29,7 +29,9 @@ HEADINGS = {
                "## Provider and model selection", "## Options", "## Output files", "## JSON output", "## Exit codes",
                "## Offline", "## Examples", "### Mac and Linux", "### Windows (PowerShell)", "### For agents", "## Related"],
     "gpu.md": ["# lpc gpu", "## Synopsis", "## The RTX4090 flow", "### In the hub: --open", "## Options", "## Other commands",
-               "## Own provider keys", "## Stopping and leftover boxes", "## Safety: stop to stop paying", "## JSON output",
+               "## What goes on the GPU", "### The four modes", "### The menu", "### Flags", "### Sync", "### Conflicts",
+               "### The note: GPU-ACCESS.md and .lpc/gpu.json", "### What is never copied", "### Move", "### Windows",
+               "### Sync errors", "## Own provider keys", "## Stopping and leftover boxes", "## Safety: stop to stop paying", "## JSON output",
                "## Exit codes", "## Offline", "## Examples", "### Mac and Linux", "### Windows (PowerShell)", "### For agents",
                "## Related"],
 }
@@ -184,6 +186,35 @@ class Pages(unittest.TestCase):
                      "never printed", "--keep", "`-- COMMAND...`", "remote_exit_code", "LPC_NO_INPUT=1", "(login.md)"):
             self.assertIn(must, t)
 
+    def test_gpu_connected_content(self):
+        """What goes on the GPU: the four modes, the menu, the flags, lpc gpu sync, the note files, the secret rules,
+        conflicts, bring-back, --move, the no-TTY default and the JSON fields."""
+        t = read("gpu.md")
+        sect = t.split("## What goes on the GPU", 1)[1].split("\n## ", 1)[0]
+        for must in ("What do you want on the GPU? [t]erminal [s]ync [n]ote [m]ove", "--terminal", "--sync", "--note", "--move",
+                     "--with-secrets PATH...", "--bring-back", "--no-bring-back", "lpc gpu sync ID", "--push", "--pull",
+                     "~/<folder name>", "Bring changes back? [Y/n]", "GPU-ACCESS.md", ".lpc/gpu.json", "ssh_key_path", "cost_usd", "sync_cmd", "terminal", "v", "kind",
+                     "the path only, never the key", ".lpc/conflicts/<time>/<path>", ".lpc/conflicts.log", "`.env`", "`*.pem`",
+                     "`id_rsa*`", "`.ssh/`", "`.logicpacks/`", "`.npmrc`", "`.git-credentials`", "`.aws/`",
+                     "environment variables on the ssh session", "lpc .", "badge", "stop button", "kept, not deleted",
+                     "the mode is `note`", "never prompts", "exits 1", "keeps running", ".lpc/trash/<time>/", "7 days",
+                     "`.env.example`", "never stored on the GPU", "Creative Studio", "background keeper", "Changes sync in a few seconds each", "`--hours 0.5` or more", "Every 5 minutes", "`keeper`", "keep-ID.log", "stops the keeper", "only you can use it",
+                     "writes no note", "direct TCP ssh"):
+            self.assertIn(must, sect, "What goes on the GPU: missing %r" % must)
+        # the gpu.json example holds a key path, never a key
+        js = re.search(r"```json\n(\{\"v\".*?)\n```", sect, re.S).group(1)
+        d = json.loads(js)
+        for f in ("id", "provider", "gpu", "price_per_hour", "state", "started", "deadline", "idle_stop_minutes", "mode", "ssh",
+                  "ssh_key_path", "cost_usd", "sync_cmd", "terminal", "v", "kind", "host", "port", "user", "remote_dir", "sync", "stop", "sync_cmd"):
+            self.assertIn(f, d, "gpu.json example: no %s" % f)
+        self.assertNotIn("PRIVATE KEY", sect)
+        # the --json answer table lists the new fields
+        jsect = t.split("## JSON output", 1)[1].split("\n## ", 1)[0]
+        for f in ("`mode`", "`note_path`", "`sync`", "`move`", "`conflicts`", "`last_push`", "`last_pull`", "`warning`",
+                  "`remote_dir`", "`files`"):
+            self.assertIn(f, jsect)
+        self.assertIn("lpc gpu sync ID [--push | --pull]", t.split("## Synopsis", 1)[1].split("\n## ", 1)[0])
+
 
 def _env(src, **extra):
     """A clean env: no provider keys, no sign-in, the LogicPacks API counted as down, a temp HOME."""
@@ -320,8 +351,13 @@ class FlagsAreReal(unittest.TestCase):
                 continue
             self.assertIn(f, helps, "gpu.md calls %s built but lpc gpu --help has no such flag" % f)
         rc, out = _help(src, "import sys; from lp.gpurent import cli; sys.exit(cli.main(['help']))")
-        for sub in ("ls", "stop", "ssh", "prices", "connect vast"):
+        for sub in ("ls", "stop", "ssh", "sync", "prices", "connect vast"):
             self.assertIn("lpc gpu " + sub, out)
+        # lpc gpu sync ID [--push | --pull]
+        rc, out = _help(src, "import sys; from lp.gpurent import cli; sys.exit(cli.main(['sync', '--help']))")
+        self.assertEqual(rc, 0, out[-400:])
+        for f in ("--push", "--pull"):
+            self.assertIn(f, out, "gpu.md documents lpc gpu sync %s but its --help has no such flag" % f)
 
 
 class RealExitCodes(unittest.TestCase):
@@ -392,7 +428,7 @@ class RealExitCodes(unittest.TestCase):
         rows = doc_exit_rows("gen.md")
         for nm in json.loads(out.strip().splitlines()[-1]):
             self.assertIn(nm, rows, "lpc gen can exit %s but gen.md's table has no row for it" % nm)
-        for nm in ("api_unavailable", "unsupported"):
+        for nm in ("unsupported",):          # api_unavailable is real since wf-off-gen-offline (signed in, API down: 4)
             self.assertNotIn(nm, rows, "gen.md documents %s, which lpc gen does not return" % nm)
 
     def test_gpu_exit_codes(self):
@@ -411,6 +447,11 @@ class RealExitCodes(unittest.TestCase):
         self._case("gpu.md", src, ["gpu", "RTX4090", "--yes", "--json", "--"], "usage")
         self._case("gpu.md", src, ["gpu", "RTX4090", "--bogus", "--json"], "usage")
         self._case("gpu.md", src, ["gpu", "stop", "--json"], "usage")
+        # GPU connected: two mode flags, sync with no id or both directions, sync with an unknown id
+        self._case("gpu.md", src, ["gpu", "RTX4090", "--sync", "--note", "--yes", "--json"], "usage")
+        self._case("gpu.md", src, ["gpu", "sync", "--json"], "usage")
+        self._case("gpu.md", src, ["gpu", "sync", "gpu-nope", "--push", "--pull", "--json"], "usage")
+        self._case("gpu.md", src, ["gpu", "sync", "gpu-nope", "--json"], "not_found")
         self._case("gpu.md", src, ["gpu", "stop", "gpu-nope", "--json"], "not_found")
         self._case("gpu.md", src, ["gpu", "ssh", "gpu-nope", "--json"], "usage")
         self._case("gpu.md", src, ["gpu", "prices", "--json"], "missing_dependency")

@@ -334,9 +334,16 @@ def tearDownModule():
 
 
 # ------------------------------------------------------------------ helpers
+def _work():
+    """lpc gpu --json writes its note (GPU-ACCESS.md, .lpc/gpu.json) in the folder it runs in: a throwaway one, never the checkout"""
+    d = os.path.join(S["tmp"], "work")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def lpc(*args, env=None, timeout=240):
     """the real lpc router in a child process: (exit code, the one JSON object on stdout or None, stdout, stderr)"""
-    r = subprocess.run([sys.executable, "-m", "lp.lpc.main"] + list(args), env=dict(S["env"], **(env or {})), cwd=ROOT,
+    r = subprocess.run([sys.executable, "-m", "lp.lpc.main"] + list(args), env=dict(S["env"], **(env or {})), cwd=_work(),
                        capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     S.setdefault("outputs", []).append(r.stdout + r.stderr)
     obj = None

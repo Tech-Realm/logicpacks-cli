@@ -189,6 +189,12 @@ def _cfg():
     return util.config().get("ledgers") or {}
 
 
+def config_lock():
+    """Held around every read-modify-write of config.json here, so two lpc processes (spaces new, note new, the hub's
+    Spaces page) never drop each other's entries. Re-entrant within a process."""
+    return util.config_lock()
+
+
 def local_spaces():
     """{id: {...}} of the spaces with a config entry or a folder on this computer. No network."""
     out = {}
@@ -314,13 +320,14 @@ def resolve(name=None, must_exist=False):
 def ensure_space(sid, title=None):
     """A local space folder exists for sid (made local-only when it is yours and new)."""
     root = space_dir(sid)
-    cfg = _cfg()
-    if sid not in cfg and sid.split("/")[0] in (handle(), LOCAL_OWNER) and not os.path.isdir(root):
-        c = util.config()
-        c.setdefault("ledgers", {})[sid] = {"local": True}
-        if title:
-            c["ledgers"][sid]["title"] = title
-        util.save_config(c)
+    if sid not in _cfg() and sid.split("/")[0] in (handle(), LOCAL_OWNER) and not os.path.isdir(root):
+        with config_lock():
+            c = util.config()       # read again under the lock: another process may have written it meanwhile
+            if sid not in (c.get("ledgers") or {}) and not os.path.isdir(space_dir(sid)):
+                c.setdefault("ledgers", {})[sid] = {"local": True}
+                if title:
+                    c["ledgers"][sid]["title"] = title
+                util.save_config(c)
         root = space_dir(sid)
     if not os.path.isdir(root):
         os.makedirs(root, exist_ok=True)
@@ -424,6 +431,9 @@ def new_space(name, title=None, path=None, sync=False):
         buf = io.StringIO()
         a = argparse.Namespace(action="new", name=slug, title=title, path=path, local=False, sync=True, core=False, json=True)
         try:
+            # No config lock held here: ledger new makes a registry call, and holding the lock across it would make every
+            # other lpc that touches config.json wait on the network. Its own config write goes through
+            # util.save_config, which locks and merges by itself.
             with contextlib.redirect_stdout(buf):
                 ledger.cmd_ledger(a)
         except LpError as e:
@@ -439,20 +449,21 @@ def new_space(name, title=None, path=None, sync=False):
             r["claimed"] = claimed["handle"]
         return r
     sid = "%s/%s" % (handle(), slug)
-    c = util.config()
-    led = c.setdefault("ledgers", {})
-    existed = sid in led or os.path.isdir(space_dir(sid))
-    entry = led.get(sid) or {}
-    if path:
-        p = os.path.abspath(os.path.expanduser(path))
-        if not os.path.isdir(p):
-            raise LpError("no folder %s" % p)
-        entry["path"] = p     # adopt: the folder is used as it is, nothing in it is rewritten
-    entry["local"] = True
-    if title:
-        entry["title"] = title
-    led[sid] = entry
-    util.save_config(c)
+    with config_lock():
+        c = util.config()
+        led = c.setdefault("ledgers", {})
+        existed = sid in led or os.path.isdir(space_dir(sid))
+        entry = led.get(sid) or {}
+        if path:
+            p = os.path.abspath(os.path.expanduser(path))
+            if not os.path.isdir(p):
+                raise LpError("no folder %s" % p)
+            entry["path"] = p     # adopt: the folder is used as it is, nothing in it is rewritten
+        entry["local"] = True
+        if title:
+            entry["title"] = title
+        led[sid] = entry
+        util.save_config(c)
     root = ensure_space(sid) if not path else space_dir(sid)
     reindex(sid)
     idx = notes_index.Index()

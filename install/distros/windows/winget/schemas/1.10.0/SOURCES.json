@@ -1,0 +1,25 @@
+{
+  "source": "microsoft/winget-cli schemas/JSON/manifests/v1.10.0 (MIT license), fetched 2027-01-01 via https://aka.ms/winget-manifest.<type>.1.10.0.schema.json",
+  "files": {
+    "manifest.version.1.10.0.json": {
+      "url": "https://aka.ms/winget-manifest.version.1.10.0.schema.json",
+      "raw": "https://raw.githubusercontent.com/microsoft/winget-cli/master/schemas/JSON/manifests/v1.10.0/manifest.version.1.10.0.json",
+      "sha256": "330a3ece4ed602afb0c4f35290d14dec1e188e7b3c2fb330893ac3daac82b547"
+    },
+    "manifest.installer.1.10.0.json": {
+      "url": "https://aka.ms/winget-manifest.installer.1.10.0.schema.json",
+      "raw": "https://raw.githubusercontent.com/microsoft/winget-cli/master/schemas/JSON/manifests/v1.10.0/manifest.installer.1.10.0.json",
+      "sha256": "cca7bea1fbdaa18a3d5231de7f9f896b1dd41283c33a03a0565771861d393b31"
+    },
+    "manifest.defaultLocale.1.10.0.json": {
+      "url": "https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json",
+      "raw": "https://raw.githubusercontent.com/microsoft/winget-cli/master/schemas/JSON/manifests/v1.10.0/manifest.defaultLocale.1.10.0.json",
+      "sha256": "77e406d25b35f908f70fb893335155e9e8a83aa59a6f3e9f959692e995e51e3c"
+    },
+    "manifest.locale.1.10.0.json": {
+      "url": "https://aka.ms/winget-manifest.locale.1.10.0.schema.json",
+      "raw": "https://raw.githubusercontent.com/microsoft/winget-cli/master/schemas/JSON/manifests/v1.10.0/manifest.locale.1.10.0.json",
+      "sha256": "2e75fe85191cbadd6ea013a4d3f052fc9fc26f5181b228e0dd42c4394c6d47d7"
+    }
+  }
+}

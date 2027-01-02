@@ -34,22 +34,22 @@ export OPENAI_API_KEY=...        # set it from your secret store; do not paste k
 lpc gen image "a red fox"
 ```
 
-### To keep it on this computer: `lpc keys own`
+### To keep it on this computer: `lpc keys`
 
 ```sh
-lpc keys own providers                          # what you can bring a key for, and the vault name each one uses
-lpc keys own add openai                         # asks for the key (hidden) on a terminal
-printf %s "$KEY" | lpc keys own add replicate --stdin --json    # agents and scripts: the key from stdin
-lpc keys own add anthropic --from-env ANTHROPIC_API_KEY        # or from a variable you name
-lpc keys own add vast --no-check                # skip the provider's free key check
-lpc keys own ls                                 # the keys here (masked), which lpc features each one serves
-lpc keys own rm fal --yes                       # forget one on this computer
+lpc keys providers                          # what you can bring a key for, and the vault name each one uses
+lpc keys add openai                         # asks for the key (hidden) on a terminal
+printf %s "$KEY" | lpc keys add replicate --stdin --json    # agents and scripts: the key from stdin
+lpc keys add anthropic --from-env ANTHROPIC_API_KEY        # or from a variable you name
+lpc keys add vast --no-check                # skip the provider's free key check
+lpc keys ls                                 # the keys here (masked), which lpc features each one serves
+lpc keys rm fal --yes                       # forget one on this computer
 ```
 
 Providers: `openai`, `anthropic`, `google` (alias `gemini`, kept as `GEMINI_API_KEY`), `deepseek`, `mistral`, `groq`,
-`openrouter`, `xai`, `replicate`, `vast`, `fal`. `lpc keys ls|add|rm|providers` is short for `lpc keys own ...`.
+`openrouter`, `xai`, `replicate`, `vast`, `fal`. `lpc keys own ...` is the same command (older form).
 
-- The key stays on this computer: `lpc keys own` makes no LogicPacks API call. `add` checks the key with one free call
+- The key stays on this computer: `lpc keys` makes no LogicPacks API call. `add` checks the key with one free call
   to the provider (`GET /models`) where the provider has one; a key the provider refuses (401/403) is not kept and
   the command exits 13 (`forbidden`). When the provider cannot be reached, the key is kept and `check` says
   `unreachable`.
@@ -64,15 +64,15 @@ Providers: `openai`, `anthropic`, `google` (alias `gemini`, kept as `GEMINI_API_
 
 | Command | Fields |
 |---|---|
-| `lpc keys own ls` | `keys`: a list of `{provider, vault_name, hint, added, serves, checked}` (`hint` is masked, `added` a Unix time, `serves` the lpc features it is used for); `env`: the vault names of keys set in the environment |
-| `lpc keys own add` | `added` (provider), `vault_name`, `hint`, `replaced`, `check` (`ok`, `unreachable` or `skipped`), `serves`, `where` |
-| `lpc keys own rm` | `removed` (provider), `vault_name`, `had` |
-| `lpc keys own providers` | `providers`: a list of `{name, label, kind, vault_name}` (`kind` is `coding`, `media` or `gpu`) |
+| `lpc keys ls` | `keys`: a list of `{provider, vault_name, hint, added, serves, checked}` (`hint` is masked, `added` a Unix time, `serves` the lpc features it is used for); `env`: the vault names of keys set in the environment |
+| `lpc keys add` | `added` (provider), `vault_name`, `hint`, `replaced`, `check` (`ok`, `unreachable` or `skipped`), `serves`, `where` |
+| `lpc keys rm` | `removed` (provider), `vault_name`, `had` |
+| `lpc keys providers` | `providers`: a list of `{name, label, kind, vault_name}` (`kind` is `coding`, `media` or `gpu`) |
 
 Example:
 
 ```sh
-$ printf %s "$FAL_KEY" | lpc keys own add fal --stdin --no-check --json
+$ printf %s "$FAL_KEY" | lpc keys add fal --stdin --no-check --json
 {"ok":true,"added":"fal","vault_name":"FAL_KEY","hint":"abc…xyz","replaced":false,"check":"skipped","serves":["gen","image","studio","video"],"where":"this computer","command":"keys","exit_code":0}
 ```
 
@@ -84,7 +84,7 @@ lpc connect cloudflare                          # Cloudflare (wrangler sign-in, 
 lpc connect github                              # GitHub
 ```
 
-Two things `lpc keys own` does not do are in the `logicpacks` command that comes in the same package (the older
+Two things `lpc keys` does not do are in the `logicpacks` command that comes in the same package (the older
 docs call it `lp`; on macOS plain `lp` is the printer command). It writes the same vault names, so lpc uses these
 keys too:
 
@@ -98,17 +98,17 @@ logicpacks key add FAL_KEY --hosts queue.fal.run,fal.run                # any ke
 See what is there, never the values:
 
 ```sh
-lpc keys own ls                 # your own provider keys here (masked), and which are set in the environment
+lpc keys ls                 # your own provider keys here (masked), and which are set in the environment
 logicpacks key ls               # everything in the vault: names, masked hints, allowed hosts
 lpc doctor                      # which provider keys lpc can see (present / absent)
 lpc whoami --json               # your account if signed in, and own_keys (see below)
 ```
 
 `own_keys` in `lpc whoami --json` lists the names stored in this computer's vault, except your LogicPacks key. It
-does not list keys that are only set in the environment (`lpc keys own ls` shows those under `env`), and it can
+does not list keys that are only set in the environment (`lpc keys ls` shows those under `env`), and it can
 include vault entries that are not provider keys, such as `mail:<address>` from `lpc mail add`.
 
-Remove: `lpc keys own rm openai --yes`, `logicpacks key kill FAL_KEY`, `lpc connect rm github`.
+Remove: `lpc keys rm openai --yes`, `logicpacks key kill FAL_KEY`, `lpc connect rm github`.
 
 ## Who pays
 

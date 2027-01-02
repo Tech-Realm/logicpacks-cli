@@ -1,0 +1,99 @@
+{
+  "_note": "lpc startup BUDGETS on Linux and Windows-under-wine, checked by perf/linux/docker_perf.py (tests/test_perf_linux.py, LPC_PERF_REMOTE=1 / LPC_PERF_DOCKER=1). Each box: wall ms from the spawn, p50 and p95 over 20 runs after 2 warm-ups, --network none (the LogicPacks API does not answer), 2 CPUs, nice 19, load gate 30 (above it the run is skipped, not failed). A box with rows over budget is measured once more and a row fails only when it is over in both runs (one slow start moves p95 of 20). Set from measured runs with headroom: Linux p50 x1.5 / p95 x1.75 rounded up to 10 ms, wine p50 x1.6 / p95 x2.0 rounded up to 50 ms (docker_perf.HEADROOM / propose()); code_reuse_ms p50 is capped at the product target of 100 ms on Linux. Over a budget in both runs = a regression to look at, not noise: raise one only with new measured runs.",
+  "schema": 1,
+  "runs": 20,
+  "warmup": 2,
+  "load_gate": 30,
+  "measured_at": "2027-01-01T19:53:59Z",
+  "measured_commit": "8ca1ee65",
+  "envs": {
+    "debian-py3.12": {
+      "image": "python:3.12-slim",
+      "metrics": {
+        "version_ms": {
+          "p50": 100,
+          "p95": 130
+        },
+        "doctor_json_ms": {
+          "p50": 170,
+          "p95": 200
+        },
+        "spaces_ls_json_ms": {
+          "p50": 240,
+          "p95": 300
+        },
+        "code_cold_ms": {
+          "p50": 180,
+          "p95": 230
+        },
+        "code_reuse_ms": {
+          "p50": 100,
+          "p95": 130
+        },
+        "stop_ms": {
+          "p50": 180,
+          "p95": 240
+        }
+      }
+    },
+    "alpine-py3.12": {
+      "image": "python:3.12-alpine",
+      "metrics": {
+        "version_ms": {
+          "p50": 130,
+          "p95": 160
+        },
+        "doctor_json_ms": {
+          "p50": 210,
+          "p95": 260
+        },
+        "spaces_ls_json_ms": {
+          "p50": 290,
+          "p95": 390
+        },
+        "code_cold_ms": {
+          "p50": 210,
+          "p95": 280
+        },
+        "code_reuse_ms": {
+          "p50": 100,
+          "p95": 150
+        },
+        "stop_ms": {
+          "p50": 220,
+          "p95": 270
+        }
+      }
+    },
+    "wine-win64": {
+      "image": "lpcperf-wine:2",
+      "metrics": {
+        "version_ms": {
+          "p50": 850,
+          "p95": 1100
+        },
+        "doctor_json_ms": {
+          "p50": 1300,
+          "p95": 1800
+        },
+        "spaces_ls_json_ms": {
+          "p50": 1350,
+          "p95": 1950
+        },
+        "code_cold_ms": {
+          "p50": 1650,
+          "p95": 2800
+        },
+        "code_reuse_ms": {
+          "p50": 1550,
+          "p95": 2400
+        },
+        "stop_ms": {
+          "p50": 2100,
+          "p95": 3300
+        }
+      }
+    }
+  },
+  "reuse_target_ms": 100
+}

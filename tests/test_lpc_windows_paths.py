@@ -134,7 +134,7 @@ class LpHome(unittest.TestCase):
             self.assertEqual(rec["chmod"].calls, [], "no POSIX chmod on Windows")
 
     def test_git_bash_home_does_not_override_userprofile(self):
-        h, _, _ = self._home(USER_SPACE, HOME="/c/Users/someone-else")
+        h, _, _ = self._home(USER_SPACE, HOME="/c/profiles/someone-else")
         self.assertEqual(h, USER_SPACE + "\\.logicpacks")
 
     def test_lp_home_override_kept_verbatim(self):

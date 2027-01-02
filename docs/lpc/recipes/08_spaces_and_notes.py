@@ -28,7 +28,7 @@ def main():
     try:
         from lp.lpc import spaces as S      # the module behind `lpc spaces` / `lpc note`; returns the --json shapes
     except ImportError:
-        print("SKIP: notes (lp.lpc.spaces) are not in this version of logicpacks yet (milestone M15); use `lpc note` when it is")
+        print("SKIP: notes (lp.lpc.spaces, behind `lpc note`) are not in this version of logicpacks: they came in 1.1.0; pip install -U logicpacks")
         sys.exit(77)
 
     print("spaces:", [s.get("id") for s in S.list_spaces().get("spaces", [])])

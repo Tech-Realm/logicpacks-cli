@@ -123,7 +123,7 @@ def _network_ok(host="pypi.org", port=443, timeout=3):
 def _lan_ip():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        s.connect(("10.255.255.255", 1))
+        s.connect(("192.0.2.1", 1))   # TEST-NET-1: no packet is sent (UDP connect only picks the route)
         ip = s.getsockname()[0]
         return None if ip.startswith("127.") else ip
     except OSError:

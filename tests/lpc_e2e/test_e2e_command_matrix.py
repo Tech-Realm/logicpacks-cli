@@ -71,6 +71,7 @@ RUN = {
     "gpu ls": ["gpu", "ls"],
     "gpu stop": ["gpu", "stop", "no-such-box"],
     "gpu ssh": ["gpu", "ssh", "no-such-box"],
+    "gpu sync": ["gpu", "sync", "no-such-box"],                # an unknown rental: not_found, nothing copied
     "gpu prices": ["gpu", "prices", "RTX4090"],
     "gpu connect": {"argv": ["gpu", "connect", "vast"], "env": {"LPC_NO_INPUT": "1"}},
     "deploy": ["deploy", "{dir}"],
@@ -102,11 +103,12 @@ RUN = {
     "spaces stop": ["spaces", "stop"],
     "spaces claim": ["spaces", "claim"],
     "spaces import-check": ["spaces", "import-check", "{dir}", "--no-api"],
-    "keys": ["keys", "own", "ls"],
-    "keys own ls": ["keys", "own", "ls"],
-    "keys own providers": ["keys", "own", "providers"],
-    "keys own add": {"argv": ["keys", "own", "add", "openai"], "env": {"LPC_NO_INPUT": "1"}},   # no key on stdin: refuses
-    "keys own rm": ["keys", "own", "rm", "openai"],
+    "spaces import": ["spaces", "import", "--from", "cherry", "--source", "{dir}", "--dry-run"],   # a dry run writes nothing
+    "keys": ["keys", "ls"],
+    "keys ls": ["keys", "ls"],
+    "keys providers": ["keys", "providers"],
+    "keys add": {"argv": ["keys", "add", "openai"], "env": {"LPC_NO_INPUT": "1"}},   # no key on stdin: refuses
+    "keys rm": ["keys", "rm", "openai"],
     "note": ["note", "ls"],
     "note ls": ["note", "ls"],
     "note new": _NOTE,
@@ -117,6 +119,8 @@ RUN = {
     "agent-help": ["agent-help"],
     "tool": ["tool", "--list"],
     "mail": {"argv": ["mail", "presets"]},
+    "mail pick": ["mail", "pick", "{dir}/index.html"],        # no terminal here: needs_confirm, nothing is picked
+    "mail picks": {"argv": ["mail", "picks"]},
 }
 # mail sub-commands: each needs the lpmail binary (and an IMAP account). Here there is none: lpc looks for it at the closed
 # manifest port and must say so with a documented exit (missing_dependency / network ...), in one JSON object.

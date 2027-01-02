@@ -12,7 +12,6 @@ import os
 import stat
 import sys
 import tarfile
-import urllib.request
 
 VERSION = "2026.12.2"
 URL = "https://github.com/cloudflare/cloudflared/releases/download/{version}/{asset}"
@@ -81,14 +80,21 @@ def _rm(p):
         pass
 
 
-def _fetch(url, dest, opener=None):
-    req = urllib.request.Request(url, headers={"User-Agent": "lpc"})
-    with (opener or urllib.request.urlopen)(req, timeout=120) as r, open(dest, "wb") as f:
-        while True:
-            b = r.read(1 << 20)
-            if not b:
-                break
-            f.write(b)
+def _fetch(url, dest, sha256, opener=None, progress=None):
+    """Download + sha256 check through lp/lpc/netfetch.py (short timeouts, resume, plain words). Raises netfetch.NetError."""
+    from . import netfetch
+    return netfetch.download(url, dest, sha256, opener=opener, progress=progress)
+
+
+def _mb(n):
+    return "%.1f MB" % (n / 1e6)
+
+
+def _progress(say):
+    """A slow link: one line every few seconds so a long download never looks like a hang."""
+    if not say:
+        return None
+    return lambda have, end: say("  cloudflared: %s%s so far" % (_mb(have), " of %s" % _mb(end) if end else ""))
 
 
 def ensure(say=None, opener=None):
@@ -107,17 +113,20 @@ def ensure(say=None, opener=None):
                 return out
     if say:
         say("Getting cloudflared %s (one time, from Cloudflare's GitHub releases)..." % VERSION)
-    tmp = out + ".download"
+    from . import netfetch
+    tmp = out + ".download"      # written only once its sha256 matches; a broken download resumes from tmp + ".part"
     _rm(tmp)
     try:
-        _fetch(URL.format(version=VERSION, asset=name), tmp, opener)
-    except OSError as e:
+        _fetch(URL.format(version=VERSION, asset=name), tmp, SHA256[name], opener, _progress(say))
+    except netfetch.NetError as e:
         _rm(tmp)
+        if e.kind == "sha256":
+            raise CfError("the cloudflared download does not match its published sha256 (got %s); nothing was run"
+                          % str(e.got or "")[:16])
+        if e.network:
+            raise CfError("could not download cloudflared: %s. It comes from Cloudflare's GitHub releases; check the "
+                          "connection (or a proxy), or install cloudflared yourself and set LPC_CLOUDFLARED=/path/to/it" % e)
         raise CfError("could not download cloudflared: %s" % e)
-    got = _sha(tmp)
-    if got != SHA256[name]:
-        _rm(tmp)
-        raise CfError("the cloudflared download does not match its published sha256 (got %s); nothing was run" % got[:16])
     if name.endswith(".tgz"):
         binp = out + ".x"
         _rm(binp)

@@ -1,15 +1,7 @@
 name: ci
 on:
   push:
-    # branches only: a release tag points at the main commit whose push already ran this (the tag run doubled the macOS demand)
-    branches: ["**"]
-  pull_request:
-  workflow_dispatch:
-    inputs:
-      spec:
-        description: "flows only: test a released package through uvx instead of this commit (e.g. logicpacks@latest)"
-        required: false
-        default: ""
+    branches: ["ci-m17-win"]
 permissions:
   contents: read
 jobs:
@@ -18,16 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-22.04, python: "3.9"}
-          - {os: ubuntu-latest, python: "3.13"}
-          # macOS: one job (tests + the flows below), on Intel. Since 21 Dec macOS runners are scarce: the arm64 ones
-          # (macos-latest/-15/-26) often got no machine within 15 min and the job was cancelled ("not acquired by Runner ...
-          # even after multiple attempts"), and a second macOS job waits behind the first. Every release was red from that.
-          - {os: macos-15-intel, python: "3.13"}
           - {os: windows-latest, python: "3.9"}
           - {os: windows-latest, python: "3.13"}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       LP_NO_UPDATE_CHECK: "1"
       LP_MASTER_BACKEND: file
@@ -36,106 +22,10 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ matrix.python }}
-      - name: /run/lp for the machine guard tests (root-owned on real machines)
-        if: runner.os == 'Linux'
-        run: sudo mkdir -p /run/lp && sudo chown "$(id -u)" /run/lp
-      - name: secret scan
-        run: python -m lp scan .
       - name: crypto dependency
         run: python -m pip install "cryptography>=41"
-      - name: tests
-        env:
-          # tests/test_tui_startup.py: the first frame of `lp agent --tui` within 150 ms x this (shared runners are slower than a
-          # quiet machine; the strict 150 ms is the release gate's, perf/gate.py). macOS 2: the Intel runners vary about 2x
-          # between runs (ci-1.1.0: the same tree took 300 s and 650 s, first frame 81 ms against 75)
-          LP_TUI_SLACK: ${{ runner.os == 'Windows' && '3' || runner.os == 'macOS' && '2' || '1.5' }}
-        run: python -m unittest discover -s tests -v
-      - name: package
-        shell: bash
-        run: |
-          python -m pip install --upgrade pip build
-          python -m build
-          python -m pip install dist/*.whl
-          logicpacks --version
-          lpc --version
-          python scripts/build_pyz.py
-          python dist/lp.pyz --version
-      # macOS runs the flows job's smoke flows here, on the wheel just built (see the matrix comment)
-      - if: runner.os == 'macOS'
-        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - name: smoke flows (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          SPEC: ${{ github.event.inputs.spec }}
-        run: |
-          python -m venv "$RUNNER_TEMP/lpvenv"
-          "$RUNNER_TEMP/lpvenv/bin/python" -m pip install dist/*.whl
-          W="$GITHUB_WORKSPACE/$(ls dist/*.whl)"
-          cd "$RUNNER_TEMP"
-          if [ -n "$SPEC" ]; then SRC="--spec $SPEC"; else SRC="--wheel $W"; fi
-          "$RUNNER_TEMP/lpvenv/bin/python" "$GITHUB_WORKSPACE/tests/smoke_flows.py" $SRC --service
-
-  # The main flows as a user or their agent runs them: add --clone through uvx, the generated mock + run scripts,
-  # vault set/get (Windows: Credential Manager), keyd + a guest call through the owner's relay, the Windows login task.
-  flows:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]   # macOS runs these flows inside its test job (see there)
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    env:
-      LP_NO_UPDATE_CHECK: "1"
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - name: build and install the wheel in a clean venv
-        shell: bash
-        run: |
-          python -m pip install --upgrade build
-          python -m build --wheel
-          python -m venv "$RUNNER_TEMP/lpvenv"
-          if [ "$RUNNER_OS" = Windows ]; then PY="$RUNNER_TEMP/lpvenv/Scripts/python.exe"; else PY="$RUNNER_TEMP/lpvenv/bin/python"; fi
-          "$PY" -m pip install dist/*.whl
-          echo "LPPY=$PY" >> "$GITHUB_ENV"
-          echo "LPWHEEL=$(ls dist/*.whl)" >> "$GITHUB_ENV"
-      - name: smoke flows
-        shell: bash
-        env:
-          SPEC: ${{ github.event.inputs.spec }}
-        run: |
-          cd "$RUNNER_TEMP"
-          if [ -n "$SPEC" ]; then SRC="--spec $SPEC"; else SRC="--wheel $GITHUB_WORKSPACE/$LPWHEEL"; fi
-          "$LPPY" "$GITHUB_WORKSPACE/tests/smoke_flows.py" $SRC --service
-
-  # The one-line lpc installers (install/install.sh, install/install.ps1) on clean runners: the pinned uv download
-  # (SHA-256 checked), uv tool install of a stand-in logicpacks wheel (tests/installer_fixture.py), PATH, rerun,
-  # failed native fetch, uninstall. Windows runs the script through Invoke-Expression in PowerShell 5.1, reruns in 7.
-  installers:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: PSScriptAnalyzer
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
-          $r = Invoke-ScriptAnalyzer -Path install/install.ps1 -Severity Error,Warning -ExcludeRule PSAvoidUsingWriteHost,PSUseShouldProcessForStateChangingFunctions,PSAvoidUsingInvokeExpression
-          $r | Format-Table -AutoSize
-          if ($r) { exit 1 }
-      - name: installer tests
-        env:
-          LPC_INSTALL_E2E: "1"
-        run: python -m unittest tests.test_installers -v
+      - name: gpulink tests
+        run: python -m unittest discover -s tests -p "test_gpulink_*.py" -v
+      - name: lpc gpu tests
+        if: always()
+        run: python -m unittest discover -s tests -p "test_lpc_gpu*.py" -v

@@ -25,6 +25,8 @@ import sys
 import tempfile
 import time
 import unittest
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
+import banned_words  # noqa: E402  (the banned words themselves live in the non-exported tests/private/)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -41,12 +43,13 @@ KEEP = os.environ.get("LLMS_KEEP") == "1"      # keep the worlds for a look
 SHOW = os.environ.get("LLMS_SHOW") == "1"      # print every run's stdout (writing the doc)
 
 EX_RE = re.compile(r"#\s*exit (\d+)(?:\s*\{([^}]*)\})?")
-# (a few patterns are split into pieces so this file passes the export and release word gates itself; hosts, suppliers,
-# internal services and the banned domain come from tests/banned_words.py: not in public files)
-INTERNAL = [r"\bVPS\b", r"\b(?!127\.0\.0\.1\b)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", r"/[U]sers/",
+# (a few patterns are split into pieces so this file passes the export and release word gates itself)
+INTERNAL = [r"\bVPS\b",   # hosts, suppliers, the banned domain: + banned_words.patterns() below (list not exported)
+            r"\b(?!127\.0\.0\.1\b)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", r"/[U]sers/",
             r"(?i)\blpd\b", r"(?i)home" r"lab|home" r" lab|so" r"lar|la" r"hore", r"(?i)\bfund(ers?|ing|ed)\b", r"(?i)\binvestor",
             r"(?i)\bour (cost|costs|servers?|hardware|gpus?)\b", r"(?i)\bRTX ?[0-9]{4} (box|server|machine) of ours",
-            r"(?i)\b\d+ (users|customers|accounts|helpers|agents) (use|run|have)"] + banned_words.patterns()
+            r"(?i)\b\d+ (users|customers|accounts|helpers|agents) (use|run|have)"]
+INTERNAL += ["(?i)" + p.pattern for p in banned_words.patterns()]
 SECRETS = [r"lpk_[A-Za-z0-9_\-]{8,}", r"\bsk-[A-Za-z0-9_\-]{16,}", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bAKIA[0-9A-Z]{16}\b",
            r"\bAIza[0-9A-Za-z_\-]{20,}", r"\br8_[A-Za-z0-9]{20,}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
            r"(?i)\b(password|secret|token|api_key)\s*[=:]\s*['\"]?[A-Za-z0-9_\-/+]{12,}"]
@@ -273,21 +276,43 @@ class RentGpu(Recipe):
     name = "gpu"
 
     def setup(self, w):
-        from test_lpc_gpu import FAKE_SSH, SECRET, FakeVast
+        # the provider is FakeVast; ssh and rsync are the GPU-connected kit's fakes, so `lpc gpu sync` and --sync copy real
+        # files into a local "box" folder (commands run there with sh, HOME = the box)
+        import gpulink_fakes as gf
+        from test_lpc_gpu import SECRET, FakeVast
         self.vast = FakeVast()
         w.cleanups.append(self.vast.close)
-        fs = os.path.join(w.tmp, "fake_ssh.py")
-        with open(fs, "w") as f:
-            f.write(FAKE_SSH.replace('print("ran:" + cmd)', 'print("ran:" + cmd)\nif cmd.strip().endswith("nvidia-smi"): '
-                                     'print("| NVIDIA-SMI 550.54  GPU 0: NVIDIA GeForce RTX 4090 |")'))
+        self.kit = gf.Kit(lp_home=False)
+        w.cleanups.append(self.kit.close)
+        gf.fake_key(w.env["LP_HOME"])
+        boxbin = os.path.join(w.tmp, "boxbin")
+        os.makedirs(boxbin)
+        smi = os.path.join(boxbin, "nvidia-smi")
+        with open(smi, "w") as f:
+            f.write("#!/bin/sh\necho '| NVIDIA-SMI 550.54  GPU 0: NVIDIA GeForce RTX 4090 |'\n")
+        os.chmod(smi, 0o755)
+        # the box's idle guard is "running": the guard check looks for lp-guard.sh in /proc (Linux only), so the box's grep
+        # answers yes for that one pattern and is the real grep otherwise
+        grep = os.path.join(boxbin, "grep")
+        with open(grep, "w") as f:
+            f.write('#!/bin/sh\ncase "$*" in *"[l]p-guard.sh"*) exit 0;; esac\nexec %s "$@"\n' % (shutil.which("grep") or "/usr/bin/grep"))
+        os.chmod(grep, 0o755)
+        w.env.update(self.kit.env)
         w.env.update({"LP_VAST_BASE": self.vast.url, "FAKE_VAST_URL": self.vast.url, "VAST_API_KEY": SECRET,
-                      "LPC_SSH": json.dumps([sys.executable, fs]), "FAKE_SSH_LOG": os.path.join(w.tmp, "ssh.log"),
+                      "LPC_FAKE_REMOTE_ENV": json.dumps({"PATH": boxbin + os.pathsep + w.env.get("PATH", "/usr/bin:/bin")}),
                       "LP_MACHINE_NO_REAP": "1", "LPC_GPU_POLL_S": "0.01"})
+        w.write("train.py", "print('train')\n")
+        w.write(".env", "OPENAI_API_KEY=not-a-real-key-for-the-secret-check\n")
         w.secrets.append(SECRET)
 
     def after(self, i, words, data, w):
         if data.get("id") and data.get("state") == "running":
             w.vars["id"] = data["id"]
+        if "--sync" in words:
+            # the folder is on the box, and the secret file stayed here
+            box = os.path.join(self.kit.remote_root, os.path.basename(w.cwd))
+            assert os.path.isfile(os.path.join(box, "train.py")), "--sync did not copy train.py to the box"
+            assert not os.path.exists(os.path.join(box, ".env")), "--sync copied .env to the box"
 
 
 class _Conn(Recipe):

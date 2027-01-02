@@ -12,7 +12,7 @@ SPEC = {
     "args": [],
     "options": [{"flag": "--list", "help": "the tools that need a confirm"}],
     "json": {"result": "the tool's answer", "error": "why it did not run (with ok false)"},
-    "exits": ["ok", "error"],
+    "exits": ["ok", "error", "usage"],
     "prompts": None,
     "example": "echo '{\"name\": \"cf_zones_list\"}' | lpc tool",
 }

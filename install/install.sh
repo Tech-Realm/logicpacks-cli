@@ -25,7 +25,7 @@
 # The older `lp` start flow is still here: `sh -s -- github.com/owner/repo` (or --start) runs https://logicpacks.io/lp.sh.
 set -eu
 
-LPC_VERSION_PIN="1.1.1"   # the logicpacks release this installer installs (bumped at each release)
+LPC_VERSION_PIN="1.1.2"   # the logicpacks release this installer installs (bumped at each release)
 UV_VERSION="0.14.0"       # uv used when none is installed; SHA-256 from its GitHub release
 SITE="${LOGICPACKS_SITE:-https://logicpacks.io}"
 LP_DIR="$HOME/.logicpacks"
@@ -54,7 +54,7 @@ lpc_clash_check() {
         [ -n "$_lcc_r" ] || _lcc_r=$_lcc_f
         case "$_lcc_seen" in *" $_lcc_r "*) continue ;; esac
         _lcc_seen="$_lcc_seen$_lcc_r "
-        if grep -qi logicpacks "$_lcc_r" 2>/dev/null; then
+        if grep -qiE 'logicpacks|lp[.]lpc[.]main' "$_lcc_r" 2>/dev/null; then
             [ -n "$LPC_CLASH_FIRST" ] || { LPC_CLASH_FIRST=$_lcc_f; _lcc_rc=0; }
         else
             LPC_CLASH_OTHERS="$LPC_CLASH_OTHERS${LPC_CLASH_OTHERS:+ }$_lcc_f"

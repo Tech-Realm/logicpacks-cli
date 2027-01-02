@@ -49,13 +49,16 @@ lpc doctor
 
 ## JSON output
 
-`--json` prints one JSON object: `{"ok": true, "checks": [...], "command": "doctor", "exit_code": 0}`. Each item of
-`checks` has:
+`--json` prints one JSON object: `{"ok": true, "checks": [...], "network": {...}, "command": "doctor", "exit_code": 0}`.
+Each item of `checks` has:
 
-- `group`: `system`, `binaries`, `keys`, `tools`, `local ai`, `ports`, `servers` or `logicpacks`
+- `group`: `system`, `binaries`, `keys`, `tools`, `local ai`, `ports`, `servers`, `network` or `logicpacks`
 - `name`: what was checked
 - `ok`: `true` or `false`
 - `detail`: a short text (never a key)
+
+`network` sums up the network rows: `dns` (`ok`, `offline` or `slow`), `budget_s` (how long doctor waited, `--timeout`)
+and `ms`.
 
 ## Exit codes
 

@@ -185,7 +185,7 @@ class CliTest(Base):
         self.assertTrue(d["ok"] and d["clash"])
         self.assertIsNone(d["root"])
         code, out, _ = self.py("--json", "--strict", env=env)
-        self.assertEqual((code, json.loads(out)["exit_code"]), (11, 11))
+        self.assertEqual((code, json.loads(out)["exit_code"]), (14, 14))
         code, out, _ = self.py("--strict", "--path", self.P(self.ours_dir, self.cups_dir), "--root-path", "")
         self.assertEqual(code, 0)
         self.assertEqual(out, "lpc: ok, %s is LogicPacks lpc\n" % self.ours)
@@ -257,7 +257,7 @@ class ShellParityTest(Base):
         for name, (up, rp) in self.scenarios().items():
             want = clash.detect(up, rp)
             for strict in (False, True):
-                want_code = 11 if (strict and want["clash"]) else 0
+                want_code = 14 if (strict and want["clash"]) else 0
                 want_d = dict(want, exit_code=want_code)
                 args = ["--json", "--path", up, "--root-path", rp] + (["--strict"] if strict else [])
                 for s in SHELLS:
@@ -282,7 +282,7 @@ class ShellParityTest(Base):
         for s in SHELLS:
             code, out, _ = self.sh(s, "--json", "--strict", "--path", self.P(d, self.ours_dir), "--root-path", "")
             j = json.loads(out)
-            self.assertEqual((code, j["user"]["first"]), (11, os.path.join(d, "lpc")), s)
+            self.assertEqual((code, j["user"]["first"]), (14, os.path.join(d, "lpc")), s)
 
     def test_postinst_style_run_never_fails(self):
         # what a deb/rpm postinst does: `sh lpc_clash_check.sh || true` is not even needed, it exits 0

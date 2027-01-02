@@ -23,7 +23,7 @@ def skip(why):
 
 def main():
     if not hasattr(lpc, "open"):
-        skip("lpc.open (local workspaces) is not in this version of logicpacks yet (SDK milestone M10)")
+        skip("lpc.open (local workspaces) is not in this version of logicpacks: it came in 1.1.0; pip install -U logicpacks")
 
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     folder = args[0] if args else os.path.join("lpc-cookbook-out", "project")

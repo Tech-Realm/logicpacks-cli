@@ -15,7 +15,11 @@ def open_mail():
             os.environ[k] = v
     cmd_mail.register()
     e, reused = servers.ensure(paths.sub("mail"), "mail")
-    return {"ok": True, "url": servers.pair_link("mail", e), "port": e["port"], "pid": e["pid"], "reused": reused,
+    url = servers.pair_link("mail", e)
+    from . import localguard         # the hub opens only a link on this computer's loopback and the server's own port
+    if not localguard.loopback_url(url, e["port"]):
+        raise ValueError("refused: the Mail server's link is not on 127.0.0.1:%s" % e["port"])
+    return {"ok": True, "url": url, "port": e["port"], "pid": e["pid"], "reused": reused,
             "root": paths.sub("mail")}
 
 

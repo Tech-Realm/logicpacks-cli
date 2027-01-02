@@ -175,6 +175,10 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp(prefix="lpcgpu-")
         self.env0 = dict(os.environ)
+        self.cwd0 = os.getcwd()          # lpc gpu --json writes its note (GPU-ACCESS.md) in the folder it runs in: a throwaway one
+        self.work = os.path.join(self.home, "work")
+        os.makedirs(self.work)
+        os.chdir(self.work)
         os.environ.update({"LP_HOME": self.home, "LP_MACHINE_NO_REAP": "1", "LPC_GPU_POLL_S": "0.01", "LP_MASTER_BACKEND": "file"})
         for k in ("LP_AGENT", "VAST_API_KEY", "FAKE_SSH_MODE", "FAKE_SSH_RC"):
             os.environ.pop(k, None)
@@ -204,6 +208,7 @@ class Base(unittest.TestCase):
         self.fake.close()
         os.environ.clear()
         os.environ.update(self.env0)
+        os.chdir(self.cwd0)
         shutil.rmtree(self.home, ignore_errors=True)
 
     def answers(self, *seq):

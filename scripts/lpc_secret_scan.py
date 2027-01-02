@@ -41,21 +41,9 @@ RANDOM_MIN = 4          # ...and it must reach at least this many characters pas
 WINDOW = 12             # any run this long from inside a secret is a leak
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache"}
 
-# (kind, regex). Each regex matches the whole token; placeholders are filtered out after.
-PATTERNS = [
-    ("anthropic", r"sk-ant-[A-Za-z0-9_\-]{20,}"),
-    ("openai", r"sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{20,}"),
-    ("replicate", r"r8_[A-Za-z0-9]{20,}"),
-    ("github", r"(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})"),
-    ("logicpacks", r"lpk_[A-Za-z0-9_\-]{16,}"),
-    ("aws", r"(?:AKIA|ASIA)[0-9A-Z]{16}"),
-    ("google", r"AIza[0-9A-Za-z_\-]{35}"),
-    ("huggingface", r"hf_[A-Za-z0-9]{30,}"),
-    ("slack", r"xox[abposr]-[A-Za-z0-9\-]{10,}"),
-    ("private-key", r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----"),
-]
-_PAT = [(k, re.compile(r"(?<![A-Za-z0-9_\-])" + p)) for k, p in PATTERNS]
-_PLACEHOLDER = re.compile(r"(?i)(x{4,}|\*{3,}|…|\.\.\.|<[^>]*>|\$\{|test|example|fake|dummy|sample|placeholder|redact|your[_-]?key|changeme|wrong|0123456789)")
+# The key shapes live in lp/secretpat.py (shared with lp.gpurent.link.filesel); re-exported here under the old names.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from lp.secretpat import PATTERNS, COMPILED as _PAT, PLACEHOLDER as _PLACEHOLDER, is_real as _is_real  # noqa: E402
 
 
 # Public format prefixes of provider keys (longest first). The prefix of a key is not secret: docs and code say "sk-ant-api03-...".
@@ -147,9 +135,7 @@ def scan_text(text, canaries=(), where="text", patterns=False, allow=()):
         for kind, rx in _PAT:
             for m in rx.finditer(text):
                 tok = m.group(0)
-                if _PLACEHOLDER.search(tok) or any(a.search(tok) for a in allow_re):
-                    continue
-                if kind != "private-key" and len(set(tok[4:])) < 6:      # sk-aaaaaaaa..., not a key
+                if not _is_real(kind, tok, allow_re):
                     continue
                 found.append(Finding(where=where, line=_line_of(text, m.start()), kind="pattern", name=kind,
                                      how="looks like a %s key starting %s…" % (kind, tok[:3])))

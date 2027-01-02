@@ -21,6 +21,18 @@ Bring your own Cloudflare Pages instead with --cloudflare (then your token stays
 Backends run on compute credits: 1 credit = 1 app-hour at the smallest size, metered per minute while awake; sleeping is
 free; always-on never sleeps. Credits come with a plan, a grant or a credits code, or pay as you go:
 https://logicpacks.io/access (`logicpacks deploy credits` shows yours).
+
+Build and upload steps (npm install / build, wrangler pages deploy, wrangler deploy for Workers; also lpc deploy) each run in
+their own process group with a time limit: LP_WRANGLER_TIMEOUT (default 900 s) for wrangler, LP_DEPLOY_STEP_TIMEOUT (default
+1800 s) for the rest; 0 = no limit. On the limit, Ctrl-C, SIGTERM or SIGHUP the step and everything it started are ended.
+Exit codes of a step that does not finish (STEP_REASONS; the same numbers as lpc's table in lp/lpc/out.py):
+  1    failed       the step ran and failed (its output is in the error)
+  9    missing      wrangler / Node.js / npm cannot be started on this computer
+  11   timeout      over the time limit; stopped with everything it started (the message says "reason: timeout")
+  130  interrupted  Ctrl-C
+  143  terminated   SIGTERM (SIGHUP: 129); the step and everything it started were ended first
+The message of an interrupted or terminated step says so ("reason: interrupted" / "reason: terminated"); with lpc --json
+error.code is "interrupted" / "terminated".
 """
 import argparse
 import io
@@ -784,26 +796,218 @@ def _npm():
 
 
 STEP_TICK = 20      # seconds between "still ..." lines while a slow build step runs
+# Time limits for one step (seconds; 0 = no limit). wrangler (pages deploy, Workers deploy) gets
+# LP_WRANGLER_TIMEOUT, other steps (npm install, npm run build) LP_DEPLOY_STEP_TIMEOUT.
+WRANGLER_TIMEOUT = 900
+BUILD_TIMEOUT = 1800
+# How a step ends when it does not finish by itself. reason -> (exit code, meaning); the codes are lpc's table
+# (lp/lpc/out.py EXIT), so `lp deploy` and `lpc deploy` exit the same way. A step that runs and fails exits 1 ("failed",
+# raised by the caller with the step's output).
+STEP_REASONS = {
+    "failed": (1, "the step ran and failed (its output is in the error)"),
+    "missing": (9, "the tool is not on this computer (wrangler / Node.js / npm)"),
+    "timeout": (11, "the step took longer than its limit; it and everything it started were stopped"),
+    "interrupted": (130, "Ctrl-C: the step and everything it started were stopped"),
+    "terminated": (143, "SIGTERM (SIGHUP: 129): the step and everything it started were stopped"),
+}
 
 
-def _run_step(cmd, what, **kw):
+class StepError(LpError):
+    """A build/deploy step that did not finish by itself: .reason is a STEP_REASONS key, .code its exit code."""
+    def __init__(self, msg, reason="failed"):
+        super().__init__(msg, code=STEP_REASONS[reason][0])
+        self.reason = reason
+
+
+class _Signalled(BaseException):
+    def __init__(self, sig):
+        super().__init__(sig)
+        self.sig = sig
+
+
+class StepInterrupted(KeyboardInterrupt):
+    """Ctrl-C during a step, after the step's group was ended: still a KeyboardInterrupt (every caller stops the same way),
+    with the sentence to show (.message) and .reason "interrupted" for lpc's --json error."""
+    reason = "interrupted"
+
+    def __init__(self, msg):
+        super().__init__(msg)
+        self.message = msg
+
+
+class StepTerminated(SystemExit):
+    """SIGTERM/SIGHUP during a step, after the step's group was ended: exits 128 + the signal (143 / 129) like an
+    unhandled signal would, with the sentence (.message), .sig and .reason "terminated" for lpc's --json error."""
+    reason = "terminated"
+
+    def __init__(self, msg, sig):
+        super().__init__(128 + int(sig))
+        self.message, self.sig = msg, int(sig)
+
+
+def _step_secs(name, default):
+    """A limit in seconds from the environment: a positive number = that many seconds; exactly 0 = no limit; unset,
+    empty, negative or garbage = the default (a typo never turns the limit off)."""
+    v = os.environ.get(name)
+    if v is None or not v.strip():
+        return default
+    try:
+        v = float(v)
+    except ValueError:
+        return default
+    if v == 0:
+        return None
+    return v if v > 0 else default
+
+
+def _end_step(p):
+    """End the step's group. cflogin._kill_tree ignores signals while it runs; a signal that slipped in just before that
+    (raised here as _Signalled / KeyboardInterrupt) must not leave the group half-killed, so the kill is done again."""
+    from . import cflogin
+    for _ in range(3):
+        try:
+            cflogin._kill_tree(p.pid, p)
+            return
+        except (_Signalled, KeyboardInterrupt):
+            continue
+
+
+def _tell(line):
+    """A status line for people on stderr (stdout may be a --json result)."""
+    try:
+        sys.stderr.write(line + "\n")
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def _is_wrangler(cmd):
+    return any("wrangler" in os.path.basename(str(x)).lower() for x in cmd[:3])
+
+
+def _step_timeout(cmd):
+    if _is_wrangler(cmd):
+        return _step_secs("LP_WRANGLER_TIMEOUT", WRANGLER_TIMEOUT)
+    return _step_secs("LP_DEPLOY_STEP_TIMEOUT", BUILD_TIMEOUT)
+
+
+class _StopSignals:
+    """While a step runs in its own process group it no longer gets the terminal's SIGHUP or a SIGTERM sent to lp's group,
+    so lp turns those into an exception (only where the handler is still the default, and only in the main thread) and ends
+    the step's group before it exits."""
+    SIGS = ("SIGTERM", "SIGHUP")
+
+    def __enter__(self):
+        import signal
+        self.old = {}
+        if util.IS_WIN or threading.current_thread() is not threading.main_thread():
+            return self
+        for n in self.SIGS:
+            sig = getattr(signal, n, None)
+            if sig is None:
+                continue
+            try:
+                if signal.getsignal(sig) is signal.SIG_DFL:
+                    self.old[sig] = signal.signal(sig, self._raise)
+            except (OSError, ValueError):
+                pass
+        return self
+
+    @staticmethod
+    def _raise(sig, _frame):
+        raise _Signalled(sig)
+
+    def __exit__(self, *exc):
+        import signal
+        for sig, h in self.old.items():
+            try:
+                signal.signal(sig, h)
+            except (OSError, ValueError):
+                pass
+        return False
+
+
+def _run_step(cmd, what, timeout=None, **kw):
     """A build step (npm install, npm run build, wrangler): its output kept (the last 400 lines), a line every STEP_TICK
     s while it runs (on a small machine npm install + next build took minutes with no text and looked frozen), and a
-    plain sentence when it was killed (an out-of-memory kill used to end in an empty "npm install failed:")."""
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **kw)
+    plain sentence when it was killed (an out-of-memory kill used to end in an empty "npm install failed:").
+
+    The step leads its own process group (start_new_session; Windows CREATE_NEW_PROCESS_GROUP), so npx -> npm -> node and
+    wrangler's own children can be ended together: on the time limit (timeout=, else _step_timeout), Ctrl-C, SIGTERM/SIGHUP
+    or any error lp ends the whole group (TERM, then KILL; Windows taskkill /T /F) and waits until it is gone. Anything the
+    step left running in its group after it exited is ended too. Raises StepError (reason missing / timeout); Ctrl-C ends
+    the group, then KeyboardInterrupt goes on up (exit 130)."""
+    from . import cflogin   # its process-group helpers (the same ones the Cloudflare sign-in uses)
+    if timeout is None:
+        timeout = _step_timeout(cmd)
+    kw.setdefault("stdin", subprocess.DEVNULL)
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                             **cflogin._group_kw(), **kw)
+    except OSError as e:
+        raise StepError("%s: cannot start %s (%s). Install Node.js 20+ (https://nodejs.org), or set LP_WRANGLER to a wrangler "
+                        "command" % (what, os.path.basename(str(cmd[0])), e.strerror or e), "missing")
     import collections
     tail = collections.deque(maxlen=400)
-    rd = threading.Thread(target=lambda: tail.extend(p.stdout), daemon=True)
+
+    def read():
+        # Only this thread reads and closes the pipe: closing it from outside while a read is blocked waits on the file's
+        # lock until every holder of the pipe is gone (a process that left the group can hold it for minutes).
+        try:
+            for line in p.stdout:
+                tail.append(line)
+        except (OSError, ValueError):   # the pipe was closed while the group was being ended
+            pass
+        finally:
+            try:
+                p.stdout.close()
+            except (OSError, ValueError):
+                pass
+
+    rd = threading.Thread(target=read, daemon=True)
     rd.start()
     t0 = time.time()
-    while True:
+    with _StopSignals():
         try:
-            p.wait(timeout=STEP_TICK)
-            break
+            while True:
+                left = None if timeout is None else timeout - (time.time() - t0)
+                if left is not None and left <= 0:
+                    raise subprocess.TimeoutExpired(cmd, timeout)
+                try:
+                    p.wait(timeout=STEP_TICK if left is None else min(STEP_TICK, left))
+                    break
+                except subprocess.TimeoutExpired:
+                    s = int(time.time() - t0)
+                    if timeout is None or s < timeout:
+                        say("  still %s (%s) ..." % (what, "%d min %02d s" % (s // 60, s % 60) if s >= 60 else "%d s" % s))
         except subprocess.TimeoutExpired:
-            s = int(time.time() - t0)
-            say("  still %s (%s) ..." % (what, "%d min %02d s" % (s // 60, s % 60) if s >= 60 else "%d s" % s))
-    rd.join(5)
+            _end_step(p)
+            rd.join(5)   # bounded: never wait on a process that left the group and still holds the pipe
+            out = "".join(tail)
+            lim = "%d min" % (timeout // 60) if timeout >= 120 else "%g s" % timeout
+            raise StepError("%s took longer than %s: stopped it and everything it started (reason: timeout). Raise the limit with "
+                            "%s=<seconds> (0 = none)%s" % (what, lim, "LP_WRANGLER_TIMEOUT" if _is_wrangler(cmd) else
+                                                           "LP_DEPLOY_STEP_TIMEOUT", (":\n" + out[-2000:]) if out.strip() else ""),
+                            "timeout")
+        except _Signalled as e:
+            _end_step(p)
+            import signal
+            name = "SIGHUP" if e.sig == getattr(signal, "SIGHUP", None) else "SIGTERM"
+            msg = "%s: got %s; stopped it and everything it started (reason: terminated)" % (what, name)
+            _tell("  " + msg)
+            raise StepTerminated(msg, e.sig) from None
+        except KeyboardInterrupt:
+            _end_step(p)
+            msg = "%s: Ctrl-C; stopped it and everything it started (reason: interrupted)" % what
+            _tell("  " + msg)
+            raise StepInterrupted(msg) from None
+        except BaseException:   # anything else: never leave the step running
+            _end_step(p)
+            raise
+    if not util.IS_WIN:   # the leader is done; end what it left behind in its group (a helper still holding our pipe)
+        with cflogin._quiet_signals():
+            cflogin._kill_group(p.pid, p, 1.0)   # not _kill_tree: the reader thread closes the pipe once it has the last lines
+    rd.join(5)   # bounded: a process outside the group may hold the pipe; the reader (a daemon) then finishes on its own
     out = "".join(tail)
     code = p.returncode
     sig = -code if code < 0 else code - 128 if code in (137, 143) else 0

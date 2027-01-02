@@ -102,7 +102,7 @@ FORMS = {
     # no --yes anywhere: nothing is rented (and there is no key or credit to rent with anyway); Vast and the pool are at the
     # dead server through the proxy. connect reads the key from stdin (empty here): it must refuse, never store anything
     "gpu": {"": ["gpu", "RTX4090"], "ls": ["gpu", "ls"], "stop": ["gpu", "stop", "--all"],
-            "ssh": ["gpu", "ssh", "gpu-nosuchid"], "prices": ["gpu", "prices", "RTX4090"],
+            "ssh": ["gpu", "ssh", "gpu-nosuchid"], "sync": ["gpu", "sync", "gpu-nosuchid"], "prices": ["gpu", "prices", "RTX4090"],
             "connect": ["gpu", "connect", "vast"]},
     "deploy": {"": ["deploy", "{dir}"]},        # the project has an index.html: a static site to deploy
     "push": {"": ["push", "{dir}"]},
@@ -115,8 +115,8 @@ FORMS = {
                 "rm": ["connect", "rm", "github"],
                 "vast": ["connect", "vast"]},          # the key from stdin (empty here): it must refuse, never store anything
     # own provider keys live in the local vault: ls/providers need no API; add reads an empty stdin and must refuse
-    "keys": {"own ls": ["keys", "own", "ls"], "own providers": ["keys", "own", "providers"],
-             "own add": ["keys", "own", "add", "openai"], "own rm": ["keys", "own", "rm", "openai"]},
+    "keys": {"ls": ["keys", "ls"], "providers": ["keys", "providers"],
+             "add": ["keys", "add", "openai"], "rm": ["keys", "rm", "openai"]},
     "gen": {"image": ["gen", "image", "a red cube on a table"],
             "video": ["gen", "video", "a red cube turning", "--no-wait"],
             "models": ["gen", "image", "--models"]},
@@ -131,7 +131,8 @@ FORMS = {
     "init": {"": ["init", "{dir}"]},
     "spaces": {"ls": ["spaces", "ls"], "search": ["spaces", "search", "hello"], "open": ["spaces", "open"],
                "new": ["spaces", "new", "offline-space"], "stop": {"argv": ["spaces", "stop"], "pre": [["spaces", "open"]]},
-               "claim": ["spaces", "claim"], "import-check": ["spaces", "import-check", "{dir}"]},
+               "claim": ["spaces", "claim"], "import-check": ["spaces", "import-check", "{dir}"],
+               "import": ["spaces", "import", "--from", "cherry", "--source", "{dir}", "--dry-run"]},
     "note": {"ls": ["note", "ls"], "search": ["note", "search", "hello"], "new": _NOTE,
              "read": {"argv": ["note", "read", "offline-test"], "pre": [_NOTE]},
              "edit": {"argv": ["note", "edit", "offline-test", "--append", "more"], "pre": [_NOTE]},
@@ -146,7 +147,8 @@ FORMS = {
 SKIP_SUBCOMMANDS = {
     ("spaces", "serve"): "a foreground server (spaces open starts the same one in the background, and is tested)",
 }
-for _sub in ("add", "remove", "read", "save", "summarise", "send", "draft", "folders", "search", "drafts", "tools"):
+for _sub in ("add", "remove", "read", "save", "summarise", "send", "draft", "folders", "search", "drafts", "tools",
+             "pick", "picks"):
     SKIP_SUBCOMMANDS[("mail", _sub)] = ("every mail subcommand first needs the lpmail binary (and an IMAP account, not the "
                                         "LogicPacks API): accounts and ls cover that path; more forms add only run time")
 
@@ -179,20 +181,9 @@ HARD = frozenset(("traceback", "raw-503", "raw-json", "key-printed", "json-shape
 _KEY1 = ("key", "key-json")                          # signed in, first run (no API probe cached)
 _WARM = ("key-warm", "key-warm-json")                # signed in, second run (the 'down' state cached by `lpc whoami`)
 KNOWN_GAPS = (
-    [("update", mo, "*", "OFF-01", ("raw-error",)) for mo in ("closed", "503")]
-    + [("update", "blackhole", "*", "OFF-02", ("slow",))]
-    + [("mail:*", mo, "*", "OFF-01", ("raw-error",)) for mo in ("closed", "503")]
-    + [("mail:*", "blackhole", "*", "OFF-02", ("slow",))]
-    + [("share", mo, "*", "OFF-04", ("raw-error",)) for mo in ("closed", "503")]
-    + [("share", "blackhole", "*", "OFF-05", ("hung",))]
-    + [("whoami", "*", v, "OFF-06", ("placeholder",)) for v in ("key", "key-warm")]
+    [("whoami", "*", v, "OFF-06", ("placeholder",)) for v in ("key", "key-warm")]
     + [("login", "*", "key*", "OFF-07", ("no-offline-sentence", "placeholder"))]
     + [("init", "*", "key*", "OFF-08", ("no-offline-sentence",))]
-    + [("gen:[iv]*", "*", v, "OFF-09", ("no-offline-sentence",)) for v in _KEY1]
-    + [("gen:[iv]*", "503", v, "OFF-10", ("slow",)) for v in _KEY1]
-    + [("gen:models", "503", "key*", "OFF-10", ("slow",))]
-    + [("gen:[iv]*", "*", v, "OFF-11", ("exit-not-api-unavailable",)) for v in _WARM]
-    + [("gen:models", "*", "key*", "OFF-12", ("no-offline-sentence",))]
 )
 
 def _forms(cmd):
@@ -224,6 +215,29 @@ def cells(commands):
     """Every (form, mode, variant) the matrix runs for these commands (the pytest parametrization uses the same list)."""
     return [(f, mo, v) for c in commands
             for f, _spec in _forms(c) for mo in MODES for v in _form_variants(c)]
+
+
+API_WORD_RE = re.compile(r"LogicPacks|\bAPI\b")
+
+
+def _says_api_offline(text):
+    """_says_offline about the LogicPacks API itself: a download host (the binaries manifest, GitHub for cloudflared) that
+    cannot be reached is exit 12 network (or 9 when a binary is missing), not 4 api_unavailable."""
+    if not _says_offline(text):
+        return False
+    for line in text.splitlines():
+        if OFFLINE_RE.search(line) and API_WORD_RE.search(line):
+            return True
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            e = d.get("error") if isinstance(d, dict) else None
+            if isinstance(d, dict) and (d.get("api") is False or (isinstance(e, dict) and e.get("code") == "api_unavailable")):
+                return True
+    return False
 
 
 def _says_offline(text):
@@ -543,7 +557,7 @@ class Matrix:
             if m:
                 lines = [x.strip()[:80] for x in text.splitlines() if PLACEHOLDER_RE.search(x)][:3]
                 bad.append(("placeholder", "unknown value shown as '?': %s" % (" / ".join(map(repr, lines)) or m.group(0))))
-        if (variant.startswith("key") and r["rc"] not in (0, None) and _says_offline(text)
+        if (variant.startswith("key") and r["rc"] not in (0, None) and _says_api_offline(text)
                 and r["rc"] != self.exit_table.get("api_unavailable", 4)):
             bad.append(("exit-not-api-unavailable", "signed in, says the API is down, but exits %s (%s), not %s api_unavailable"
                         % (r["rc"], {v: k for k, v in self.exit_table.items()}.get(r["rc"], "?"),
@@ -773,6 +787,17 @@ if pytest is not None:
 class TestGapScoping(unittest.TestCase):
     """verdict() without running lpc: a known gap covers only its own problem kinds; HARD kinds always fail."""
 
+    def test_api_down_vs_download_host_down(self):
+        """exit 4 is wanted only when the words are about the LogicPacks API; a download host is exit 12 / 9."""
+        self.assertTrue(_says_api_offline("lpc gen: The LogicPacks API is not answering (credits are off)"))
+        self.assertTrue(_says_api_offline('{"ok":false,"error":{"code":"api_unavailable","message":"x"}}'))
+        self.assertTrue(_says_api_offline('{"ok":true,"api":false}'))
+        for t in ("lpc update: cannot get the binaries manifest: 127.0.0.1:5 is not answering (connection refused)",
+                  "lpc share: could not download cloudflared: github.com did not answer within 8 s. It comes from "
+                  "Cloudflare's GitHub releases; ... set LPC_CLOUDFLARED=/path/to/it"):
+            self.assertTrue(_says_offline(t), t)
+            self.assertFalse(_says_api_offline(t), t)
+
     class _M:
         def __init__(self, problems):
             self.p = problems
@@ -783,9 +808,26 @@ class TestGapScoping(unittest.TestCase):
         def problems(self, *k):
             return self.p
 
+    # synthetic gaps and bugs, so these checks of verdict() itself do not move each time an owner fixes a real bug
+    _GAPS = [("update", "closed", "*", "OFF-T1", ("raw-error",)), ("update", "blackhole", "*", "OFF-T2", ("slow",)),
+             ("whoami", "*", "key", "OFF-T3", ("placeholder",)), ("gen:image", "503", "key", "OFF-T4", ("no-offline-sentence",)),
+             ("gen:image", "503", "key", "OFF-T5", ("slow",))]
+    _BUGS = {b: {"owner": "M0", "files": ["lp/lpc/x.py"], "now": "n", "want": "w", "repro": "-"}
+             for b in ("OFF-T1", "OFF-T2", "OFF-T3", "OFF-T4", "OFF-T5")}
+
+    def _synthetic(self):
+        from unittest import mock
+        g = mock.patch.object(sys.modules[__name__], "KNOWN_GAPS", self._GAPS)
+        b = mock.patch.dict(BUGS, self._BUGS)
+        g.start()
+        b.start()
+        self.addCleanup(g.stop)
+        self.addCleanup(b.stop)
+
     def test_scoped(self):
+        self._synthetic()
         self.assertEqual(verdict(self._M([("raw-error", "x")]), "update", "closed", "human")[0], "gap")
-        # OFF-02 (slow) is a blackhole bug: slow on a closed port is beyond the gap
+        # OFF-T2 (slow) is a blackhole bug: slow on a closed port is beyond the gap
         self.assertEqual(verdict(self._M([("raw-error", "x"), ("slow", "y")]), "update", "closed", "human")[0], "fail")
         self.assertEqual(verdict(self._M([("slow", "y")]), "update", "blackhole", "human")[0], "gap")
         for kind in sorted(HARD) + ["local-failed", "placeholder"]:
@@ -793,7 +835,7 @@ class TestGapScoping(unittest.TestCase):
             self.assertEqual(v, "fail", kind)
             self.assertIn("the " + kind, msg)
             self.assertNotIn("the raw-error", msg)
-            self.assertIn("OFF-01 (owner M0", msg)
+            self.assertIn("OFF-T1 (owner M0", msg)
         self.assertEqual(verdict(self._M([("placeholder", "@?")]), "whoami", "closed", "key")[0], "gap")
         self.assertEqual(verdict(self._M([("key-printed", "k")]), "whoami", "closed", "key")[0], "fail")
         if TARGET == REPO:
@@ -812,22 +854,27 @@ class TestGapScoping(unittest.TestCase):
                 g["SLACK"] = slack
 
     def test_several_bugs_per_cell(self):
-        """gen image [503, key] has OFF-09 (no sentence) and OFF-10 (slow): both cover; fixing one makes only its entry stale."""
-        m = self._M([("slow", "s"), ("no-offline-sentence", "n")])
-        v, msg = verdict(m, "gen:image", "503", "key")
-        self.assertEqual(v, "gap")
-        self.assertIn("OFF-09", msg)
-        self.assertIn("OFF-10", msg)
-        if TARGET == REPO:
-            g = globals()
-            slack, g["SLACK"] = g["SLACK"], 1.0     # OFF-10 is a "slow" gap: under a widened budget it is never called stale
-            try:
-                v, msg = verdict(self._M([("no-offline-sentence", "n")]), "gen:image", "503", "key")
-            finally:
-                g["SLACK"] = slack
-            self.assertEqual(v, "stale_gap")
-            self.assertIn("OFF-10", msg)
-            self.assertNotIn("OFF-09", msg)
+        """Two bugs on one cell (a no-sentence bug and a slow bug): both cover; fixing one makes only its entry stale.
+        A made-up register (T-1, T-2), so it does not depend on which real bugs are still open."""
+        from unittest import mock
+        fake = {"T-1": {"owner": "M4", "files": ["x.py"]}, "T-2": {"owner": "M4", "files": ["y.py"]}}
+        table = [("gen:image", "*", "key", "T-1", ("no-offline-sentence",)), ("gen:image", "503", "key", "T-2", ("slow",))]
+        with mock.patch.dict(BUGS, fake), mock.patch.dict(globals(), {"KNOWN_GAPS": table}):
+            m = self._M([("slow", "s"), ("no-offline-sentence", "n")])
+            v, msg = verdict(m, "gen:image", "503", "key")
+            self.assertEqual(v, "gap")
+            self.assertIn("T-1", msg)
+            self.assertIn("T-2", msg)
+            if TARGET == REPO:
+                g = globals()
+                slack, g["SLACK"] = g["SLACK"], 1.0     # T-2 is a "slow" gap: under a widened budget it is never called stale
+                try:
+                    v, msg = verdict(self._M([("no-offline-sentence", "n")]), "gen:image", "503", "key")
+                finally:
+                    g["SLACK"] = slack
+                self.assertEqual(v, "stale_gap")
+                self.assertIn("T-2", msg)
+                self.assertNotIn("T-1", msg)
 
     def test_hard_only_where_named(self):
         """No gap may excuse a hard finding (raw 503 body, broken JSON, a printed key): OFF-13, the one exception, is fixed in 1.1.1."""
@@ -843,8 +890,7 @@ class TestGapScoping(unittest.TestCase):
         for e in KNOWN_GAPS:
             self.assertIn(e[3], BUGS, e)
             self.assertTrue(e[4], e)
-        self.assertEqual(sorted({e[3] for e in KNOWN_GAPS} | {"OFF-03"}), sorted(BUGS),
-                         "every bug has suite entries (OFF-03 is an exit code the suite accepts: its repro pins it)")
+        self.assertEqual(sorted({e[3] for e in KNOWN_GAPS}), sorted(BUGS), "every bug has suite entries")
 
     def test_placeholder_re(self):
         for t in ("@?", "Already signed in as @? (lpc login --force)", "Credits: AI ?", "plan: ?", "Credits: AI ?, GPU ?"):

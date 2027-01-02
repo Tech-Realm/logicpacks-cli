@@ -97,6 +97,26 @@ class LLM:
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
 
+def free_port_pair():
+    """p-1 and p both free (a keyd's proxy and relay port); p is returned."""
+    import random
+    import socket
+    for _ in range(500):
+        p = random.randrange(20001, 32000)
+        ok = True
+        for q in (p - 1, p):
+            s = socket.socket()
+            try:
+                s.bind(("127.0.0.1", q))
+            except OSError:
+                ok = False
+            finally:
+                s.close()
+        if ok:
+            return p
+    raise AssertionError("no free port pair")
+
+
 def tree_bytes(*dirs):
     out = b""
     for root in dirs:
@@ -114,12 +134,15 @@ class KeyHostTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.base = tempfile.mkdtemp(prefix="lp-kh-")
+        cls.cwd = os.path.join(cls.base, "cwd")   # lp runs here, never in the checkout (its git remote, a pack written there)
+        os.makedirs(cls.cwd)
         cls.reg = Registry()
         cls.echo = Echo()
         cls.alice = User("alice", cls.reg.url, cls.base)
         cls.bob = User("bob", cls.reg.url, cls.base)
         cls.carol = User("carol", cls.reg.url, cls.base)
         for u in (cls.alice, cls.bob, cls.carol):
+            u.cwd = cls.cwd
             u.env["LP_NO_DESKTOP_NOTIFY"] = "1"
             u.lp("login", "--handle", u.name)
         cls.alice.lp("key", "add", "ECHO_KEY", "--hosts", "127.0.0.1", input=CANARY + "\n")
@@ -139,6 +162,12 @@ class KeyHostTests(unittest.TestCase):
         # ---- the managed host: sealer + router (the operator unseals it)
         cls.mdata = os.path.join(cls.base, "managed")
         os.makedirs(cls.mdata)
+        # The router gives its first tenant the fixed ports 18000/18001 (one router per machine in production). Two runs
+        # on one machine (pytest -n lanes, other worktrees' suites) then shared alice's injector: "403 bad owner signature"
+        # from the other run's injector, "the idle injector did not stop" (the other one was busy). Give alice a free pair
+        # up front, the way the router keeps it across restarts (tenants.json).
+        with open(os.path.join(cls.mdata, "tenants.json"), "w") as f:
+            json.dump({"alice": {"port": free_port_pair(), "created": int(time.time())}}, f)
         cls.sock = os.path.join(cls.base, "s.sock")
         cls.usock = os.path.join(cls.base, "u.sock")
         cls.mport = free_port()
@@ -148,7 +177,7 @@ class KeyHostTests(unittest.TestCase):
         cls.spawn(menv, ["keyhost", "sealer", "--registry-pub=" + regpub, "--socket", cls.sock, "--unseal-socket", cls.usock], os.path.join(cls.base, "sealer.out"))
         assert wait(lambda: os.path.exists(cls.usock), 10)
         k = json.loads(subprocess.run([sys.executable, "-m", "lp", "keyhost", "genkey"], env=menv, capture_output=True,
-                                      text=True, cwd=ROOT).stdout)
+                                      text=True, cwd=cls.cwd).stdout)
         cls.mkey = k
         cls.unseal()
         cls.spawn(menv, ["keyhost", "router", "--port", str(cls.mport), "--data", cls.mdata, "--socket", cls.sock,
@@ -163,12 +192,12 @@ class KeyHostTests(unittest.TestCase):
 
     @classmethod
     def unseal(cls):
-        p = subprocess.run([sys.executable, "-m", "lp", "keyhost", "unseal", "--unseal-socket", cls.usock, "--expect-pub=" + cls.mkey["x_pub"]], env=cls.menv, input=cls.mkey["x_priv"] + "\n", capture_output=True, text=True, cwd=ROOT)
+        p = subprocess.run([sys.executable, "-m", "lp", "keyhost", "unseal", "--unseal-socket", cls.usock, "--expect-pub=" + cls.mkey["x_pub"]], env=cls.menv, input=cls.mkey["x_priv"] + "\n", capture_output=True, text=True, cwd=cls.cwd)
         assert p.returncode == 0, p.stderr + p.stdout
 
     @classmethod
     def hlp(cls, *args, check=True):
-        p = subprocess.run([sys.executable, "-m", "lp"] + list(args), env=cls.henv, capture_output=True, text=True, cwd=ROOT,
+        p = subprocess.run([sys.executable, "-m", "lp"] + list(args), env=cls.henv, capture_output=True, text=True, cwd=cls.cwd,
                            timeout=60)
         if check and p.returncode:
             raise AssertionError("host lp %s: %s %s" % (args, p.stdout, p.stderr))
@@ -177,7 +206,7 @@ class KeyHostTests(unittest.TestCase):
     @classmethod
     def spawn(cls, env, args, out):
         f = open(out, "ab")
-        cls.procs.append(subprocess.Popen([sys.executable, "-m", "lp"] + args, env=env, stdout=f, stderr=f, cwd=ROOT,
+        cls.procs.append(subprocess.Popen([sys.executable, "-m", "lp"] + args, env=env, stdout=f, stderr=f, cwd=cls.cwd,
                                           start_new_session=True))
 
     @staticmethod
@@ -208,6 +237,23 @@ class KeyHostTests(unittest.TestCase):
         p = user.lp("run", "--keys", key, "--", sys.executable, "-c", call_script(self.echo.url + path, key), check=False)
         return status_of(p), p.stdout + p.stderr
 
+    def expect_call(self, user, key, path, want):
+        st, out = self.guest_call(user, key, path)
+        if st != want:       # what the host/router said, and their logs: a red run says why
+            logs = ""
+            for name in ("router.out", "sealer.out", "host.out", "host2.out"):
+                f = os.path.join(self.base, name)
+                if os.path.isfile(f):
+                    with open(f, errors="replace") as fh:
+                        logs += "\n--- %s (tail)\n%s" % (name, fh.read()[-4000:])
+            for d, _, fs in os.walk(os.path.join(self.mdata, "tenants")):
+                for fn in fs:
+                    if fn == "keyd.out" or fn.endswith(".log"):
+                        with open(os.path.join(d, fn), errors="replace") as fh:
+                            logs += "\n--- %s (tail)\n%s" % (os.path.relpath(os.path.join(d, fn), self.base), fh.read()[-6000:])
+            self.fail("%s %s via %s: %s, not %s\n%s%s" % (user.name, key, path, st, want, out[-1500:], logs))
+        return st
+
     def alice_offline(self):
         self.alice.lp("host", "down", check=False)
         self.alice.lp("keyd", "stop", check=False)
@@ -218,8 +264,24 @@ class KeyHostTests(unittest.TestCase):
             for form in (v.encode(), __import__("base64").b64encode(v.encode())):
                 self.assertNotIn(form, blob, "plaintext key found in %s" % (dirs,))
 
-    # ------------------------------------------------------------ tests
-    def test_01_offline_selfhosted_is_503(self):
+    # ------------------------------------------------------------ the scenario
+    def test_key_hosts_end_to_end(self):
+        """One scenario, steps in order: each step builds on the grants, caps and hosts the earlier ones left. They were nine
+        test_0N methods sharing class state; pytest -n (xdist) hands the methods of one class to different workers, each with
+        its own setUpClass, so a step ran without the ones before it (caps on a key never shared, a revoke of a grant that
+        was never made: test_04/05/06/08/09 red under -n6, green alone)."""
+        steps = sorted(n for n in dir(self) if n.startswith("step_"))
+        self.assertEqual(len(steps), 9, steps)
+        for name in steps:
+            try:
+                getattr(self, name)()
+            except unittest.SkipTest:
+                raise                   # a step that skips skips the scenario; it is not a failure
+            except Exception as e:
+                raise AssertionError("step %s failed: %s" % (name, e)) from e
+
+    # ------------------------------------------------------------ steps
+    def step_01_offline_selfhosted_is_503(self):
         self.alice.lp("share", "LAPTOP_KEY", "@bob", "--ttl", "1h")
         self.bob.accept_invites()
         self.alice_offline()
@@ -227,7 +289,7 @@ class KeyHostTests(unittest.TestCase):
         self.assertEqual(st, 503, out)
         self.assertIn("host online", out)
 
-    def test_02_own_host_works_with_owner_offline(self):
+    def step_02_own_host_works_with_owner_offline(self):
         self.alice.lp("keys", "host", "add", self.hurl, "--name", "pi")
         self.alice.lp("keys", "host", "on", "ECHO_KEY", "--host", "pi")
         self.alice.lp("share", "ECHO_KEY", "@bob", "--ttl", "1h")
@@ -248,14 +310,14 @@ class KeyHostTests(unittest.TestCase):
             calls = tree_bytes(os.path.join(self.alice.home, "calls"))
             self.assertIn(b"host:pi", calls)                        # the host's call log came back to the owner
 
-    def test_03_grant_accepted_while_owner_offline_is_adopted(self):
+    def step_03_grant_accepted_while_owner_offline_is_adopted(self):
         self.alice.lp("share", "ECHO_KEY", "@carol", "--ttl", "1h")
         self.alice_offline()
         self.carol.accept_invites()                                 # alice's laptop is off now
         st, out = self.guest_call(self.carol, "ECHO_KEY", "/adopt")
         self.assertEqual(st, 200, out)
 
-    def test_04_caps_hard_stop_on_host(self):
+    def step_04_caps_hard_stop_on_host(self):
         self.alice.lp("keys", "cap", "ECHO_KEY", "@bob", "--requests", "2")
         self.alice_offline()
         codes = [self.guest_call(self.bob, "ECHO_KEY", "/cap%d" % i) for i in range(3)]
@@ -268,13 +330,13 @@ class KeyHostTests(unittest.TestCase):
         self.assertIn("Do not retry", e["next_step"])
         self.assertIn("@alice", e["next_step"])
         # carol has no cap
-        self.assertEqual(self.guest_call(self.carol, "ECHO_KEY", "/carol")[0], 200)
+        self.expect_call(self.carol, "ECHO_KEY", "/carol", 200)
         self.alice.lp("keys", "cap", "ECHO_KEY", "@bob", "--rm")
-        self.assertEqual(self.guest_call(self.bob, "ECHO_KEY", "/after")[0], 200)
+        self.expect_call(self.bob, "ECHO_KEY", "/after", 200)
         ev = self.alice.lp("keys", "status").stdout
         self.assertIn("CAP HIT", ev)
 
-    def test_05_revoke_on_host(self):
+    def step_05_revoke_on_host(self):
         self.alice.lp("revoke", "ECHO_KEY", "--from", "@carol")
         self.alice_offline()
         n = len(self.echo.seen)
@@ -283,13 +345,13 @@ class KeyHostTests(unittest.TestCase):
         self.assertTrue(st == 403 or "missing keys: ECHO_KEY" in out or "revoked by its owner" in out, out)
         self.assertNotIn(CANARY, json.dumps(self.echo.seen[n:]))
 
-    def test_06_managed_on_offline_works_off_deletes(self):
+    def step_06_managed_on_offline_works_off_deletes(self):
         self.alice.lp("keys", "host", "off", "ECHO_KEY")
         self.assertFalse(os.path.exists(os.path.join(self.hosthome, "sealed", "ECHO_KEY.lpk")))   # ciphertext gone from own host
         r = self.alice.lp("keys", "managed", "on", "ECHO_KEY", "--yes", check=False)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("not switched on", r.stderr)           # managed is opt-in per owner (operator flag, no billing yet)
-        subprocess.run([sys.executable, "-m", "lp", "keyhost", "allow", "@alice", "--data", self.mdata], env=self.menv, cwd=ROOT,
+        subprocess.run([sys.executable, "-m", "lp", "keyhost", "allow", "@alice", "--data", self.mdata], env=self.menv, cwd=self.cwd,
                        capture_output=True, check=True)
         self.alice.lp("keys", "managed", "on", "ECHO_KEY", "--yes")
         self.alice_offline()
@@ -311,36 +373,37 @@ class KeyHostTests(unittest.TestCase):
         # caps work the same on the managed host
         self.alice.lp("keys", "cap", "ECHO_KEY", "@bob", "--requests", "2")   # bob already used 1 today here
         self.alice_offline()
-        self.assertEqual(self.guest_call(self.bob, "ECHO_KEY", "/m1")[0], 200)
-        self.assertEqual(self.guest_call(self.bob, "ECHO_KEY", "/m2")[0], 429)
+        self.expect_call(self.bob, "ECHO_KEY", "/m1", 200)
+        self.expect_call(self.bob, "ECHO_KEY", "/m2", 429)
         self.alice.lp("keys", "cap", "ECHO_KEY", "@bob", "--rm")
         # an idle injector stops itself (LP_MANAGED_IDLE=5 here) and comes back on the next call
         import socket
-        tport = json.load(open(os.path.join(self.mdata, "tenants.json")))["alice"]["port"]
+        with open(os.path.join(self.mdata, "tenants.json")) as f:
+            tport = json.load(f)["alice"]["port"]
 
-        def listening():
+        def injector_stopped():
             try:
                 socket.create_connection(("127.0.0.1", tport), timeout=1).close()
-                return True
-            except OSError:
                 return False
-        # wait for it (was one fixed 16 s sleep: flaky on a busy machine). A probe is a connection, which counts as use and
-        # restarts the 5 s idle clock, so probe only every 8 s
+            except OSError:
+                return True
+        # idle 5 s + its watchdog tick; a loaded machine can be later than 16 s, so look again (8 s apart: longer than the
+        # idle time, so a look can never keep it awake) for up to ~90 s instead of one look at 16 s
         stopped = False
-        for _ in range(6):
-            time.sleep(8)
-            if not listening():
-                stopped = True
+        for wait_s in [16] + [8] * 9:
+            time.sleep(wait_s)
+            stopped = injector_stopped()
+            if stopped:
                 break
-        self.assertTrue(stopped, "the idle injector on port %d did not stop (LP_MANAGED_IDLE=5)" % tport)   # costs nothing while idle
-        self.assertEqual(self.guest_call(self.bob, "ECHO_KEY", "/wake")[0], 200)
+        self.assertTrue(stopped, "the idle injector on port %d did not stop itself" % tport)   # costs nothing while idle
+        self.expect_call(self.bob, "ECHO_KEY", "/wake", 200)
         # sealed managed host: calls refused (no key in memory), nothing leaks
-        subprocess.run([sys.executable, "-m", "lp", "keyhost", "seal", "--unseal-socket", self.usock], env=self.menv, cwd=ROOT)
+        subprocess.run([sys.executable, "-m", "lp", "keyhost", "seal", "--unseal-socket", self.usock], env=self.menv, cwd=self.cwd)
         self.alice_offline()
         st, out = self.guest_call(self.bob, "ECHO_KEY", "/sealed")
         self.assertNotEqual(st, 200, out)
         self.unseal()
-        self.assertEqual(self.guest_call(self.bob, "ECHO_KEY", "/unsealed")[0], 200)
+        self.expect_call(self.bob, "ECHO_KEY", "/unsealed", 200)
         # revoke works on managed too
         self.alice.lp("share", "ECHO_KEY", "@carol", "--ttl", "1h")
         self.carol.accept_invites()
@@ -349,17 +412,18 @@ class KeyHostTests(unittest.TestCase):
         n = len(self.echo.seen)
         self.guest_call(self.bob, "ECHO_KEY", "/mrev")
         self.assertNotIn(CANARY, json.dumps(self.echo.seen[n:]))
-        self.assertEqual(self.guest_call(self.carol, "ECHO_KEY", "/mcarol")[0], 200)
+        self.expect_call(self.carol, "ECHO_KEY", "/mcarol", 200)
         # off: ciphertext deleted, back to self-hosted (so 503 with the laptop off)
         out = self.alice.lp("keys", "managed", "off", "ECHO_KEY").stdout
         self.assertIn("deleted", out)
         self.assertFalse(os.path.exists(os.path.join(tenant, "sealed", "ECHO_KEY.lpk")))
         self.assertFalse(os.path.exists(tenant))              # last managed key off: the whole tenant is gone
-        self.assertNotIn("alice", json.load(open(os.path.join(self.mdata, "tenants.json"))))
+        with open(os.path.join(self.mdata, "tenants.json")) as f:
+            self.assertNotIn("alice", json.load(f))
         self.alice_offline()
-        self.assertEqual(self.guest_call(self.carol, "ECHO_KEY", "/back")[0], 503)
+        self.expect_call(self.carol, "ECHO_KEY", "/back", 503)
 
-    def test_07_self_cap_usd_on_laptop(self):
+    def step_07_self_cap_usd_on_laptop(self):
         llm = LLM(tokens_in=100000, tokens_out=100000)          # gpt-4o: $0.25 in + $1.00 out per call
         self.alice.lp("key", "add", "OPENAI_TEST", "--hosts", "127.0.0.1", input="sk-" + "openaiTEST" + "x" * 30 + "\n")
         self.alice.lp("keys", "cap", "OPENAI_TEST", "--say", "cap me at $2 a day")
@@ -376,7 +440,7 @@ class KeyHostTests(unittest.TestCase):
         self.assertEqual(llm.n, 2)                               # the stopped calls never reached the provider
 
 
-    def test_08_streamed_usd_cap_and_endpoint_rules_on_host(self):
+    def step_08_streamed_usd_cap_and_endpoint_rules_on_host(self):
         """Own host, owner offline: a $ cap priced from STREAMED usage (SSE, split mid-line) stops the 3rd call; an overlay
         endpoint rule signed by the owner is enforced by the host; both land in the host's call log, which the owner pulls."""
         llm = LLM(tokens_in=100000, tokens_out=100000)            # priced below at $10/M in and out: $2.00 per call
@@ -424,13 +488,13 @@ class KeyHostTests(unittest.TestCase):
         self.alice.lp("keys", "host", "off", "LLM_KEY")
 
 
-    def test_09_sealer_isolates_owners(self):
+    def step_09_sealer_isolates_owners(self):
         """The sealer itself gives a data key only for a registry-signed, unexpired ticket for THAT owner's key: a fault in
         one owner's injector (same machine) cannot unseal another owner's keys."""
         script = ("import json;from lp import client;r=client.Registry();"
                   "g=[x for x in r.get('/v1/grants',auth=True)['received'] if x['key']=='ECHO_KEY' and not x.get('revoked')][0];"
                   "print(r.request('POST','/v1/tickets',{'grant':g['id']},auth=True)['ticket'])")
-        t = subprocess.run([sys.executable, "-c", script], env=self.carol.env, cwd=ROOT, capture_output=True, text=True)
+        t = subprocess.run([sys.executable, "-c", script], env=self.carol.env, cwd=self.cwd, capture_output=True, text=True)
         ticket = t.stdout.strip()
         self.assertTrue(ticket, t.stderr)
         from lp import keyhost
@@ -465,7 +529,7 @@ class RegistryAsMainTests(unittest.TestCase):
         d = tempfile.mkdtemp()
         port = free_port()
         p = subprocess.Popen([sys.executable, "-m", "registry.server", "--host", "127.0.0.1", "--port", str(port), "--data", d],
-                             cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             cwd=d, env=dict(os.environ, PYTHONPATH=ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             self.assertTrue(wait(lambda: KeyHostTests.up("http://127.0.0.1:%d/" % port), 15))
             with self.assertRaises(urllib.error.HTTPError) as c:
