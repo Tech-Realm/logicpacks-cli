@@ -272,7 +272,8 @@ class HandWrittenPages(unittest.TestCase):
             self.assertIn("`%s`" % field, page)
         for name in cmd_mail.SPEC["exits"]:
             self.assertIn(name, page)
-        for flag in cmd_mail.FIELDS + ("--dry-run", "--password-stdin", "--oauth", "--reply-to", "--forward"):
+        for flag in cmd_mail.FIELDS + ("--dry-run", "--password-stdin", "--oauth", "--reply-to", "--forward",
+                                           "--with-secrets"):
             self.assertIn(flag, page)
         for preset in ("gmail", "outlook", "icloud", "fastmail", "zoho", "yahoo", "custom"):
             self.assertIn("`%s`" % preset, page)

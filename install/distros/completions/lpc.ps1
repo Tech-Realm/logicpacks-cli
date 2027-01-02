@@ -186,6 +186,7 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
                         ,@('--reply-all', '', 'with --reply-to: reply to everyone')
                         ,@('--forward', 'text', 'forward this message UID')
                         ,@('--dry-run', '', 'show what would be sent and remember it; needed before a non-interactive --yes send')
+                        ,@('--with-secrets', 'file', 'a person at a terminal mails this one key-looking file anyway (typed yes; never with --json)')
                     )
                     Args = @()
                     Many = $false
@@ -206,6 +207,7 @@ Register-ArgumentCompleter -Native -CommandName @('lpc', 'lpc.exe') -ScriptBlock
                         ,@('--reply-to', 'text', 'reply to this message UID')
                         ,@('--reply-all', '', 'with --reply-to: reply to everyone')
                         ,@('--forward', 'text', 'forward this message UID')
+                        ,@('--with-secrets', 'file', 'a person at a terminal mails this one key-looking file anyway (typed yes; never with --json)')
                     )
                     Args = @()
                     Many = $false

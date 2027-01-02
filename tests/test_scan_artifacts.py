@@ -36,3 +36,8 @@ class ScanArtifacts(unittest.TestCase):
             for data in (p, b"\0\1" + p + b"\0"):
                 if len(p) > 8:
                     self.assertTrue(any("home" in x for x in self.scan({"lp/a.bin": data})), data)
+
+    def test_export_allow_entry_passes_only_that_hit_in_that_file(self):
+        hit = "pypi" + "rc"    # an entry in scripts/export-allow.tsv for lp/lpc/mailguard.py
+        self.assertEqual([x for x in self.scan({"lp/lpc/mailguard.py": ("x = '~/.%s'" % hit).encode()}) if "denylist" in x], [])
+        self.assertTrue(any("denylist" in x for x in self.scan({"lp/other.py": ("x = '~/.%s'" % hit).encode()})))

@@ -150,9 +150,9 @@ def deb_description(m):
 
 def choco_version(v):
     """PEP 440 -> NuGet SemVer: 1.0.48rc1 -> 1.0.48-rc1 (chocolateyinstall.ps1 maps it back)."""
-    mm = re.match(r"^(\d+\.\d+\.\d+)(?:(a|b|rc)(\d+)|\.dev(\d+))?$", v)
+    mm = re.match(r"^(\d+\.\d+\.\d+(?:\.\d+)?)(?:(a|b|rc)(\d+)|\.dev(\d+))?$", v)
     if not mm:
-        raise Bad("version %r has no Chocolatey form (want X.Y.Z, X.Y.ZaN/bN/rcN or X.Y.Z.devN)" % v)
+        raise Bad("version %r has no Chocolatey form (want X.Y.Z or X.Y.Z.W, X.Y.ZaN/bN/rcN or X.Y.Z.devN)" % v)
     base, pre, n, dev = mm.groups()
     if pre:
         return "%s-%s%s" % (base, pre, n)

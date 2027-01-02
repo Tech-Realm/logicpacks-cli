@@ -175,7 +175,7 @@ class ServerCase(unittest.TestCase):
 
 class Parsers(unittest.TestCase):
     def test_repo_installers_parse(self):
-        self.assertTrue(re.fullmatch(r"\d+\.\d+\.\d+", PIN))
+        self.assertTrue(re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", PIN))
         self.assertEqual(SH_PINS["pin"], PS_PINS["pin"], "install.sh and install.ps1 pin the same logicpacks")
         self.assertEqual(set(SH_PINS["sums"]), {p[4] for p in rc.PLATFORMS if p[3] == "sh"})
         self.assertEqual(set(PS_PINS["sums"]), {p[4] for p in rc.PLATFORMS if p[3] == "ps1"})

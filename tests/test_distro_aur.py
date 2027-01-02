@@ -114,7 +114,7 @@ class PkgbuildParses(unittest.TestCase):
             self.assertEqual(env["license"], ["Apache-2.0"])
             self.assertEqual(env["depends"], ["python", "python-cryptography"])
             self.assertIn("python-installer", env["makedepends"])
-            self.assertRegex(env["pkgver"], r"^[0-9]+\.[0-9]+\.[0-9]+$")
+            self.assertRegex(env["pkgver"], r"^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$")
             self.assertEqual(env["source"][1:], list(EXTRAS + SNIPPETS))
             self.assertEqual(env["install"], "logicpacks.install")
             self.assertEqual(env["_lpcdir"], "/usr/lib/logicpacks/bin")

@@ -25,7 +25,7 @@
 # The older `lp` start flow is still here: `sh -s -- github.com/owner/repo` (or --start) runs https://logicpacks.io/lp.sh.
 set -eu
 
-LPC_VERSION_PIN="1.1.1"   # the logicpacks release this installer installs (bumped at each release)
+LPC_VERSION_PIN="1.1.1.1"   # the logicpacks release this installer installs (bumped at each release)
 UV_VERSION="0.14.0"       # uv used when none is installed; SHA-256 from its GitHub release
 SITE="${LOGICPACKS_SITE:-https://logicpacks.io}"
 LP_DIR="$HOME/.logicpacks"

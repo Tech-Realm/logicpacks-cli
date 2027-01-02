@@ -13,7 +13,7 @@ function __lpc_pos
             continue
         end
         switch $t
-            case --account --append --approve --attach --bcc --body --branch --category --cc --disk --domain --email --file --folder --forward --from-env --handle --host --hours --idle --idle-min --image --imap --invite --kick --kind --limit --link --login --max-price --message --model --name --oauth --org --out --output --page --path --port --preset --provider --query --ratio --ref --reply-to --role --seconds --size --smtp --space --start --state --subject --tags --text --text-file --title --to --token --token-env --uids --version --wait -m -o -s
+            case --account --append --approve --attach --bcc --body --branch --category --cc --disk --domain --email --file --folder --forward --from-env --handle --host --hours --idle --idle-min --image --imap --invite --kick --kind --limit --link --login --max-price --message --model --name --oauth --org --out --output --page --path --port --preset --provider --query --ratio --ref --reply-to --role --seconds --size --smtp --space --start --state --subject --tags --text --text-file --title --to --token --token-env --uids --version --wait --with-secrets -m -o -s
                 set skip 1
             case '-*'
             case '*'
@@ -166,6 +166,7 @@ complete -c lpc -n '__lpc_in mail send' -l reply-to -x -d 'reply to this message
 complete -c lpc -n '__lpc_in mail send' -l reply-all -d 'with --reply-to: reply to everyone'
 complete -c lpc -n '__lpc_in mail send' -l forward -x -d 'forward this message UID'
 complete -c lpc -n '__lpc_in mail send' -l dry-run -d 'show what would be sent and remember it; needed before a non-interactive --yes send'
+complete -c lpc -n '__lpc_in mail send' -l with-secrets -r -F -d 'a person at a terminal mails this one key-looking file anyway (typed yes; never with --json)'
 complete -c lpc -n '__lpc_in mail draft' -l account -x -d 'which mail account (default: the first)'
 complete -c lpc -n '__lpc_in mail draft' -l folder -x -d 'mail folder (default INBOX)'
 complete -c lpc -n '__lpc_in mail draft' -l to -x -d 'recipient (repeat for more)'
@@ -178,6 +179,7 @@ complete -c lpc -n '__lpc_in mail draft' -l attach -r -F -d 'attach this file (r
 complete -c lpc -n '__lpc_in mail draft' -l reply-to -x -d 'reply to this message UID'
 complete -c lpc -n '__lpc_in mail draft' -l reply-all -d 'with --reply-to: reply to everyone'
 complete -c lpc -n '__lpc_in mail draft' -l forward -x -d 'forward this message UID'
+complete -c lpc -n '__lpc_in mail draft' -l with-secrets -r -F -d 'a person at a terminal mails this one key-looking file anyway (typed yes; never with --json)'
 complete -c lpc -n '__lpc_in mail drafts' -l account -x -d 'which mail account (default: the first)'
 complete -c lpc -n '__lpc_in mail tools' -l account -x -d 'which mail account (default: the first)'
 

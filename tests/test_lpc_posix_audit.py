@@ -434,6 +434,27 @@ class MockedNt(unittest.TestCase):
                 with registry.Lock(folder, "code", wait=5):
                     pass
 
+    def test_lock_release_outlasts_a_reader_holding_the_file(self):
+        # Windows: deleting the lock while another lpc reads it (_stale) is a sharing violation. Seen on a CI runner:
+        # the release gave up, the file stayed, and four waiters timed out behind a lock nobody held.
+        folder = os.path.join(self.home, "proj")
+        os.makedirs(folder)
+        real_remove, tries = os.remove, []
+
+        def remove(p):
+            tries.append(p)
+            if len(tries) < 3:
+                raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+            real_remove(p)
+        with windows(self.calls) as fake:
+            lk = registry.Lock(folder, "code", wait=5)
+            with lk:
+                fake.__dict__["remove"] = remove
+            self.assertEqual(len(tries), 3)
+            self.assertFalse(os.path.exists(lk.path), "the lock file is gone once the reader lets go")
+            with registry.Lock(folder, "code", wait=1):      # and the next lpc gets it at once
+                pass
+
     def test_lock_gives_one_holder_across_threads(self):
         import lp.util
         folder = os.path.join(self.home, "proj")

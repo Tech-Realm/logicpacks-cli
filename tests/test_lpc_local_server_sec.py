@@ -8,7 +8,7 @@ Binaries: LPC_SEC_BIN_DIR=<folder with lpws, lpmail> (and LPC_SEC_HUB_BIN=<lpws 
 tests look for the release lead's builds in ../.cache/m11/bin/<os>-<sha>/ next to this checkout; classes whose binary is
 missing are skipped (the Spaces API needs none).
 
-Tests marked FINDING are expectedFailure: they pin a real weakness found here (see the finding text) and turn into an
+Tests marked FINDING (one open: the lpws Host check; the Origin and lpmail attach ones were fixed in binaries 0.1.1) are expectedFailure: they pin a real weakness found here (see the finding text) and turn into an
 "unexpected success" (red) once the owner fixes it, so the marker must then be removed.
 """
 import glob
@@ -512,9 +512,8 @@ class MailServerSec(unittest.TestCase):
             st, _, _ = raw(self.port, "GET", "/api/agent/tools", {"Authorization": bad})
             self.assertEqual(st, 401, bad)
 
-    @unittest.expectedFailure
-    def test_FINDING_agent_draft_can_attach_any_local_file(self):
-        """FINDING (M16, lpmail src/api.rs make_draft): an agent's mail_draft takes attachments [{name, path}] and reads ANY
+    def test_agent_draft_cannot_attach_any_local_file(self):
+        """Was FINDING (M16, lpmail src/api.rs make_draft), fixed by attach_policy (lpc/wf-lpmail-attach-policy, lpmail 0.1.1): an agent's mail_draft takes attachments [{name, path}] and reads ANY
         file the user can read (~/.ssh/id_ed25519, ~/.logicpacks/...), under any name it likes. The confirm card
         (draft_card) shows only that name, so a prompt-injected reply "invoice.pdf" that is really the ssh key looks
         harmless and one Send press mails it out. Fix: agent attachments only from the open folder / a Downloads-style
@@ -686,9 +685,8 @@ class CodePairingSec(unittest.TestCase):
         tok = self.token()
         self.assertEqual(self.pair(tok)[0], 200)
 
-    @unittest.expectedFailure
-    def test_FINDING_cross_origin_post_with_cookie_accepted(self):
-        """FINDING (M2, lpws src/main.rs route): in --local mode lpws checks neither Origin nor a custom header on writes.
+    def test_cross_origin_post_with_cookie_refused(self):
+        """Was FINDING (M2, lpws src/main.rs route), fixed by origin_guard (lpc/wf-lpws-origin-guard): in --local mode lpws checks neither Origin nor a custom header on writes.
         Its cookie is SameSite=Lax, and every http://127.0.0.1:<port> / localhost page is the SAME site (ports do not
         count), so any local web page (the user's dev server, a served notebook, another workspace's app preview) can
         POST text/plain forms with the owner's cookie: new chats, chat/send to the agent, /api/fs/* writes, terminals.
@@ -700,9 +698,8 @@ class CodePairingSec(unittest.TestCase):
                        b"{}")
         self.assertEqual(st, 403, "a page on another local port made a chat as the owner: %s" % b[:120])
 
-    @unittest.expectedFailure
-    def test_FINDING_websocket_from_foreign_origin_accepted(self):
-        """FINDING (M2, lpws websocket()): the WebSocket upgrade (terminals /api/term, events /__lpm/ws) does not check
+    def test_websocket_from_foreign_origin_refused(self):
+        """Was FINDING (M2, lpws websocket()), fixed by origin_guard (lpc/wf-lpws-origin-guard): the WebSocket upgrade (terminals /api/term, events /__lpm/ws) does not check
         Origin. With the same-site cookie above, a page on any other local port can open the owner's terminal and type
         (cross-site WebSocket hijacking). Fix: refuse upgrades whose Origin is not http://<Host>."""
         tok = self.token()

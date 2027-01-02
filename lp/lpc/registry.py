@@ -169,10 +169,19 @@ class Lock:
         return age > LOCK_STALE or (pid.isdigit() and not pid_alive(pid))
 
     def __exit__(self, *a):
-        try:
-            os.remove(self.path)
-        except OSError:
-            pass
+        # Windows: while another lpc reads the lock file (_stale), deleting it fails with a sharing violation
+        # (PermissionError). Left behind, the lock would look held by a live pid until LOCK_STALE: retry briefly.
+        t0 = time.time()
+        while True:
+            try:
+                os.remove(self.path)
+                return
+            except PermissionError:
+                if os.name != "nt" or time.time() - t0 > 2.0:
+                    return
+                time.sleep(0.01)
+            except OSError:
+                return
 
 
 def free_port(host="127.0.0.1"):

@@ -128,6 +128,95 @@ class TestBinaries(Home):
         open(p, "w").close()
         self.assertEqual(binaries.resolve("lpws"), p)
 
+    def test_binaries_older_than_the_pin_count_as_not_installed(self):
+        # an lpc upgraded over older binaries fetches the ones it pins (they carry fixes it relies on)
+        old = os.path.join(self.home, "bin", "0.0.9")
+        os.makedirs(old)
+        p = os.path.join(old, binaries.exe("lpws"))
+        with open(p, "wb") as f:
+            f.write(b"old")
+        os.makedirs(os.path.dirname(binaries._current_file()), exist_ok=True)
+        with open(binaries._current_file(), "w") as f:
+            json.dump({"version": "0.0.9", "files": {binaries.key("lpws"): {"path": p, "sha256": "a" * 64, "size": 3}}}, f)
+        os.environ.pop("LPC_MANIFEST_URL", None)
+        os.environ.pop("LPC_BIN_VERSION", None)
+        self.assertIsNone(binaries.cached("lpws"))
+        self.assertEqual(binaries.version(), binaries.BIN_VERSION)
+        self.assertTrue(binaries.manifest_url().endswith("/bin-v%s/manifest.json" % binaries.BIN_VERSION))
+        os.environ["LPC_BIN_VERSION"] = "0.0.9"           # asked for by name: kept
+        self.assertEqual(binaries.cached("lpws"), p)
+        del os.environ["LPC_BIN_VERSION"]
+        with open(binaries._current_file(), "w") as f:   # the pinned version or newer: kept
+            json.dump({"version": "9.0.0", "files": {binaries.key("lpws"): {"path": p, "sha256": "a" * 64, "size": 3}}}, f)
+        self.assertEqual(binaries.cached("lpws"), p)
+        self.assertEqual(binaries.version(), "9.0.0")
+
+    def _old_install(self, ver="0.0.9", data=b"old"):
+        d = os.path.join(self.home, "bin", ver)
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, binaries.exe("lpws"))
+        with open(p, "wb") as f:
+            f.write(data)
+        os.makedirs(os.path.dirname(binaries._current_file()), exist_ok=True)
+        with open(binaries._current_file(), "w") as f:
+            json.dump({"version": ver, "files": {binaries.key("lpws"): {"path": p, "sha256": "a" * 64, "size": len(data)}}}, f)
+        os.environ.pop("LPC_MANIFEST_URL", None)
+        os.environ.pop("LPC_BIN_VERSION", None)
+        return p
+
+    def test_upgrade_fetches_the_pinned_binaries_when_online(self):
+        old = self._old_install()
+        rel = os.path.join(self.tmp, "rel")
+        _release(rel, {binaries.key("lpws"): b"pinned"}, version=binaries.BIN_VERSION)
+        real = binaries.manifest_url
+        with mock.patch.object(binaries, "manifest_url", side_effect=lambda ver=None: os.path.join(rel, "manifest.json")):
+            p = binaries.resolve("lpws", quiet=True)
+        self.assertNotEqual(p, old)
+        self.assertEqual(p, os.path.join(self.home, "bin", binaries.BIN_VERSION, binaries.exe("lpws")))
+        self.assertEqual(binaries.version(), binaries.BIN_VERSION)
+        self.assertEqual(binaries.cached("lpws"), p)
+        self.assertTrue(real().endswith("/bin-v%s/manifest.json" % binaries.BIN_VERSION))
+
+    def test_upgrade_offline_falls_back_to_the_older_binaries_and_retries_hourly(self):
+        old = self._old_install()
+        calls = []
+        def offline(url, timeout=30):
+            calls.append(url)
+            raise OSError("Network is unreachable")
+        err = io.StringIO()
+        with mock.patch.object(binaries, "_read_url", side_effect=offline), mock.patch.object(binaries.sys, "stderr", err):
+            self.assertEqual(binaries.resolve("lpws", quiet=True), old)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(binaries.resolve("lpws", quiet=True), old)      # within the hour: no second try
+            self.assertEqual(len(calls), 1)
+            with open(binaries._retry_file()) as f:
+                st = json.load(f)
+            st["at"] -= binaries.RETRY_S + 1
+            with open(binaries._retry_file(), "w") as f:
+                json.dump(st, f)
+            self.assertEqual(binaries.resolve("lpws", quiet=True), old)      # an hour on: it tries again
+            self.assertEqual(len(calls), 2)
+        text = err.getvalue()
+        self.assertIn("lpc: using binaries 0.0.9; could not fetch %s: " % binaries.BIN_VERSION, text)
+        self.assertIn("Network is unreachable", text)
+        self.assertIn("Run `lpc update` when online.", text)
+
+    def test_upgrade_never_falls_back_past_a_refused_download(self):
+        self._old_install()
+        rel = os.path.join(self.tmp, "rel")
+        _release(rel, {binaries.key("lpws"): b"pinned"}, version=binaries.BIN_VERSION, tamper=b"other")
+        with mock.patch.object(binaries, "manifest_url", side_effect=lambda ver=None: os.path.join(rel, "manifest.json")):
+            with self.assertRaises(binaries.BinError) as c:
+                binaries.resolve("lpws", quiet=True)
+        self.assertIn("sha256 does not match", str(c.exception))
+
+    def test_no_older_binaries_offline_is_still_an_error(self):
+        os.environ.pop("LPC_MANIFEST_URL", None)
+        with mock.patch.object(binaries, "_read_url", side_effect=OSError("Network is unreachable")):
+            with self.assertRaises(binaries.BinError) as c:
+                binaries.resolve("lpws", quiet=True)
+        self.assertTrue(c.exception.network)
+
     def test_update_takes_latest(self):
         k = binaries.key("lpws")
         os.environ["LPC_MANIFEST_URL"] = _release(os.path.join(self.tmp, "r1"), {k: b"one"}, version="0.1.0")
@@ -555,7 +644,7 @@ class TestE2E(Home):
     def test_reuse_path_imports_nothing_heavy(self):
         self._code()
         runs = []
-        for _ in range(3):           # the median of 3: one slow start on a busy machine is not the reuse path's cost
+        for _ in range(5):           # the fastest of 5: load from other work only ever adds time, so the minimum is the path's own cost
             r = subprocess.run([sys.executable, "-X", "importtime", "-m", "lp.lpc.main", "code", self.proj, "--json"], cwd=ROOT,
                                env=self.env, capture_output=True, timeout=30)
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
@@ -565,8 +654,8 @@ class TestE2E(Home):
                       "lp.cli", "lp.util", "shlex", "secrets"):
                 self.assertNotIn(h, mods, "the reuse path imports %s" % h)
             runs.append(sum(int(ln.split("|")[1]) for m, ln in mods.items() if m.startswith("lp")))
-        lp_us = sorted(runs)[1]
-        sys.stderr.write("\n[lpc code reuse: lp.* imports %d us (median of %s)] " % (lp_us, runs))
+        lp_us = min(runs)
+        sys.stderr.write("\n[lpc code reuse: lp.* imports %d us (fastest of %s)] " % (lp_us, runs))
         self.assertLess(lp_us, 15000 * SLACK)
 
     def test_two_at_once_give_one_server(self):

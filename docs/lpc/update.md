@@ -14,6 +14,12 @@ match is refused and nothing is installed.
 
 Running servers keep their old binary until you run `lpc stop` and open the folder again.
 
+Each lpc release names the binaries version it was tested with. Binaries older than that count as not installed, so
+after you upgrade lpc the next command that needs one downloads the newer version by itself. When that download fails
+(offline, GitHub down), lpc uses the older binaries it has and says so in one line (`lpc: using binaries 0.1.0; could not
+fetch 0.1.1: ...`); it tries again at most once an hour. A download that fails its sha256 check is refused, never
+replaced by the older one. lpc keeps using an older version on purpose only while `LPC_BIN_VERSION` names it.
+
 `lpc update` does not update lpc itself. lpc ships in the `logicpacks` package, so update it the way you installed it, for
 example `pipx upgrade logicpacks`, `uv tool upgrade logicpacks` or `pip install -U logicpacks`.
 

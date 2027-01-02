@@ -411,7 +411,16 @@ class SharedCases:
                         "fake lpws start already taken off)" % (cold_lpc * 1000, COLD_BUDGET_S * SLACK * 1000, 2000 * extra))
         self.assertLess(reuse_lpc, REUSE_BUDGET_S * SLACK, "lpc code . reuse took %.0f ms wall (budget %.0f ms; %.0f ms "
                         "of fake lpws start already taken off)" % (reuse_lpc * 1000, REUSE_BUDGET_S * SLACK * 1000, 1000 * extra))
-        self.assertLess(min(b["ms"] for b, _ in runs), a["ms"], "reuse must be faster than a cold start")
+        best = min(b["ms"] for b, _ in runs)
+        if best >= a["ms"]:
+            # load from other work only ever adds time: a busy stretch on a shared runner slowed all 5 reuses once
+            # (99-129 ms wall against 16-33 ms on other runs) while the colds before them were quick. Measure again.
+            more = [w.json("code", ".", "--no-open", cwd=w.proj) for _ in range(5)]
+            for b, _ in more:
+                self.assertIs(b["reused"], True)
+                self.assertEqual((b["pid"], b["port"]), (a["pid"], a["port"]))
+            best = min([best] + [b["ms"] for b, _ in more])
+        self.assertLess(best, a["ms"], "reuse must be faster than a cold start")
 
     def test_code_parallel_opens_start_one_server(self):
         w = self.w

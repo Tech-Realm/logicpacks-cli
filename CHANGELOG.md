@@ -5,6 +5,12 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.1.1.1 (2027-01-02)
+
+- Security: `lpc mail` no longer attaches or saves secret files (ssh keys, credentials, .env); an agent can't be tricked into sending them. A refused file stops the command with exit 13 before anything is sent or drafted. `lpc mail save` no longer writes an attachment into key folders, shell startup files or other places where a file runs by itself. To mail one such file on purpose, a person at a terminal can name it with `--with-secrets FILE` and type yes.
+- The Mail page's built-in agent can no longer attach those files to a draft either. This uses the new lpmail, which lpc downloads by itself.
+- Updated native parts (binaries 0.1.1): the local page now refuses cross-site requests.
+
 ## 1.1.1 (2027-01-02)
 
 - `lpc gpu` rents on RunPod, Lambda, TensorDock and Modal too, with your own key or token (`--provider`, or the cheapest ready one), next to Vast.ai and LogicPacks credits. `lpc connect runpod|lambda|tensordock` stores the key in the local key store, never printed. RunPod, Lambda and TensorDock have no idle stop on the box: they stop at `--hours`, and `lpc gpu ls` stops a rental that is past its deadline and finds boxes this computer lost track of.

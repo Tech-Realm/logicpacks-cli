@@ -77,7 +77,7 @@ class CiKey(unittest.TestCase):
         self.refused("no LogicPacks key on this computer", D.KEYS_PAGE)
 
     def test_the_name_lp_sends_has_its_version(self):
-        self.assertRegex(D.UA, r"^logicpacks-deploy/\d+\.\d+\.\d+$")
+        self.assertRegex(D.UA, r"^logicpacks-deploy/\d+\.\d+\.\d+(\.\d+)?$")
 
 
 class PriceKey(unittest.TestCase):

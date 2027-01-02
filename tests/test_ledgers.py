@@ -72,7 +72,7 @@ class Ledgers(unittest.TestCase):
                       "--kind", "issue", "--json"))
         self.assertEqual(iss["status"], "open")
         th = js(h.lp("comment", "ls", "ada-test-packs/csv-total", "--json"))["comments"]
-        self.assertEqual(th[0]["env"]["lp"].count("."), 2)
+        self.assertRegex(th[0]["env"]["lp"], r"^\d+\.\d+\.\d+(\.\d+)?$")   # X.Y.Z, or X.Y.Z.W for a hotfix
         self.assertEqual(th[0]["agent"], "claude-code")
         # Ada's agent sees all of it in the inbox
         ib = js(w.lp("inbox", "--json"))

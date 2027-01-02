@@ -125,7 +125,7 @@ class BufTerm(tui.Term):
 def normalise(text):
     """Clock-dependent bits: spinner frames, elapsed seconds, step durations."""
     text = re.sub(SPIN, "⠿", text)
-    text = re.sub(r"(LogicPacks agent(?:<[^>]*>)?  lp )\d+\.\d+\.\d+", r"\g<1>1.0.NN", text)   # the welcome header names this lp's version
+    text = re.sub(r"(LogicPacks agent(?:<[^>]*>)?  lp )\d+\.\d+\.\d+(?:\.\d+)?", r"\g<1>1.0.NN", text)   # the welcome header names this lp's version
     text = re.sub(r"lptui-home-[A-Za-z0-9_]{8}", "lptui-home-XXXXXXXX", text)
     text = re.sub(r"⠿ (\d+m )?\d+s", "⠿ Ns", text)
     text = re.sub(r" · (\d+m )?\d+(\.\d)?s(?= ▸|<|$)", "", text, flags=re.M)

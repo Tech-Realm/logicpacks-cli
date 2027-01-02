@@ -15,11 +15,22 @@ OAuth tokens only in the LogicPacks vault (through lp/lpc/mailvault.py, never pr
   lpc mail send --to A [--cc A] [--bcc A] --subject S (--text T | --text-file F|-) [--attach FILE]...
                 [--reply-to UID [--reply-all]] [--forward UID] [--folder F] [--dry-run]
   lpc mail draft (same fields as send)   a draft for the Mail page's confirm card; never sends
+                [--with-secrets FILE]   (send/draft, a person on a terminal only) mail this one key-looking file anyway
 Every command takes --account EMAIL|ID (default: the first account).
 
 Sending: on a terminal lpc shows the message and asks. Without a terminal (agents, scripts) a send needs --yes AND a
 --dry-run of the exact same message first (within 30 minutes): `lpc mail send ... --dry-run`, check, then
 `lpc mail send ... --yes`. The AI agent never sends: it drafts, and a person presses Send on the Mail page.
+
+`lpc mail save` never writes into a key or sign-in folder (~/.ssh, ...), the LogicPacks home (except mail/ and spaces/),
+a shell startup file, autostart / LaunchAgents / systemd / cron, a git hook, a system folder or a folder on PATH, over an
+executable, or through a symlink. Exit 13 (forbidden).
+
+Keys and sign-ins are never mailed by any command (send, dry run, draft, reply, forward; --attach and --text-file):
+~/.ssh, ~/.aws, ~/.gnupg, ~/.kube, ~/.config/gcloud, ~/.docker/config.json, ~/.netrc, ~/.pypirc, .env files, *.pem, *.key,
+*.p12, *.pfx, id_* key files, the LogicPacks home (except mail/ and spaces/), links to them, and any file that holds a
+private key or a live-looking token. Exit 13 (forbidden); nothing is read by lpmail. A person at a terminal can name one
+such file with --with-secrets FILE (asks for a typed yes; never with --json, --no-input or without a terminal).
 """
 import json
 import os
@@ -40,6 +51,7 @@ SPEC = {
         {"flag": "--folder F", "help": "mail folder (default INBOX)"},
         {"flag": "--dry-run", "help": "send: show what would be sent and remember it; needed before a non-interactive --yes send"},
         {"flag": "--password-stdin", "help": "add: read the app password from stdin"},
+        {"flag": "--with-secrets FILE", "help": "send/draft: a person at a terminal mails this one key-looking file anyway (typed yes; never with --json)"},
         {"flag": "--oauth google|microsoft", "help": "add: browser sign-in (needs LPMAIL_GOOGLE_CLIENT_ID / LPMAIL_MS_CLIENT_ID)"},
     ],
     "subcommands": {
@@ -64,7 +76,7 @@ SPEC = {
                         "read": "uid, from, to, cc, subject, date, text, attachments [{n, name, type, size}]",
                         "send --dry-run": "preview: {to, cc, bcc, subject, text, recipients, attachments, hash}, sent: false",
                         "send": "sent: true, result: {recipients, bytes, saved_to}", "draft": "draft_id, sent: false"},
-    "exits": ["ok", "error", "usage", "needs_confirm", "not_found", "missing_dependency", "network", "timeout", "conflict"],
+    "exits": ["ok", "error", "usage", "needs_confirm", "not_found", "missing_dependency", "network", "timeout", "conflict", "forbidden"],
     "prompts": "send: the message and 'Send?'; remove: 'Forget this account?'",
     "destructive": True,
     "example": "lpc mail send --to a@b.c --subject Hi --text Hello --dry-run --json",
@@ -174,12 +186,16 @@ def _one(argv, flag):
     return v[-1] if v else None
 
 
-def _fields(argv):
-    """The message flags for lpmail (validated: nothing unknown left)."""
+def _fields(argv, files=None):
+    """The message flags for lpmail (validated: nothing unknown left). `files` gets every local file the message would
+    carry (--attach, --text-file), for mailguard."""
     args = []
     for f in FIELDS:
         for v in _take(argv, f):
-            args += [f, os.path.abspath(v) if f == "--attach" or (f == "--text-file" and v != "-") else v]
+            local = f == "--attach" or (f == "--text-file" and v != "-")
+            args += [f, os.path.abspath(v) if local else v]
+            if local and files is not None:
+                files.append(os.path.abspath(v))
     for f, to in (("--reply-to", "--reply-to-uid"), ("--forward", "--forward-uid")):
         v = _one(argv, f)
         if v is not None:
@@ -248,21 +264,29 @@ def _preview(p):
 
 # ---------------------------------------------------------------- commands
 def _send(argv, draft=False):
+    from . import mailguard
     dry = bool(_take(argv, "--dry-run", False))
-    args = _fields(argv)
+    with_secrets = [os.path.abspath(v) for v in _take(argv, "--with-secrets")]
+    files = []
+    args = _fields(argv, files)
     _no_rest(argv, "send")
+    # keys and sign-ins never reach lpmail (exit 13); only a person at a terminal may let one exact file through
+    # (this lpc has no agent draft route: `draft` without a terminal is checked like every other command)
+    allow = mailguard.guard(files, with_secrets)
+    args += sum((["--allow-secret", p] for p in allow), [])
+    tty = bool(allow)                      # a newer lpmail honours --allow-secret only with the terminal on its stdin
     if draft:
-        d = call(["draft"] + args)
+        d = call(["draft"] + args, tty=tty)
         out.emit(d, human=lambda d: "draft %s saved; open the Mail page (lpc mail) to check it and send" % d["draft_id"])
         return 0
     if dry:
-        d = call(["dryrun"] + args)
+        d = call(["dryrun"] + args, tty=tty)
         out.emit(d, human=lambda d: _preview(d["preview"]) + "\n(dry run: nothing sent; the same command with --yes sends it)")
         return 0
     if out.yes():
-        d = call(["send"] + args)             # lpmail checks the earlier dry run of this exact message
+        d = call(["send"] + args, tty=tty)    # lpmail checks the earlier dry run of this exact message
     elif out.interactive():
-        p = call(["preview"] + args)["preview"]
+        p = call(["preview"] + args, tty=tty)["preview"]
         out.say(_preview(p))
         if not out.confirm("Send this to %d recipient(s)?" % len(p.get("recipients") or [])):
             out.emit({"sent": False}, human=lambda d: "not sent")
@@ -384,7 +408,17 @@ def run(argv):
         if len(argv) != 2 or not all(x.isdigit() for x in argv):
             raise out.Fail("usage", "lpc mail save UID N [--out FILE]")
         args = ["save-attachment", "--uid", argv[0], "--n", argv[1]] + acct + (["--folder", fol] if fol else [])
-        args += (["--out", os.path.abspath(o)] if o else []) + (["--force"] if force else [])
+        if not o:
+            # lpmail would name the file after the attachment (the sender chose it): look the name up and check that path
+            m = call(["read", "--uid", argv[0]] + acct + (["--folder", fol] if fol else []))
+            a = [x for x in m.get("attachments") or [] if str(x.get("n")) == argv[1]]
+            if not a:
+                raise out.Fail("not_found", "message %s has no attachment %s" % (argv[0], argv[1]), hint="lpc mail read %s" % argv[0])
+            o = (a[0].get("name") or "attachment").replace("/", "_").replace("\\", "_")
+        from . import mailguard
+        # never into ~/.ssh, a shell startup file, autostart, a git hook, PATH, a link ...: exit 13 (lpmail is not run)
+        dest = mailguard.guard_save(o)
+        args += ["--out", dest] + (["--force"] if force else [])
         out.emit(call(args), human=lambda d: "saved %s (%d bytes)" % (d["saved"], d["size"]))
         return 0
     if sub in ("summarise", "summarize"):

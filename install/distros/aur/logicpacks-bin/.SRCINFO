@@ -1,7 +1,7 @@
 pkgbase = logicpacks-bin
 	pkgdesc = LogicPacks lpc: local workspaces, coding agent, image and video gen in one CLI
 	pkgver = 1.0.46
-	pkgrel = 8
+	pkgrel = 9
 	url = https://logicpacks.io
 	install = logicpacks.install
 	arch = any
@@ -25,10 +25,10 @@ pkgbase = logicpacks-bin
 	source = logicpacks.sh
 	source = logicpacks.fish
 	sha256sums = 833907355d67ef0d2adbae2529cc74cda138ec30bb5e8f81b63f43f970023193
-	sha256sums = c54fca23e4de0978de6a7c47fc31cf51ff703bbf2b40e3bc5c40bd93cef69aba
-	sha256sums = 8e7300052ad2148d28a0ae9731009f390f62c8f4ad7deaa74d1603b30d8cd367
-	sha256sums = 55e38764fbd62bbf9df9c488312bf305fe16a4f6d96f4a8ef97fde58f5c734cd
-	sha256sums = fe2fcc9ceeb774621d743532fe1d705848bfcb8b281fa86bdb4fad6518e45f12
+	sha256sums = 6d2e02aa69e963509740dcdb5b905af488397a44213d9dbab4e1d751b0136552
+	sha256sums = d3899f1f1467a886650aad0a351e01a8bc2575082af5515a4584cf27e7f7a124
+	sha256sums = 61b47f9d76530b211b34a5aa6b4637ccf572a9c8e97aa42423399db1b52e776e
+	sha256sums = 6f8b25ed82d19ff2733acafdc7b6ce359108eedf1379c94821cc44a6abffab1f
 	sha256sums = 895d7d570960330aa8847ca31645ef66fe60d5800b0b1ff63df82a0fd32010e0
 	sha256sums = 0cc85f2af4a3c26454112b2c4ea25d69ebc183e53a0e63d713759c2722127bd8
 

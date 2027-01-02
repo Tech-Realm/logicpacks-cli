@@ -65,6 +65,8 @@ MAIL_PRESETS = ("gmail", "outlook", "icloud", "fastmail", "zoho", "yahoo", "cust
 NO_BROWSER = opt("--no-browser", "the same as --no-open")
 ACCOUNT = opt("--account", "which mail account (default: the first)", "text", "ACCOUNT")
 FOLDER = opt("--folder", "mail folder (default INBOX)", "text", "F")
+MAIL_WITH_SECRETS = opt("--with-secrets", "a person at a terminal mails this one key-looking file anyway (typed yes;"
+                        " never with --json)", "file")
 MAIL_FIELDS = [ACCOUNT, FOLDER,
                opt("--to", "recipient (repeat for more)", "text", "ADDR"),
                opt("--cc", "copy to (repeat for more)", "text", "ADDR"),
@@ -146,9 +148,9 @@ COMMANDS = [
                         opt("--limit", "at most N messages", "text", "N")]),
               cmd("send", "send (asks on a TTY; else --dry-run first, then the same command with --yes)",
                   opts=MAIL_FIELDS + [opt("--dry-run", "show what would be sent and remember it; needed before a"
-                                                      " non-interactive --yes send")]),
+                                                      " non-interactive --yes send"), MAIL_WITH_SECRETS]),
               cmd("draft", "save a draft that shows as a confirm card on the Mail page; never sends",
-                  opts=list(MAIL_FIELDS)),
+                  opts=MAIL_FIELDS + [MAIL_WITH_SECRETS]),
               cmd("drafts", "drafts waiting for a confirm", opts=[ACCOUNT]),
               cmd("tools", "the agent tool list (JSON schemas)", opts=[ACCOUNT])]),
     cmd("gpu", "rent a GPU with your own provider key (or LogicPacks credits) and open a terminal on it; on exit it asks"

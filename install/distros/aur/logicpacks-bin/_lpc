@@ -249,7 +249,8 @@ _lpc_cmd_mail() {
                         '--reply-to[reply to this message UID]:uid: ' \
                         '--reply-all[with --reply-to\: reply to everyone]' \
                         '--forward[forward this message UID]:uid: ' \
-                        '--dry-run[show what would be sent and remember it; needed before a non-interactive --yes send]' && ret=0
+                        '--dry-run[show what would be sent and remember it; needed before a non-interactive --yes send]' \
+                        '--with-secrets[a person at a terminal mails this one key-looking file anyway (typed yes; never with --json)]:file:_files' && ret=0
                     ;;
                 draft)
                     _arguments \
@@ -269,7 +270,8 @@ _lpc_cmd_mail() {
                         '--attach[attach this file (repeat for more)]:file:_files' \
                         '--reply-to[reply to this message UID]:uid: ' \
                         '--reply-all[with --reply-to\: reply to everyone]' \
-                        '--forward[forward this message UID]:uid: ' && ret=0
+                        '--forward[forward this message UID]:uid: ' \
+                        '--with-secrets[a person at a terminal mails this one key-looking file anyway (typed yes; never with --json)]:file:_files' && ret=0
                     ;;
                 drafts)
                     _arguments \

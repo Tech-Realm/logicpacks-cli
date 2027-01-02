@@ -80,6 +80,39 @@ A `--yes` send with no matching dry run fails with exit 5 (`needs_confirm`). Fie
 `lpc mail draft` (same fields) saves a draft that shows on the Mail page as a confirm card. It never sends:
 a person presses Send.
 
+### Keys and sign-ins are never mailed
+
+No `lpc mail` command mails a key or a sign-in: not `send`, not a `--dry-run` followed by `--yes`, not `draft`, and
+not a reply or forward. This holds for every `--attach FILE` and for `--text-file FILE`, with or without a terminal.
+Refused, before lpmail reads the file (exit 13, `forbidden`):
+
+- anything in `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.azure`, `~/.kube`, `~/.config/gcloud`, `~/.config/gh`, and
+  `~/.docker/config.json`, `~/.netrc`, `~/.pypirc`, `~/.npmrc`, `~/.git-credentials` (on Windows `~` is
+  `%USERPROFILE%`, and `%APPDATA%\gcloud` and `%APPDATA%\GitHub CLI` count too)
+- the LogicPacks home (`~/.logicpacks`, `$LP_HOME`) except its `mail/` and `spaces/` folders
+- key and secret files anywhere: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_*` (a `.pub` half is fine),
+  credentials and vault files
+- a symlink or a hard link to any of these (lpc checks the real file)
+- any file that holds a private key or a live-looking token (the first MB is scanned, the same rules as `lp scan`)
+
+A person at a terminal can mail one such file anyway with `--with-secrets FILE` naming that exact file. lpc then asks
+for a typed `yes`, and `--yes` does not answer it. `--with-secrets` is refused (exit 13) with `--json`, `--no-input`,
+or without a terminal, so an agent or a script can never use it.
+
+### Where `lpc mail save` writes
+
+An attachment comes from whoever sent the mail, so `lpc mail save` never writes it where it could run by itself or
+replace a key. Refused, before lpmail runs (exit 13, `forbidden`), whether the path comes from `--out` or from the
+attachment's own name:
+
+- the key and sign-in folders above (`~/.ssh/authorized_keys` included) and the LogicPacks home except `mail/` and
+  `spaces/` (and never the Mail state files there)
+- shell startup files anywhere (`.bashrc`, `.zshrc`, `.profile`, `.bash_profile`, `.zprofile`, fish `config.fish`,
+  PowerShell profiles), `.env*` and `.envrc`
+- `~/.config/autostart`, `LaunchAgents` / `LaunchDaemons`, systemd units, cron folders, the Windows Startup folder,
+  `.git/hooks` and `.git/config`, system folders (`/etc`, `/usr`, `/Library`, ...)
+- any folder on `PATH`, an existing executable file, and a symbolic link at the destination
+
 ## The AI agent and mail
 
 The agent can list, read, search and summarise mail, and draft replies. It never sends: its drafts wait on the Mail
@@ -105,5 +138,6 @@ Subcommands:
 | `draft` | `draft_id`, `sent: false` |
 
 Exit codes it can return: 0 ok, 1 error, 2 usage, 5 needs_confirm, 6 not_found, 8 conflict,
-9 missing_dependency (no `lpmail` yet: `lpc update`), 11 timeout, 12 network. The full table is
+9 missing_dependency (no `lpmail` yet: `lpc update`), 11 timeout, 12 network, 13 forbidden (a key or sign-in file in
+`--attach` or `--text-file`, `--with-secrets` without a person at a terminal, or `save` to a refused place). The full table is
 [exit-codes.md](exit-codes.md).

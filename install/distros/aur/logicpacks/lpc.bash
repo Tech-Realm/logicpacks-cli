@@ -37,8 +37,8 @@ _lpc_opts() {
         mail/search) echo "$g --account --folder --local" ;;
         mail/save) echo "$g --account --folder --out --force" ;;
         mail/summarise) echo "$g --account --folder --query --uids --limit" ;;
-        mail/send) echo "$g --account --folder --to --cc --bcc --subject --text --text-file --attach --reply-to --reply-all --forward --dry-run" ;;
-        mail/draft) echo "$g --account --folder --to --cc --bcc --subject --text --text-file --attach --reply-to --reply-all --forward" ;;
+        mail/send) echo "$g --account --folder --to --cc --bcc --subject --text --text-file --attach --reply-to --reply-all --forward --dry-run --with-secrets" ;;
+        mail/draft) echo "$g --account --folder --to --cc --bcc --subject --text --text-file --attach --reply-to --reply-all --forward --with-secrets" ;;
         mail/drafts) echo "$g --account" ;;
         mail/tools) echo "$g --account" ;;
         gpu/) echo "$g --provider --max-price --hours --idle --no-idle-stop --image --disk --open --keep" ;;
@@ -139,6 +139,7 @@ _lpc_optkind() {
         mail/send/--attach) echo 'file' ;;
         mail/send/--reply-to) echo 'text' ;;
         mail/send/--forward) echo 'text' ;;
+        mail/send/--with-secrets) echo 'file' ;;
         mail/draft/--account) echo 'text' ;;
         mail/draft/--folder) echo 'text' ;;
         mail/draft/--to) echo 'text' ;;
@@ -150,6 +151,7 @@ _lpc_optkind() {
         mail/draft/--attach) echo 'file' ;;
         mail/draft/--reply-to) echo 'text' ;;
         mail/draft/--forward) echo 'text' ;;
+        mail/draft/--with-secrets) echo 'file' ;;
         mail/drafts/--account) echo 'text' ;;
         mail/tools/--account) echo 'text' ;;
         gpu//--provider) echo 'words:vast pool' ;;

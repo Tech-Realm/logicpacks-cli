@@ -65,7 +65,7 @@ Provider keys (`OPENAI_API_KEY`, `VAST_API_KEY`, ...) are on [keys.md](keys.md).
 | `LPC_ZONES_URL` | lpws address `lpc gpu` asks whether this person may rent this GPU type; unset = the owner's own terminal, always allowed. | `gpurent/session.py` |
 | `LP_AGENT` | Name of the agent running lp; recorded as the author in ledgers and key-host changes. | `gpurent/session.py`, `keyhostcmds.py`, `ledger.py`, `lpc/spaces.py` +3 |
 | `LP_AI_URL` | The AI gateway base (default `<API>/ai`); lpc adds `/v1`. | `credits.py`, `lpc/account.py` |
-| `LP_HOME` | The LogicPacks home folder: vault, keys, account cache, hub and server state (default `~/.logicpacks`). | `cflogin.py`, `gpuprov/modal_sbx.py`, `gpuprov/runpod.py`, `gpuprov/tensordock.py` +14 |
+| `LP_HOME` | The LogicPacks home folder: vault, keys, account cache, hub and server state (default `~/.logicpacks`). | `cflogin.py`, `gpuprov/modal_sbx.py`, `gpuprov/runpod.py`, `gpuprov/tensordock.py` +15 |
 | `LP_NO_BROWSER` | Switch: lp never opens a browser (the lp side of `LPC_NO_BROWSER`). | `lpc/cmd_spaces.py`, `lpc/spaces_api.py`, `overlaycmds.py`, `verify.py` |
 | `LP_REGISTRY` | The LogicPacks registry/API base for lp (default `https://api.logicpacks.io`); lpc's fallback for `LPC_API_BASE`. | `lpc/account.py`, `lpc/api.py`, `util.py` |
 
