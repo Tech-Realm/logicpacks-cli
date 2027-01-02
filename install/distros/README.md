@@ -5,14 +5,14 @@ One package (`logicpacks` on PyPI: the `lpc` and `logicpacks` commands), many wa
 | Folder | What |
 | --- | --- |
 | `deb/` | `.deb` + apt repo layout (pure Python builder) |
-| `rpm/` | noarch `.rpm` (spec, install helper, fedora container build on the T430) |
+| `rpm/` | noarch `.rpm` (spec, install helper, fedora container build on our build host) |
 | `aur/` | `logicpacks` (sdist) and `logicpacks-bin` (wheel) PKGBUILDs |
 | `nix/` | flake (`nix run`) |
 | `../../snap/snapcraft.yaml`, `snap/` | classic snap (recipe at the repo root, notes here) |
 | `chocolatey/`, `windows/` | Chocolatey, Scoop, winget |
 | `completions/` | shell completions + `docs/lpc/man/lpc.1`, generated from one table (`completions/gen.py`) |
 | `integrations/` | "Open with LogicPacks" for Explorer, Finder and Linux file managers |
-| `smoke/` | cross-distro install smoke (docker, T430 only) |
+| `smoke/` | cross-distro install smoke (docker, build host only) |
 
 ## One metadata source: `meta.json`
 

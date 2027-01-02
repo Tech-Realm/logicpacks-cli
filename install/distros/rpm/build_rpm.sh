@@ -4,19 +4,19 @@
 #   build_rpm.sh render PYVERSION [RELEASE]        print logicpacks.spec with the placeholders filled (any OS, no docker)
 #   build_rpm.sh rpm --wheel W [--extras DIR]... [--release N] --out DIR
 #                                                  run rpmbuild here (a Fedora/RHEL host or container with rpm-build)
-#   build_rpm.sh t430 [--ref REF] [--extras DIR] [--release N] [--fedora N] [--also IMAGE]... [--out DIR] [--no-verify]
+#   build_rpm.sh box [--ref REF] [--extras DIR] [--release N] [--fedora N] [--also IMAGE]... [--out DIR] [--no-verify]
 #                                                  build the wheel from REF (default HEAD) and the rpm inside a fedora
-#                                                  container on the T430, then verify it in a fresh container of the
+#                                                  container on our build host, then verify it in a fresh container of the
 #                                                  build image and of each --also image (e.g. rockylinux/rockylinux:10):
 #                                                  rpm -i, lpc --version, logicpacks --version, login-shell PATH next to
 #                                                  cups-client, rpm -V, rpm -e, then cups-client first: rpm -i must print
 #                                                  the clash note and lpc must still be ours.
 #
-# t430 rules: docker runs only on the T430 (never on the Mac), nice 19 / idle IO, lpd-internal.slice, 2 CPUs, 2 GB,
+# box rules: docker runs only on our build host (never on the Mac), nice 19 / idle IO, lpd-internal.slice, 2 CPUs, 2 GB,
 # load gate 30 before each container; the work dir, the containers and a fedora image we pulled are removed afterwards.
 # Extras (completions, man pages) are picked up when present: --extras DIR and, from the source tree, the folders of the
 # files install/distros/meta.json names (EXTRA_DIRS_IN_TREE, written by meta.py). File names: lpc.bash, _lpc, lpc.fish, lpc.1.
-# Exit codes: 0 ok, 1 build/verify failed, 2 bad usage or input, 3 T430 busy (load gate).
+# Exit codes: 0 ok, 1 build/verify failed, 2 bad usage or input, 3 build host busy (load gate).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
@@ -61,7 +61,7 @@ cmd_rpm() {
   done
   [ -f "$wheel" ] || die "rpm: --wheel file missing" 2
   [ -n "$out" ] || die "rpm: --out DIR missing" 2
-  command -v rpmbuild >/dev/null || die "rpm: rpmbuild not found (run in a fedora container: build_rpm.sh t430)" 2
+  command -v rpmbuild >/dev/null || die "rpm: rpmbuild not found (run in a fedora container: build_rpm.sh box)" 2
   local py top; py=$(wheel_version "$wheel")
   top=$(mktemp -d "${TMPDIR:-/tmp}/lprpm.XXXXXX")
   mkdir -p "$top/SOURCES" "$top/SPECS" "$top/extras" "$out"
@@ -78,7 +78,7 @@ cmd_rpm() {
   ls "$out"/logicpacks-*.noarch.rpm
 }
 
-cmd_t430() {
+cmd_box() {
   local ref=HEAD out="$PWD/dist-rpm" rel=1 fedora=43 verify=1 extras="" also=""
   while [ $# -gt 0 ]; do
     case $1 in
@@ -90,13 +90,13 @@ cmd_t430() {
       --also) need "$@"; [[ $2 =~ ^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$ ]] || die "bad --also image '$2' (want name:tag)" 2
               also="$also${also:+ }$2"; shift 2 ;;
       --no-verify) verify=0; shift ;;
-      *) die "t430: unknown option $1" 2 ;;
+      *) die "box: unknown option $1" 2 ;;
     esac
   done
   [[ $fedora =~ ^([0-9]+|latest|rawhide)$ ]] || die "bad --fedora" 2
   [[ $rel =~ ^[0-9]+(\.[0-9A-Za-z]+)*$ ]] || die "bad release '$rel'" 2
-  local T430=${T430:-} repo c ts R img name
-  [ -n "$T430" ] || { echo "set T430=user@host (the build machine reached over ssh)" >&2; return 2; }
+  local H=${LPC_BUILD_HOST:-} repo c ts R img name
+  [ -n "$H" ] || { echo "set LPC_BUILD_HOST=user@host (the build machine reached over ssh)" >&2; return 2; }
   repo=$(git -C "$HERE" rev-parse --show-toplevel)
   c=$(git -C "$repo" rev-parse --verify "$ref^{commit}")
   ts=$(date -u +%Y%m%d%H%M%S)
@@ -104,22 +104,22 @@ cmd_t430() {
   name=wf-distro-rpm-$ts
   img=fedora:$fedora
   mkdir -p "$out"
-  echo "build_rpm: source ${c:0:12} ($ref), fedora $fedora, T430 dir $R"
+  echo "build_rpm: source ${c:0:12} ($ref), fedora $fedora, build host dir $R"
   local stage; stage=$(mktemp -d "${TMPDIR:-/tmp}/lprpm-stage.XXXXXX")
   # the exact commit for the package; this folder's kit as it is now (the ref may predate it)
   git -C "$repo" archive --format=tar -o "$stage/src.tar" "$c" lp logicpacks pyproject.toml PYPI.md MANIFEST.in oss install docs 2>/dev/null \
     || git -C "$repo" archive --format=tar -o "$stage/src.tar" "$c" lp logicpacks pyproject.toml PYPI.md MANIFEST.in oss
   tar -cf "$stage/kit.tar" -C "$HERE" logicpacks.spec lp_rpm_install.py build_rpm.sh
   if [ -n "$extras" ]; then tar -cf "$stage/extras.tar" -C "$extras" .; else tar -cf "$stage/extras.tar" -T /dev/null; fi
-  tar -cf - -C "$stage" src.tar kit.tar extras.tar | ssh "$T430" "set -e; mkdir -p $R/src $R/kit $R/extras $R/out; tar -xf - -C $R
+  tar -cf - -C "$stage" src.tar kit.tar extras.tar | ssh "$H" "set -e; mkdir -p $R/src $R/kit $R/extras $R/out; tar -xf - -C $R
     tar -xf $R/src.tar -C $R/src; tar -xf $R/kit.tar -C $R/kit; tar -xf $R/extras.tar -C $R/extras; rm -f $R/src.tar $R/kit.tar $R/extras.tar"
   case $stage in "${TMPDIR:-/tmp}"/lprpm-stage.*) rm -rf "$stage" ;; esac
 
   local rc=0
-  ssh "$T430" "bash -s" <<EOF || rc=$?
+  ssh "$H" "bash -s" <<EOF || rc=$?
 set -euo pipefail
 R=$R; NAME=$name; IMG=$img; REL=$rel; VERIFY=$verify; ALSO="$also"
-gate() { l=\$(cut -d' ' -f1 /proc/loadavg); awk -v l="\$l" 'BEGIN{exit !(l < 30)}' || { echo "T430 load \$l >= 30: not starting"; exit 3; }; echo "load \$l ok"; }
+gate() { l=\$(cut -d' ' -f1 /proc/loadavg); awk -v l="\$l" 'BEGIN{exit !(l < 30)}' || { echo "build host load \$l >= 30: not starting"; exit 3; }; echo "load \$l ok"; }
 pulled=0
 pulled_also=""
 watch_pid=""
@@ -202,21 +202,21 @@ if [ "\$VERIFY" = 1 ]; then
     fi'
   done
 fi
-echo T430-RPM-OK
+echo BOX-RPM-OK
 EOF
   if [ $rc -eq 0 ]; then
-    scp -q "$T430:$R/out/logicpacks-*.noarch.rpm" "$out/"
+    scp -q "$H:$R/out/logicpacks-*.noarch.rpm" "$out/"
     ls -l "$out"/logicpacks-*.noarch.rpm
   fi
-  ssh "$T430" "set -e; case $R in /var/lib/lpd-build/wf-distro-rpm-[0-9]*) rm -rf $R ;; esac; echo removed $R"
-  [ $rc -eq 0 ] || die "T430 build/verify failed (exit $rc)" "$([ $rc -eq 3 ] && echo 3 || echo 1)"
+  ssh "$H" "set -e; case $R in /var/lib/lpd-build/wf-distro-rpm-[0-9]*) rm -rf $R ;; esac; echo removed $R"
+  [ $rc -eq 0 ] || die "build host build/verify failed (exit $rc)" "$([ $rc -eq 3 ] && echo 3 || echo 1)"
 }
 
 case ${1:-} in
   render) shift; render "$@" ;;
   version) shift; rpm_version "${1:?}" ;;
   rpm) shift; cmd_rpm "$@" ;;
-  t430) shift; cmd_t430 "$@" ;;
+  box) shift; cmd_box "$@" ;;
   -h|--help|"") awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; [ -n "${1:-}" ] || exit 2 ;;
-  *) die "unknown command $1 (render | version | rpm | t430)" 2 ;;
+  *) die "unknown command $1 (render | version | rpm | box)" 2 ;;
 esac

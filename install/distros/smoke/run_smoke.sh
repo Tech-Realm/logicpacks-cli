@@ -4,7 +4,7 @@
 # (default --network none, to check the offline words), run `lpc --version`, `lpc --help`, `lpc doctor --json`,
 # write <out>/<distro>.json, then remove that container and image. Ends with <out>/summary.json.
 #
-# Runs ONLY on the T430 (host "pve"; override with LPC_SMOKE_HOSTS="h1 h2"): nice 19, low CPU weight inside
+# Runs ONLY on our build host: the hosts named in LPC_SMOKE_HOSTS="h1 h2" (no default): nice 19, low CPU weight inside
 # lpd-internal.slice, start only when the 1-min load < 30, pause our own container / stop our own build at 40.
 # It creates and removes only names that start with lpc-smoke-<run id>; base images are removed only if this run
 # pulled them. Never prunes, never touches other containers.
@@ -70,10 +70,11 @@ if [ "$DRY" = 1 ]; then
 fi
 
 # ---- guards: right host, docker, wheel file ----
-[ "$(uname -s)" = Linux ] || { echo "run_smoke.sh runs only on the T430 (Linux), not $(uname -s)" >&2; exit 2; }
+[ "$(uname -s)" = Linux ] || { echo "run_smoke.sh runs only on the build host (Linux), not $(uname -s)" >&2; exit 2; }
 HOST=$(hostname)
-ok_host=0; for h in ${LPC_SMOKE_HOSTS:-pve}; do [ "$h" = "$HOST" ] && ok_host=1; done
-[ "$ok_host" = 1 ] || { echo "host $HOST is not an allowed smoke host (${LPC_SMOKE_HOSTS:-pve})" >&2; exit 2; }
+[ -n "${LPC_SMOKE_HOSTS:-}" ] || { echo "set LPC_SMOKE_HOSTS to the build host's name (hostname -s)" >&2; exit 2; }
+ok_host=0; for h in $LPC_SMOKE_HOSTS; do [ "$h" = "$HOST" ] && ok_host=1; done
+[ "$ok_host" = 1 ] || { echo "host $HOST is not an allowed smoke host ($LPC_SMOKE_HOSTS)" >&2; exit 2; }
 command -v docker >/dev/null || { echo "docker not found" >&2; exit 2; }
 command -v python3 >/dev/null || { echo "python3 not found (needed for the result JSON)" >&2; exit 2; }
 [ -f "$WHEEL" ] || { echo "wheel not found: $WHEEL" >&2; exit 2; }

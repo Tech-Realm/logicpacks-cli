@@ -384,7 +384,7 @@ class CliE2E(unittest.TestCase):
         r = js(lpc(e, "spaces", "open", "main", "--json"))       # LP_NO_BROWSER: link only
         cold = time.time() - t0
         self.assertEqual(r["space"], "local/main")
-        self.assertIn("url", r, r)          # no page server link: the answer says why (seen on the T430 only)
+        self.assertIn("url", r, r)          # no page server link: the answer says why (seen on the build host only)
         self.assertIn("#token=", r["url"])
         t0 = time.time()
         r2 = js(lpc(e, "spaces", "open", "--json"))

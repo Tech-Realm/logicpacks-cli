@@ -2,7 +2,7 @@
 
 Dockerfiles exist and install the wheel the way each quick start says, run_smoke.sh is bash -n clean, uses
 set -euo pipefail, removes only its own named containers/images (no prune, no other containers), refuses to run
-off the T430, and check_result.py judges raw outputs correctly (offline words, version, tracebacks, summary)."""
+off the build host, and check_result.py judges raw outputs correctly (offline words, version, tracebacks, summary)."""
 import json
 import os
 import re
@@ -175,11 +175,11 @@ class ScriptRunTests(unittest.TestCase):
         self.assertEqual(self.run_script("--wheel", WHEEL, "--dry-run", "--distros", "gentoo").returncode, 2)
         self.assertEqual(self.run_script("--bogus").returncode, 2)
 
-    def test_refuses_off_the_t430(self):
+    def test_refuses_off_the_build_host(self):
         # on the Mac: not Linux; on a Linux CI box: not an allowed host. Never touches docker either way.
         r = self.run_script("--wheel", WHEEL, env={"LPC_SMOKE_HOSTS": "no-such-host-xyz"})
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertRegex(r.stderr, r"only on the T430|not an allowed smoke host")
+        self.assertRegex(r.stderr, r"only on the build host|not an allowed smoke host|set LPC_SMOKE_HOSTS")
 
 
 def _raw(tmp, build_rc=0, version="lpc 1.0.47 (binaries 2026.12.31)\n", help_out="usage: lpc ...\n  doctor   checks\n",

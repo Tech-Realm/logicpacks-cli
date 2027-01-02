@@ -29,6 +29,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
+import banned_words  # noqa: E402  (the banned words themselves live in the non-exported tests/private/)
 DOCS = os.path.join(ROOT, "docs", "lpc")
 FULL = os.path.join(DOCS, "llms-full.md")
 STAGE = os.path.join(DOCS, "site-staging", "lpc")
@@ -40,12 +41,12 @@ KEEP = os.environ.get("LLMS_KEEP") == "1"      # keep the worlds for a look
 SHOW = os.environ.get("LLMS_SHOW") == "1"      # print every run's stdout (writing the doc)
 
 EX_RE = re.compile(r"#\s*exit (\d+)(?:\s*\{([^}]*)\})?")
-# (a few patterns are split into pieces so this file passes the export and release word gates itself)
-INTERNAL = [r"\bT4" r"30\b", r"\bVPS\b", r"16" r"4\.68\.", r"(?i)cube" r"path", r"(?i)seven" r"arts" r"media", r"(?i)\blp" r"qa", r"@wal" r"eed\b",
-            r"\bwal" r"eeds\.world\b", r"\b(?!127\.0\.0\.1\b)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", r"/[U]sers/", r"(?i)\bher" r"mes\b",
+# (a few patterns are split into pieces so this file passes the export and release word gates itself; hosts, suppliers,
+# internal services and the banned domain come from tests/banned_words.py: not in public files)
+INTERNAL = [r"\bVPS\b", r"\b(?!127\.0\.0\.1\b)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", r"/[U]sers/",
             r"(?i)\blpd\b", r"(?i)home" r"lab|home" r" lab|so" r"lar|la" r"hore", r"(?i)\bfund(ers?|ing|ed)\b", r"(?i)\binvestor",
             r"(?i)\bour (cost|costs|servers?|hardware|gpus?)\b", r"(?i)\bRTX ?[0-9]{4} (box|server|machine) of ours",
-            r"(?i)\b\d+ (users|customers|accounts|helpers|agents) (use|run|have)"]
+            r"(?i)\b\d+ (users|customers|accounts|helpers|agents) (use|run|have)"] + banned_words.patterns()
 SECRETS = [r"lpk_[A-Za-z0-9_\-]{8,}", r"\bsk-[A-Za-z0-9_\-]{16,}", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bAKIA[0-9A-Z]{16}\b",
            r"\bAIza[0-9A-Za-z_\-]{20,}", r"\br8_[A-Za-z0-9]{20,}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
            r"(?i)\b(password|secret|token|api_key)\s*[=:]\s*['\"]?[A-Za-z0-9_\-/+]{12,}"]

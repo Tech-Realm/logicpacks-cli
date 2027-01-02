@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
+import banned_words  # noqa: E402  (the banned words themselves live in the non-exported tests/private/)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs", "lpc")
@@ -132,8 +134,9 @@ class PagesTest(unittest.TestCase):
                 for d in DASHES:
                     self.assertNotIn(d, text, "%s: has a %r" % (page, d))
                 low = text.lower()
-                for word in ("164.68.", "t430", "vps", "sevenartsmedia", "funder", "rtx", "cubepath", "lpd"):   # deny-ok (banned-word list)
+                for word in ("vps", "funder", "rtx", "lpd"):   # deny-ok (banned-word list)
                     self.assertNotIn(word, low, "%s: public text must not mention %r" % (page, word))
+                self.assertEqual(banned_words.found(text), [], "%s: public text must not mention these" % page)
 
     def test_json_documented_on_every_page(self):
         for page in PAGES:

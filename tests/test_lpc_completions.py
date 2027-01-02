@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
+import banned_words  # noqa: E402  (the banned words themselves live in the non-exported tests/private/)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMP = os.path.join(ROOT, "install", "distros", "completions")
@@ -242,8 +244,8 @@ class Table(unittest.TestCase):
     def test_no_secrets_or_private_hosts(self):
         import re
         for rel, text in gen.render().items():
-            for bad in ("164." + "68.117.31", "t430", "seven" + "artsmedia", "lpk_"):   # in parts: export-oss.sh denylist
-                self.assertNotIn(bad, text, "%s mentions %s" % (rel, bad))
+            self.assertNotIn("lpk_", text, "%s mentions lpk_" % rel)
+            self.assertEqual(banned_words.found(text), [], rel)
             # an sk-... key, not a word ending in "sk" such as --ask-stop
             self.assertIsNone(re.search(r"(?<![\w-])sk-[A-Za-z0-9_-]{8,}", text), "%s has an sk- key" % rel)
 

@@ -20,14 +20,14 @@ doctor's `logicpacks/api` row must say plainly that the API is not answering.
 
 ```bash
 uv build --wheel --out-dir /some/scratch            # on the Mac, from this worktree
-# copy the wheel + this folder to your own dir on the T430, then there:
+# copy the wheel + this folder to your own dir on our build host, then there:
 nice -n 19 bash run_smoke.sh --wheel logicpacks-X-py3-none-any.whl --out <dir> [--distros alpine,fedora] [--network bridge]
 ```
 
 Results: `<dir>/<distro>.json` per distro, `<dir>/summary.json`, raw outputs under `<dir>/raw/<distro>/`.
 Exit 0 = all passed, 1 = a distro failed, 2 = usage/wrong host, 3 = the load never dropped under the gate.
 
-Rules it keeps: T430 only (host `pve`), load gate (start < 30, pause our container / stop our build at 40), nice 19,
+Rules it keeps: build host only (the hosts named in `LPC_SMOKE_HOSTS`), load gate (start < 30, pause our container / stop our build at 40), nice 19,
 low CPU weight in `lpd-internal.slice`. It creates and removes only `lpc-smoke-<run id>-*` containers and
 `lpc-smoke-<distro>:<run id>` images (each right after its distro), and removes a base image only if this run pulled it.
 It never prunes. `tests/test_distro_smoke_files.py` checks these files locally without docker.

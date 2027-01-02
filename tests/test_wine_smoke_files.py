@@ -14,6 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WIN = os.path.join(HERE, "win")
 sys.path.insert(0, WIN)
 import wine_smoke as ws  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import banned_words  # noqa: E402  (the banned words themselves live in the non-exported tests/private/)
 
 
 class Helpers(unittest.TestCase):
@@ -110,7 +112,7 @@ class Files(unittest.TestCase):
         self.assertIn("set -euo pipefail", text)
         self.assertRegex(text, r"PYSHA=[0-9a-f]{64}")
         self.assertIn("sha256 does not match SHA256SUMS", text)
-        self.assertNotIn("164.68.117.31", text)
+        self.assertEqual(banned_words.found(text), [])
 
     @unittest.skipUnless(os.path.exists(os.path.join(WIN, "RESULTS-2027-01.md")), "results record not in this tree")
     def test_results_file_is_green_and_has_no_tokens(self):

@@ -1,6 +1,6 @@
 """install/distros/rpm: spec template, version filling, the %install helper's layout, and a real-package run.
 
-Runs on any OS (no rpmbuild, no docker): the T430 fedora build is the recorded proof in the commit message.
+Runs on any OS (no rpmbuild, no docker): the build host's fedora build is the recorded proof in the commit message.
 """
 import json
 import os
@@ -152,12 +152,12 @@ class Render(unittest.TestCase):
 
     def test_bad_input_exit_2(self):
         for args in (("render", "1.0.47-1"), ("render", "1.0;rm"), ("render", "1.0.47", "1 2"), ("render",), ("version", "abc"),
-                     ("nope",), ("t430", "--fedora", "41;x")):
+                     ("nope",), ("box", "--fedora", "41;x")):
             r = sh(*args)
             self.assertEqual(r.returncode, 2, (args, r.stdout, r.stderr))
 
     def test_option_without_value_exit_2(self):
-        for args in (("rpm", "--wheel"), ("rpm", "--out"), ("t430", "--ref"), ("t430", "--fedora"), ("rpm", "--extras", "")):
+        for args in (("rpm", "--wheel"), ("rpm", "--out"), ("box", "--ref"), ("box", "--fedora"), ("rpm", "--extras", "")):
             r = sh(*args)
             self.assertEqual(r.returncode, 2, (args, r.stderr))
             self.assertIn("needs a value", r.stderr)
@@ -173,8 +173,8 @@ class Render(unittest.TestCase):
     def test_remote_script_parses_and_watches_load(self):
         with open(BUILD) as f:
             src = f.read()
-        remote = src.split('ssh "$T430" "bash -s" <<EOF', 1)[1].split("\nEOF\n", 1)[0].split("\n", 1)[1]
-        # what the T430 receives: the local shell expands $VAR and $(...) and turns \$ into $
+        remote = src.split('ssh "$H" "bash -s" <<EOF', 1)[1].split("\nEOF\n", 1)[0].split("\n", 1)[1]
+        # what the build host receives: the local shell expands $VAR and $(...) and turns \$ into $
         filled = remote.replace("$R", "/var/lib/lpd-build/wf-distro-rpm-20261231000000").replace("$name", "n").replace(
             "$img", "fedora:43").replace("$rel", "1").replace("$verify", "1").replace("$EXTRA_DIRS_IN_TREE", "install/man")
         filled = filled.replace("\\$", "$")
@@ -188,22 +188,22 @@ class Render(unittest.TestCase):
         self.assertIn("sleep 3600; case \\$R in /var/lib/lpd-build/wf-distro-rpm-[0-9]*) rm -rf \\$R", remote)
 
     def test_also_image_is_checked_before_any_ssh(self):
-        # a bad --also image is refused locally (exit 2) before T430= is even read
+        # a bad --also image is refused locally (exit 2) before LPC_BUILD_HOST= is even read
         for bad in ("rocky", "Rocky:10", "x;rm:1", "a:b c"):
-            r = sh("t430", "--also", bad, env=dict(os.environ, T430=""))
+            r = sh("box", "--also", bad, env=dict(os.environ, LPC_BUILD_HOST=""))
             self.assertEqual(r.returncode, 2, (bad, r.stderr))
             self.assertIn("bad --also image", r.stderr)
-        r = sh("t430", "--also", env=dict(os.environ, T430=""))
+        r = sh("box", "--also", env=dict(os.environ, LPC_BUILD_HOST=""))
         self.assertEqual(r.returncode, 2)
         self.assertIn("needs a value", r.stderr)
-        r = sh("t430", "--also", "rockylinux/rockylinux:10", env=dict(os.environ, T430=""))
+        r = sh("box", "--also", "rockylinux/rockylinux:10", env=dict(os.environ, LPC_BUILD_HOST=""))
         self.assertEqual(r.returncode, 2)
-        self.assertIn("set T430=", r.stderr)
+        self.assertIn("set LPC_BUILD_HOST=", r.stderr)
 
     def test_verify_covers_every_image_and_the_cups_first_clash_note(self):
         with open(BUILD) as f:
             src = f.read()
-        remote = src.split('ssh "$T430" "bash -s" <<EOF', 1)[1].split("\nEOF\n", 1)[0]
+        remote = src.split('ssh "$H" "bash -s" <<EOF', 1)[1].split("\nEOF\n", 1)[0]
         self.assertIn('for VIMG in "\\$IMG" \\$ALSO; do', remote)
         self.assertIn('"\\$VIMG" bash -ec', remote)
         self.assertIn("is another program called lpc", remote)        # %post note when cups-client came first
@@ -220,8 +220,8 @@ class Render(unittest.TestCase):
         self.assertIn("set -euo pipefail", src)
         docker_lines = [l for l in src.splitlines() if re.search(r"\bdocker (run|pull|rmi|rm)\b", l)]
         self.assertTrue(docker_lines)
-        # every docker command sits inside the heredoc sent to the T430 (between <<EOF and EOF)
-        body = src.split('ssh "$T430" "bash -s" <<EOF', 1)
+        # every docker command sits inside the heredoc sent to the build host (between <<EOF and EOF)
+        body = src.split('ssh "$H" "bash -s" <<EOF', 1)
         self.assertEqual(len(body), 2)
         remote = body[1].split("\nEOF\n", 1)[0]
         for l in docker_lines:

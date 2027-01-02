@@ -14,7 +14,7 @@ to run. `--exe` cannot point at `lpws.exe`: the hub binary would run without the
 |---|---|---|---|---|---|---|
 | A | **Embedded CPython zip** (prototype): the python.org embeddable CPython 3.12 + logicpacks unpacked into `lib\` + pip's own `t64.exe` console launcher as `lpc.exe` | yes | yes: pure file assembly, cross-builds on Mac/Linux, reproducible | low: the same signed python.exe and launcher pip puts on every Windows machine | 16 MB zip | done |
 | B | PyInstaller / Nuitka one-file `lpc.exe` | yes | Windows only (no cross-compile), so it needs a Windows builder. Public CI is for tests only | high: one-file bootloaders are a common false positive | 15 to 30 MB | medium |
-| C | Native `lpc` router in Rust (inside `lpws` or a small new binary) | yes | yes (T430 mingw / cargo-xwin, like lpws) | low | ~4 MB | large: the router, account, spaces, gen and the other commands are Python today |
+| C | Native `lpc` router in Rust (inside `lpws` or a small new binary) | yes | yes (build host mingw / cargo-xwin, like lpws) | low | ~4 MB | large: the router, account, spaces, gen and the other commands are Python today |
 | D | Installer exe that installs uv + the wheel (like install.ps1) | no: needs the network at install time | yes | medium (installer) | small | medium. winget prefers real packages over bootstrappers |
 
 ## Decision (proposed)
@@ -69,7 +69,7 @@ lpc-1.1.0-windows-x64.zip
    builds the zip from the PyPI wheel and fills `winget/out/manifests/t/TechRealm/LogicPacks/1.1.0/`.
    Upload the zip to the GitHub release (exact bytes: the sha256 is in the manifest), run the Windows CI job, then
    `winget validate` and open a PR to microsoft/winget-pkgs.
-3. Build the zip on our own machines (Mac or T430). The build is pure file assembly, so it needs no Windows builder.
+3. Build the zip on our own machines (Mac or our build host). The build is pure file assembly, so it needs no Windows builder.
 
 ## Tests
 - `python3 -m unittest tests.test_distro_windows tests.test_distro_windows_standalone` (stdlib; fast)

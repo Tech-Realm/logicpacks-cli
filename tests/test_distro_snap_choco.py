@@ -29,6 +29,8 @@ import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHOCO = os.path.join(ROOT, "install", "distros", "chocolatey")
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import banned_words  # noqa: E402  (the banned words themselves live in the non-exported tests/private/)
 SNAP = os.path.join(ROOT, "install", "distros", "snap")  # README (docs)
 SNAPCRAFT_YAML = os.path.join(ROOT, "snap", "snapcraft.yaml")  # recipe: at the repo root so snapcraft mounts it
 INSTALL_PS1 = os.path.join(CHOCO, "tools", "chocolateyinstall.ps1")
@@ -293,7 +295,7 @@ class TestNuspec(unittest.TestCase):
             v = self.field(name)
             if v:
                 self.assertTrue(v.startswith("https://"), name)
-                self.assertNotIn("seven" + "arts", v)
+                self.assertEqual(banned_words.found(v), [], name)
 
     def test_version_matches_package(self):
         self.assertEqual(self.field("version"), lp_version())

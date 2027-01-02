@@ -15,7 +15,7 @@ hb
 if [ "${LP_PROVIDER:-}" != vast ] && [ -z "${LP_IN_CONTAINER:-}" ] && ! have docker; then
   curl -fsSL https://get.docker.com | sh >>"$LP_LOG" 2>&1 || die docker
   if [ "${LP_PROVIDER:-}" = proxmox ]; then
-    # runc >= 1.3.3 (containerd.io >= 1.7.28-2) cannot start containers in an unprivileged Proxmox LXC on PVE 8.2
+    # runc >= 1.3.3 (containerd.io >= 1.7.28-2) cannot start containers in an unprivileged Proxmox VE 8.2 LXC
     # ("open sysctl net.ipv4.ip_unprivileged_port_start ... permission denied"); keep AppArmor on and pin the last working set
     v=$(apt-cache madison docker-ce | awk '{print $3}' | grep '^5:28\.' | head -1)
     c=$(apt-cache madison containerd.io | awk '{print $3}' | grep '^1\.7\.28-1' | head -1)

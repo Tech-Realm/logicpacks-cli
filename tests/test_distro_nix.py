@@ -5,10 +5,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NIXDIR = os.path.join(ROOT, "install", "distros", "nix")
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import banned_words  # noqa: E402  (the banned words themselves live in the non-exported tests/private/)
 SYSTEMS = ["x86_64-linux", "aarch64-linux", "x86_64-darwin", "aarch64-darwin"]
 
 
@@ -131,7 +134,7 @@ class FlakeStatic(unittest.TestCase):
     def test_flake_outputs(self):
         f = self.flake
         self.assertRegex(f, r"\bnixpkgs\.url\s*=\s*\"github:NixOS/nixpkgs/")
-        # nixpkgs >= 26.11 dropped x86_64-darwin (found by the T430 nix build): that system needs its own input.
+        # nixpkgs >= 26.11 dropped x86_64-darwin (found by the build host's nix build): that system needs its own input.
         self.assertRegex(f, r'nixpkgs-x86darwin\.url\s*=\s*"github:NixOS/nixpkgs/nixpkgs-\d\d\.\d\d-darwin"')
         self.assertRegex(f, r'system == "x86_64-darwin" then nixpkgs-x86darwin')
         for s in SYSTEMS:
@@ -204,7 +207,7 @@ class FlakeStatic(unittest.TestCase):
         self.assertIn('"lp.lpc.main"', self.pkg)
 
     def test_no_rec_self_reference_to_src(self):
-        # Inside a derivation attribute set a bare `src` can mean the attribute itself (the T430 nix eval hit this with
+        # Inside a derivation attribute set a bare `src` can mean the attribute itself (the build host's nix eval hit this with
         # `rec`). The package must read the argument through srcRoot.
         body = self.pkg[self.pkg.index("lpPkg = "):]
         self.assertNotRegex(body, r"\(src \+|root = src;|maybeMissing \(src")
@@ -278,9 +281,7 @@ class FlakeStatic(unittest.TestCase):
         # export-oss.sh refuses these words in anything that leaves
         for name in ("flake.nix", "package.nix", "README.md"):
             text = read(name)
-            # built from parts so this exported test does not trip export-oss.sh's own denylist
-            for w in ("logicpacks-" + "spaces", "techrealm" + ".online", "HOME" + "LAB", "V" + "PS", "164." + "68."):
-                self.assertNotIn(w, text, name)
+            self.assertEqual(banned_words.found(text), [], name)   # the list is private: tests/private/
 
     def test_lock_pins_both_inputs(self):
         import json

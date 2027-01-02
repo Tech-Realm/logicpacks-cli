@@ -9,6 +9,8 @@ import shutil
 import sys
 import tempfile
 import unittest
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
+import banned_words  # noqa: E402  (the banned words themselves live in the non-exported tests/private/)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, "docs", "lpc", "troubleshooting.md")
@@ -144,8 +146,7 @@ class Troubleshooting(unittest.TestCase):
     def test_no_secrets_or_private_details(self):
         t = text()
         assert not re.search(r"\b(sk-[A-Za-z0-9]{8,}|ghp_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{12,})", t)
-        for bad in ("sevenartsmedia", "164.68.117.31", "t430", "@ada"):
-            assert bad not in t.lower()
+        assert banned_words.found(t) == [], banned_words.found(t)
 
 
     def test_markdown_fences_balanced(self):

@@ -18,6 +18,8 @@ import re
 import subprocess
 import sys
 import unittest
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
+import banned_words  # noqa: E402  (the banned words themselves live in the non-exported tests/private/)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs", "lpc")
@@ -52,9 +54,9 @@ SECRET_PATTERNS = [
 ]
 
 # Public-text rules: no internal machines/hosts/addresses, no suppliers behind credits, no internal limits, banned domain.
-INTERNAL_WORDS = [r"\bT430\b", r"\bVPS\b", r"164\.68\.", r"adas\.world", r"sevenartsmedia", r"(?i)cubepath", r"(?i)contabo",
-                  r"\blpd\b", r"(?i)hermes", r"(?i)comfybox", r"hard_max", r"daily_cap", r"(?i)funder", r"/opt/", r"/mnt/",
-                  r"@ada\b", r"(?i)lpqa"]
+# (hosts, suppliers, internal services and the banned domain come from tests/banned_words.py: not in public files)
+INTERNAL_WORDS = [r"\bVPS\b", r"\blpd\b", r"hard_max", r"daily_cap", r"(?i)funder", r"/opt/", r"/mnt/"] + \
+    [p.pattern if p.pattern.startswith("(?i)") else "(?i)" + p.pattern for p in banned_words.patterns()]
 
 
 def read(name):

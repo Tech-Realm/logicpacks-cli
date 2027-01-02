@@ -9,7 +9,7 @@ Not submitted anywhere yet: the release lead decides when it goes to COPR.
 | --- | --- |
 | `logicpacks.spec` | spec template; `@VERSION@`, `@PYVERSION@`, `@RELEASE@` are filled by `build_rpm.sh render` |
 | `lp_rpm_install.py` | `%install` helper: unpacks the wheel, writes the wrappers from its entry points, the PATH snippets, places completions and man pages, writes the `%files` list |
-| `build_rpm.sh` | `render`, `version`, `rpm` (rpmbuild here), `t430` (build + verify in a fedora container on the T430) |
+| `build_rpm.sh` | `render`, `version`, `rpm` (rpmbuild here), `box` (build + verify in a fedora container on our build host) |
 
 ## Layout (shared with the .deb)
 
@@ -30,7 +30,7 @@ Completions and man pages for `logicpacks` go to the same folders. The extras fo
 
 No `/usr/bin/lpc`: Fedora's `cups-client` ships `/usr/bin/lpc` (the CUPS printer tool, through alternatives), so owning
 that path would fight it. `%post` runs the one lpc name-clash check (`../clash-check.sh`, inlined by `../meta.py`) and
-says plainly which `lpc` a shell would run. `build_rpm.sh t430` verifies it next to `cups-client`: a login shell's
+says plainly which `lpc` a shell would run. `build_rpm.sh box` verifies it next to `cups-client`: a login shell's
 `command -v lpc` must be `/usr/lib/logicpacks/bin/lpc`. Name, Summary, License, URL, Requires floors, `%description` and
 `%post` come from `../meta.json` (`python3 install/distros/meta.py write`).
 
@@ -47,9 +47,9 @@ install/distros/rpm/build_rpm.sh render 1.0.47
 # on a Fedora host or container with rpm-build
 install/distros/rpm/build_rpm.sh rpm --wheel dist/logicpacks-1.0.47-py3-none-any.whl --out dist-rpm [--extras DIR]
 
-# build + verify on the T430 (docker only there; never on the Mac): wheel from a git ref, rpmbuild in fedora,
+# build + verify on our build host (docker only there; never on the Mac): wheel from a git ref, rpmbuild in fedora,
 # then in a fresh container: rpm -i (refused without python3-cryptography first), lpc --version, logicpacks --version, rpm -V, rpm -e
-install/distros/rpm/build_rpm.sh t430 --ref lpc/main --out dist-rpm [--fedora 43] [--also rockylinux/rockylinux:10]
+install/distros/rpm/build_rpm.sh box --ref lpc/main --out dist-rpm [--fedora 43] [--also rockylinux/rockylinux:10]
 ```
 
 Pre-releases map to rpm order: `1.0.48rc1` becomes `1.0.48~rc1`, `.dev3` becomes `~dev3`, `.post1` becomes `^post1`.
