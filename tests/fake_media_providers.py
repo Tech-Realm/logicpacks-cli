@@ -6,6 +6,12 @@
 Bases: http://127.0.0.1:<port>/openai/v1, /google/v1beta, /replicate/v1, /fal. Point lp/m70 at them with LP_OWN_BASE_<PROVIDER>.
 Each checks its auth header against KEYS and answers 401 with the key in the text (the clients must take it out before showing it).
 Prompts with "REFUSE" are refused (400), "FAIL" makes the job fail, "SLOW" keeps a job running for 3 looks. SEEN keeps every request.
+
+The lp/mediaprov own-key and local providers are here too, one fake per protocol, under /mp/<provider>:
+bfl, ideogram, kling, luma, minimax, recraft, runway, stability, plus local ComfyUI (/mp/comfyui) and A1111 (/mp/a1111).
+srv.mediaprov_env() gives their LP_MEDIAPROV_*_BASE / LP_COMFYUI_URL / LP_A1111_URL and MP_KEYS under the real key names.
+Their results are public files at http://localhost:<port>/mpfiles/... (another origin than the API, so no key may go
+there: a keyed download answers 400). Images are PNG MP_IMAGE_WH; videos are real MP4 headers MP_VIDEO (w, h, seconds).
 """
 import base64
 import json
@@ -30,6 +36,33 @@ def png(w=8, h=6, rgb=(200, 60, 40)):
 
 JPG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + b"\x00" * 64 + b"\xff\xd9"
 MP4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00\x00\x00\x08free" + b"\x00" * 256
+
+# ------------------------------------------------------------------ lp/mediaprov providers (made-up test values)
+MP_KEYS = {"bfl": "bfl-test-0123456789abcdef", "ideogram": "ideo-test-0123456789abcdef",  # lp-scan: allow (made-up test value)
+           "kling": ("ak-test-0123456789abcdef", "sk-test-0123456789abcdef"), "luma": "luma-test-0123456789abcdef",  # lp-scan: allow (made-up test value)
+           "minimax": "mm-test-0123456789abcdef", "recraft": "rc-test-0123456789abcdef",
+           "runway": "rw-test-0123456789abcdef", "stability": "sk-st-test-0123456789abcdef"}  # lp-scan: allow (made-up test value)
+MP_ENV_KEYS = {"bfl": "BFL_API_KEY", "ideogram": "IDEOGRAM_API_KEY", "luma": "LUMAAI_API_KEY",
+               "minimax": "MINIMAX_API_KEY", "recraft": "RECRAFT_API_TOKEN", "runway": "RUNWAYML_API_SECRET",
+               "stability": "STABILITY_API_KEY"}
+MP_IMAGE_WH = (64, 48)
+MP_VIDEO = (1280, 720, 5.0)
+
+
+def _box(typ, payload):
+    return struct.pack(">I", 8 + len(payload)) + typ + payload
+
+
+def mp4(w=1280, h=720, seconds=5.0):
+    """A small MP4 whose moov says its size and length (mvhd + one video trak/tkhd), like a real result file."""
+    matrix = struct.pack(">9I", 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
+    scale = 1000
+    mvhd = _box(b"mvhd", b"\x00\x00\x00\x00" + struct.pack(">IIII", 0, 0, scale, int(seconds * scale)) +
+                struct.pack(">IH", 0x10000, 0x100) + b"\x00" * 10 + matrix + b"\x00" * 24 + struct.pack(">I", 2))
+    tkhd = _box(b"tkhd", b"\x00\x00\x00\x07" + struct.pack(">IIIII", 0, 0, 1, 0, int(seconds * scale)) + b"\x00" * 8 +
+                struct.pack(">HHHH", 0, 0, 0, 0) + matrix + struct.pack(">II", w << 16, h << 16))
+    return (_box(b"ftyp", b"mp42\x00\x00\x00\x00mp42isom") + _box(b"moov", mvhd + _box(b"trak", tkhd)) +
+            _box(b"mdat", b"\x00" * 64))
 
 
 class Seen(list):
@@ -132,6 +165,10 @@ def make_handler(st):
                 if path.endswith(".jpg"):
                     return self._send(200, JPG, "image/jpeg")
                 return self._send(200, png(), "image/png")
+            if path.startswith("/mpfiles/"):       # lp/mediaprov results, public (no key may come here)
+                return self._mp_file(path)
+            if path.startswith("/mp/"):
+                return self._mp(method, path, body, raw)
             if path == "/redirect/file.png":
                 return self._send(302, b"", "text/plain", {"Location": self._host() + "/files/moved.png"})
             prov = path.split("/")[1] if path.count("/") >= 1 else ""
@@ -244,6 +281,199 @@ def make_handler(st):
                     return self._send(200, {"video": {"url": self._host() + "/files/%s.mp4" % jid}})
                 return self._send(200, {"images": [{"url": self._host() + "/files/%s.jpg" % jid, "content_type": "image/jpeg"}]})
             self._send(404, {"detail": "unknown path " + path})
+
+        # ---------------------------------------------------------- lp/mediaprov providers
+        def _mp_file(self, path):
+            if self.headers.get("Authorization") or self.headers.get("x-key") or self.headers.get("Api-Key"):
+                return self._send(400, {"error": "a key was sent to a public file address"})
+            if path.endswith(".mp4"):
+                return self._send(200, mp4(*MP_VIDEO), "video/mp4")
+            return self._send(200, png(*MP_IMAGE_WH), "image/png")
+
+        def _mp_url(self, name):
+            return "http://localhost:%d/mpfiles/%s" % (self.server.server_address[1], name)
+
+        def _mp_api(self, pid):
+            return "http://127.0.0.1:%d/mp/%s" % (self.server.server_address[1], pid)
+
+        def _mp_auth(self, pid):
+            if pid in ("comfyui", "a1111"):
+                return True
+            if pid == "bfl":
+                got = self.headers.get("x-key") or ""
+                ok = got == MP_KEYS["bfl"]
+            elif pid == "ideogram":
+                got = self.headers.get("Api-Key") or ""
+                ok = got == MP_KEYS["ideogram"]
+            elif pid == "kling":                   # a fresh JWT per request (header.payload.signature)
+                got = (self.headers.get("Authorization") or "")[len("Bearer "):]
+                ok = got.count(".") == 2
+            else:
+                got = (self.headers.get("Authorization") or "")[len("Bearer "):]
+                ok = got == MP_KEYS[pid]
+            if not ok:
+                self._send(401, {"message": "Invalid API key: %s" % got, "detail": "Invalid API key: %s" % got,
+                                 "code": 1001, "base_resp": {"status_code": 1004, "status_msg": "bad key %s" % got}})
+            return ok
+
+        def _mp(self, method, path, body, raw):
+            parts = path.split("/", 3)             # "", "mp", pid, rest
+            pid = parts[2] if len(parts) > 2 else ""
+            rest = "/" + (parts[3] if len(parts) > 3 else "")
+            fn = getattr(self, "mp_" + pid, None)
+            if fn is None:
+                return self._send(404, {"error": "no such provider"})
+            if not self._mp_auth(pid):
+                return
+            prompt = str(body.get("prompt") or ((body.get("input") or {}) if isinstance(body.get("input"), dict) else {}).get("prompt")
+                         or raw.decode("latin-1"))
+            if method == "POST" and "REFUSE" in prompt:
+                return self._send(400, {"message": "Prompt blocked by the safety filter (moderation)",
+                                        "detail": "Prompt blocked by the safety filter (moderation)", "code": 1301,
+                                        "base_resp": {"status_code": 1026, "status_msg": "sensitive content"}})
+            fn(method, rest, body, raw, prompt)
+
+        def mp_bfl(self, method, rest, body, raw, prompt):
+            if method == "POST" and rest.startswith("/v1/") and rest != "/v1/get_result":
+                jid = st.new("image", prompt)
+                return self._send(200, {"id": "bfl-" + jid, "polling_url": self._mp_api("bfl") + "/v1/get_result?id=bfl-" + jid})
+            if method == "GET" and rest == "/v1/get_result":
+                jid = self.path.split("id=", 1)[-1].replace("bfl-", "")
+                s, j = st.look(jid)
+                if s is None:
+                    return self._send(200, {"status": "Task not found"})
+                if s == "making":
+                    return self._send(200, {"status": "Pending"})
+                if s == "failed":
+                    return self._send(200, {"status": "Error", "details": "the model could not finish"})
+                return self._send(200, {"status": "Ready", "result": {"sample": self._mp_url("bfl-%s.png" % jid)}})
+            self._send(404, {"detail": "Not Found"})
+
+        def mp_ideogram(self, method, rest, body, raw, prompt):
+            if method == "POST" and rest == "/v1/ideogram-v3/generate":
+                return self._send(200, {"created": "2027-01-01T00:00:00Z", "data": [
+                    {"url": self._mp_url("ideogram-1.png"), "is_image_safe": True, "resolution": "1024x1024", "seed": 7,
+                     "style_type": "GENERAL", "prompt": "a red fox"}]})
+            self._send(404, {"detail": "Not Found"})
+
+        def mp_kling(self, method, rest, body, raw, prompt):
+            if method == "POST" and rest in ("/v1/videos/text2video", "/v1/videos/image2video"):
+                jid = st.new("video", prompt)
+                return self._send(200, {"code": 0, "message": "SUCCEED", "data": {"task_id": "kt-" + jid, "task_status": "submitted"}})
+            if method == "GET" and rest.startswith("/v1/videos/"):
+                jid = rest.rsplit("/", 1)[-1].replace("kt-", "")
+                s, j = st.look(jid)
+                if s is None:
+                    return self._send(404, {"code": 1203, "message": "task not found"})
+                d = {"task_id": "kt-" + jid, "task_status": {"making": "processing", "failed": "failed", "done": "succeed"}[s]}
+                if s == "failed":
+                    d["task_status_msg"] = "the video could not be made"
+                if s == "done":
+                    d["task_result"] = {"videos": [{"id": "v1", "url": self._mp_url("kling-%s.mp4" % jid), "duration": "5.1"}]}
+                return self._send(200, {"code": 0, "message": "SUCCEED", "data": d})
+            self._send(404, {"code": 1200, "message": "not found"})
+
+        def mp_luma(self, method, rest, body, raw, prompt):
+            if method == "POST" and rest in ("/generations", "/generations/image"):
+                jid = st.new("image" if rest.endswith("/image") else "video", prompt)
+                return self._send(201, {"id": "lu-" + jid, "state": "queued"})
+            if method == "GET" and rest.startswith("/generations/"):
+                jid = rest.rsplit("/", 1)[-1].replace("lu-", "")
+                s, j = st.look(jid)
+                if s is None:
+                    return self._send(404, {"detail": "Generation not found"})
+                if s == "making":
+                    return self._send(200, {"id": "lu-" + jid, "state": "dreaming"})
+                if s == "failed":
+                    return self._send(200, {"id": "lu-" + jid, "state": "failed", "failure_reason": "the model could not finish"})
+                ext = "mp4" if j["kind"] == "video" else "png"
+                return self._send(200, {"id": "lu-" + jid, "state": "completed",
+                                        "assets": {j["kind"]: self._mp_url("luma-%s.%s" % (jid, ext))}})
+            self._send(404, {"detail": "Not Found"})
+
+        def mp_minimax(self, method, rest, body, raw, prompt):
+            ok = {"status_code": 0, "status_msg": "success"}
+            if method == "POST" and rest == "/v1/video_generation":
+                jid = st.new("video", prompt)
+                return self._send(200, {"task_id": "mm-" + jid, "base_resp": ok})
+            if method == "GET" and rest == "/v1/query/video_generation":
+                jid = self.path.split("task_id=", 1)[-1].replace("mm-", "")
+                s, j = st.look(jid)
+                if s is None:
+                    return self._send(200, {"base_resp": {"status_code": 2013, "status_msg": "no such task"}})
+                if s == "making":
+                    return self._send(200, {"task_id": "mm-" + jid, "status": "Processing", "base_resp": ok})
+                if s == "failed":
+                    return self._send(200, {"task_id": "mm-" + jid, "status": "Fail", "base_resp": ok})
+                return self._send(200, {"task_id": "mm-" + jid, "status": "Success", "file_id": "file-" + jid,
+                                        "video_width": 1366, "video_height": 768, "base_resp": ok})
+            if method == "GET" and rest == "/v1/files/retrieve":
+                fid = self.path.split("file_id=", 1)[-1]
+                return self._send(200, {"file": {"file_id": fid, "download_url": self._mp_url("minimax-%s.mp4" % fid)},
+                                        "base_resp": ok})
+            self._send(404, {"base_resp": {"status_code": 404, "status_msg": "not found"}})
+
+        def mp_recraft(self, method, rest, body, raw, prompt):
+            if method == "POST" and rest == "/images/generations":
+                return self._send(200, {"created": 1, "data": [{"url": self._mp_url("recraft-1.png"), "image_id": "rc-img-1"}]})
+            self._send(404, {"code": "not_found", "message": "Not Found"})
+
+        def mp_runway(self, method, rest, body, raw, prompt):
+            if method == "POST" and rest in ("/text_to_image", "/image_to_video"):
+                jid = st.new("image" if rest == "/text_to_image" else "video", prompt)
+                return self._send(200, {"id": "rw-" + jid})
+            if method == "GET" and rest.startswith("/tasks/"):
+                jid = rest.rsplit("/", 1)[-1].replace("rw-", "")
+                s, j = st.look(jid)
+                if s is None:
+                    return self._send(404, {"error": "Task not found"})
+                if s == "making":
+                    return self._send(200, {"id": "rw-" + jid, "status": "RUNNING"})
+                if s == "failed":
+                    return self._send(200, {"id": "rw-" + jid, "status": "FAILED", "failure": "the model could not finish"})
+                ext = "mp4" if j["kind"] == "video" else "png"
+                return self._send(200, {"id": "rw-" + jid, "status": "SUCCEEDED", "output": [self._mp_url("runway-%s.%s" % (jid, ext))]})
+            self._send(404, {"error": "Not Found"})
+
+        def mp_stability(self, method, rest, body, raw, prompt):
+            if method == "POST" and rest.startswith("/v2beta/stable-image/generate/"):
+                jid = st.new("image", prompt)
+                return self._send(200, png(*MP_IMAGE_WH), "image/png", {"x-request-id": "st-" + jid, "finish-reason": "SUCCESS"})
+            self._send(404, {"name": "not_found", "errors": ["Not Found"]})
+
+        def mp_comfyui(self, method, rest, body, raw, prompt):
+            if method == "GET" and rest == "/object_info/CheckpointLoaderSimple":
+                return self._send(200, {"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["sdxl_base.safetensors"]]}}}})
+            if method == "GET" and rest == "/system_stats":
+                return self._send(200, {"system": {"os": "posix"}, "devices": []})
+            if method == "POST" and rest == "/prompt":
+                wf = body.get("prompt") if isinstance(body.get("prompt"), dict) else {}
+                video = any("video" in str(n.get("class_type", "")).lower() for n in wf.values() if isinstance(n, dict))
+                jid = st.new("video" if video else "image", json.dumps(wf))
+                return self._send(200, {"prompt_id": "cf-" + jid, "number": 1})
+            if method == "GET" and rest.startswith("/history/"):
+                jid = rest.rsplit("/", 1)[-1].replace("cf-", "")
+                s, j = st.look(jid)
+                if s is None or s == "making":
+                    return self._send(200, {})
+                if s == "failed":
+                    return self._send(200, {"cf-" + jid: {"status": {"status_str": "error", "completed": False}, "outputs": {}}})
+                out = {"videos": [{"filename": "cf-%s.mp4" % jid, "subfolder": "", "type": "output"}]} if j["kind"] == "video" \
+                    else {"images": [{"filename": "cf-%s.png" % jid, "subfolder": "", "type": "output"}]}
+                return self._send(200, {"cf-" + jid: {"status": {"status_str": "success", "completed": True}, "outputs": {"9": out}}})
+            if method == "GET" and rest == "/view":
+                if ".mp4" in self.path:
+                    return self._send(200, mp4(*MP_VIDEO), "video/mp4")
+                return self._send(200, png(*MP_IMAGE_WH), "image/png")
+            self._send(404, {"error": "not found"})
+
+        def mp_a1111(self, method, rest, body, raw, prompt):
+            if method == "GET" and rest == "/sdapi/v1/sd-models":
+                return self._send(200, [{"title": "v1-5-pruned-emaonly.safetensors [6ce0161689]", "model_name": "v1-5-pruned-emaonly",
+                                         "filename": "/models/v1-5-pruned-emaonly.safetensors"}])
+            if method == "POST" and rest == "/sdapi/v1/txt2img":
+                return self._send(200, {"images": [base64.b64encode(png(*MP_IMAGE_WH)).decode()], "parameters": {}, "info": "{}"})
+            self._send(404, {"detail": "Not Found"})
     return H
 
 
@@ -268,6 +498,18 @@ class Fake:
         e = {"LP_OWN_BASE_%s" % p.upper(): self.base(p) for p in KEYS}
         if keys:
             e.update({"OPENAI_API_KEY": KEYS["openai"], "GEMINI_API_KEY": KEYS["google"], "REPLICATE_API_TOKEN": KEYS["replicate"], "FAL_KEY": KEYS["fal"]})
+        return e
+
+    def mediaprov_base(self, pid):
+        return "http://127.0.0.1:%d/mp/%s" % (self.port, pid)
+
+    def mediaprov_env(self, keys=True):
+        """Env for lp/mediaprov against these fakes: every provider base, both local servers, and (keys=True) the keys."""
+        e = {"LP_MEDIAPROV_%s_BASE" % p.upper(): self.mediaprov_base(p) for p in MP_KEYS}
+        e.update({"LP_COMFYUI_URL": self.mediaprov_base("comfyui"), "LP_A1111_URL": self.mediaprov_base("a1111")})
+        if keys:
+            e.update({MP_ENV_KEYS[p]: MP_KEYS[p] for p in MP_ENV_KEYS})
+            e.update({"KLING_ACCESS_KEY": MP_KEYS["kling"][0], "KLING_SECRET_KEY": MP_KEYS["kling"][1]})
         return e
 
     @property

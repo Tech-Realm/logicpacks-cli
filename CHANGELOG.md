@@ -5,6 +5,10 @@ All notable changes to the LogicPacks CLI (`lp` / `logicpacks`) and LogicPacks k
 
 **Release policy:** Releases are batched, each with notes here.
 
+## 1.1.2 (unreleased)
+
+- `lpc gen` now exits 4 (`api_unavailable`) when you are signed in and the LogicPacks API is unreachable; it was 3. The message says credits are off for now and names `lpc keys add <provider>` for your own key. Scripts that check the exit code may need an update.
+
 ## 1.1.1 (2027-01-02)
 
 - `lpc gpu` rents on RunPod, Lambda, TensorDock and Modal too, with your own key or token (`--provider`, or the cheapest ready one), next to Vast.ai and LogicPacks credits. `lpc connect runpod|lambda|tensordock` stores the key in the local key store, never printed. RunPod, Lambda and TensorDock have no idle stop on the box: they stop at `--hours`, and `lpc gpu ls` stops a rental that is past its deadline and finds boxes this computer lost track of.

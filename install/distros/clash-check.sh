@@ -8,8 +8,8 @@
 #
 # Standalone: sh clash-check.sh [--path PATHLIST] [--json]
 #   exit 0 = the lpc that runs is LogicPacks, 1 = another lpc runs first (named on stderr), 2 = no lpc on that PATH,
-#   3 = usage error. It never runs any lpc: it reads each file and calls it LogicPacks when it mentions logicpacks
-#   (the uv/pipx launchers and the distro wrappers all do; the printer tool does not).
+#   3 = usage error. It never runs any lpc: it reads each file and calls it LogicPacks when it mentions logicpacks or
+#   lp.lpc.main (uv/pipx/pip launchers and the distro wrappers all do; the printer tool does not).
 
 # >>> lpc-clash-check (copied from install/distros/clash-check.sh by install/distros/meta.py; edit it there)
 lpc_clash_check() {
@@ -31,7 +31,7 @@ lpc_clash_check() {
         [ -n "$_lcc_r" ] || _lcc_r=$_lcc_f
         case "$_lcc_seen" in *" $_lcc_r "*) continue ;; esac
         _lcc_seen="$_lcc_seen$_lcc_r "
-        if grep -qi logicpacks "$_lcc_r" 2>/dev/null; then
+        if grep -qiE 'logicpacks|lp[.]lpc[.]main' "$_lcc_r" 2>/dev/null; then
             [ -n "$LPC_CLASH_FIRST" ] || { LPC_CLASH_FIRST=$_lcc_f; _lcc_rc=0; }
         else
             LPC_CLASH_OTHERS="$LPC_CLASH_OTHERS${LPC_CLASH_OTHERS:+ }$_lcc_f"
@@ -80,6 +80,8 @@ _lcc_main() {
     return $_rc
 }
 
+# Run as a script (also under another name ending in clash-check.sh: the smoke matrix copies it to
+# /tmp/lpc-clash-check.sh, which printed nothing while this matched only the exact name). Sourced, it only defines.
 case "${0##*/}" in
-    clash-check.sh) _lcc_main "$@"; exit $? ;;
+    *clash-check.sh|*clash-check) _lcc_main "$@"; exit $? ;;
 esac

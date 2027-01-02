@@ -13,6 +13,8 @@ One package (`logicpacks` on PyPI: the `lpc` and `logicpacks` commands), many wa
 | `completions/` | shell completions + `docs/lpc/man/lpc.1`, generated from one table (`completions/gen.py`) |
 | `integrations/` | "Open with LogicPacks" for Explorer, Finder and Linux file managers |
 | `smoke/` | cross-distro install smoke (docker, T430 only) |
+| `matrix/` | build + install matrix on a Linux docker host: deb install/refuse, makepkg of both PKGBUILDs, `nix build`; `table.py` writes the release table (`docs/release/DISTRO-BUILDS-*.md`) |
+| `repo/` | self-hosted signed apt + dnf repository kit (apt-ftparchive / createrepo_c), client setup, `KEYS.md`, store push runbook |
 
 ## One metadata source: `meta.json`
 

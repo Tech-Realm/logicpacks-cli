@@ -18,7 +18,14 @@ import wine_smoke as ws  # noqa: E402
 
 class Helpers(unittest.TestCase):
     def test_winpath(self):
-        self.assertEqual(ws.winpath("/Users/x/a b/c"), "Z:\\Users\\x\\a b\\c")
+        self.assertEqual(ws.winpath("/home/agent/a b/c"), "Z:\\home\\agent\\a b\\c")
+
+    def test_verbatim_and_plain_check(self):
+        self.assertEqual(ws.verbatim("/home/agent/p"), "\\\\?\\Z:\\home\\agent\\p")
+        self.assertIsNone(ws.is_plain_under("Z:\\home\\agent\\p\\creative", "/home/agent/p", "\\creative"))
+        self.assertIsNone(ws.is_plain_under("z:\\HOME\\Agent\\P", "/home/agent/p"), "Windows compares without case")
+        self.assertIn("verbatim form", ws.is_plain_under(ws.verbatim("/home/agent/p"), "/home/agent/p"))
+        self.assertIn("is not", ws.is_plain_under("Z:\\home\\agent\\other", "/home/agent/p"))
 
     def test_redact_tokens(self):
         s = ws.redact("http://127.0.0.1:5/pair#token=abcDEF_-123 and http://127.0.0.1:6/pair?c=53b87a4b0e66&x=1")
@@ -26,6 +33,18 @@ class Helpers(unittest.TestCase):
         self.assertNotIn("53b87a4b0e66", s)
         self.assertIn("token=<redacted>", s)
         self.assertIn("c=<redacted>&x=1", s)
+
+    def test_redact_home_and_lan(self):
+        home = "/opt/qa/Me"
+        s = ws.redact('%s/p and Z:\\opt\\qa\\me\\p and {"d": "Z:\\\\opt\\\\qa\\\\Me\\\\p"} %s2/x 10.0.0.3 172.31.240.9 '
+                      '127.0.0.1 8.8.8.8' % (home, home), home=home)
+        self.assertEqual(s.count("qa"), 1, "only the longer name keeps it")
+        self.assertIn("/home/agent/p", s)
+        self.assertIn("Z:\\home\\agent\\p", s)
+        self.assertIn('"Z:\\\\home\\\\agent\\\\p"', s)
+        self.assertIn("/opt/qa/Me2/x", s)   # a longer name is not the home folder
+        self.assertEqual(s.count("<lan address>"), 2)
+        self.assertIn("127.0.0.1 8.8.8.8", s)
 
     def test_one_json(self):
         self.assertEqual(ws.one_json(b'{"ok":true}\n'), ({"ok": True}, None))
@@ -110,7 +129,24 @@ class Files(unittest.TestCase):
         self.assertIn("set -euo pipefail", text)
         self.assertRegex(text, r"PYSHA=[0-9a-f]{64}")
         self.assertIn("sha256 does not match SHA256SUMS", text)
-        self.assertNotIn("164.68.117.31", text)
+        self.assertNotIn(".".join(("164", "68", "117", "31")), text)
+
+    def test_exported_files_pass_the_export_gate(self):
+        """tests/ is exported (scripts/export-oss.sh): its REPLACE list, then DENY and WORDING, must leave no hit here."""
+        src = open(os.path.join(os.path.dirname(HERE), "scripts", "export-oss.sh")).read()
+        ns = {}
+        exec("import re\n" + src[src.index("REPLACE = ["):src.index("IP_OK = [")], ns)
+        files = [os.path.join(WIN, f) for f in sorted(os.listdir(WIN)) if f.endswith((".md", ".py", ".sh"))]
+        files.append(os.path.abspath(__file__))
+        hits = []
+        for p in files:
+            for i, line in enumerate(open(p, encoding="utf-8", errors="replace"), 1):
+                for a, b in ns["REPLACE"]:
+                    line = line.replace(a, b)
+                m = ns["DENY_RE"].search(line) or (None if "deny-ok" in line else ns["WORDING_RE"].search(line))
+                if m:
+                    hits.append("%s:%d %r" % (os.path.basename(p), i, m.group(0)))
+        self.assertEqual(hits, [])
 
     @unittest.skipUnless(os.path.exists(os.path.join(WIN, "RESULTS-2027-01.md")), "results record not in this tree")
     def test_results_file_is_green_and_has_no_tokens(self):

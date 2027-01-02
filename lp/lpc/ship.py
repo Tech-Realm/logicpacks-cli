@@ -234,6 +234,8 @@ def _wrangler(args, acc, cwd=None, what="wrangler"):
 
 def deploy_pages(root, info, name, branch, out):
     from lp import deploy as D
+    from . import preview   # the branch reaches wrangler's argv (cmd.exe on Windows): the same A-Z a-z 0-9 . _ / - rule
+    preview.check_branch("main" if branch in D.PROD else branch)
     acc = conn.cf_account()
     built = D.build_frontend(info["fe"], None)
     proj = pages_project(acc, name)

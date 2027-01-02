@@ -54,7 +54,7 @@ lpc_clash_check() {
         [ -n "$_lcc_r" ] || _lcc_r=$_lcc_f
         case "$_lcc_seen" in *" $_lcc_r "*) continue ;; esac
         _lcc_seen="$_lcc_seen$_lcc_r "
-        if grep -qi logicpacks "$_lcc_r" 2>/dev/null; then
+        if grep -qiE 'logicpacks|lp[.]lpc[.]main' "$_lcc_r" 2>/dev/null; then
             [ -n "$LPC_CLASH_FIRST" ] || { LPC_CLASH_FIRST=$_lcc_f; _lcc_rc=0; }
         else
             LPC_CLASH_OTHERS="$LPC_CLASH_OTHERS${LPC_CLASH_OTHERS:+ }$_lcc_f"

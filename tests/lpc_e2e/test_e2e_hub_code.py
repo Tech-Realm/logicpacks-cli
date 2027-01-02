@@ -602,8 +602,9 @@ class FakeOnlyCases:
         w = self.w
         a, _ = w.json("code", ".", "--no-open", cwd=w.proj)
         h, _ = w.json(".", "--no-open", cwd=w.proj)
-        s, _ = w.json("stop", w.proj, "--kind", "hub")    # the hub is per user, not per folder: nothing for DIR
-        self.assertEqual(s["stopped"], [])
+        s, _ = w.json("stop", w.proj, "--kind", "hub", rc=2)   # the hub is per user, not per folder: usage, add --all
+        self.assertEqual(s["error"]["code"], "usage")
+        self.assertIn("--all", s["error"]["hint"])
         self.assertTrue(_alive(h["pid"]))
         s, _ = w.json("stop", "--all", "--kind", "hub")
         self.assertEqual([x["kind"] for x in s["stopped"]], ["hub"])

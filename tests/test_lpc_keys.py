@@ -1,4 +1,4 @@
-"""lpc keys own add|ls|rm|providers: own provider keys in this computer's vault. No network, no real key, no LogicPacks API.
+"""lpc keys add|ls|rm|providers: own provider keys in this computer's vault. No network, no real key, no LogicPacks API.
 
 Every test has its own LP_HOME with a file-backed vault master (LP_MASTER_BACKEND=file): the OS keychain is never touched.
 Unit tests call lp.lpc.main in-process; the E2E class runs `python -m lp.lpc.main keys ...` as a real command.
@@ -16,6 +16,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
 os.environ["LP_MASTER_BACKEND"] = "file"
 
 from lp.lpc import account, cmd_keys  # noqa: E402
@@ -210,7 +211,7 @@ class KeysUnit(Base):
         from lp.lpc import spec
         self.assertEqual(spec.get("keys")["usage"], cmd_keys.SPEC["usage"])
         with open(os.path.join(ROOT, "lp", "lpc", "llms.txt"), encoding="utf-8") as f:
-            self.assertIn("lpc keys own", f.read())
+            self.assertIn("lpc keys add PROVIDER", f.read())
 
 
 class KeysE2E(Base):
@@ -258,6 +259,146 @@ class KeysE2E(Base):
         rc, o, e = self.run_lpc("agent-help", "--json")
         self.assertEqual(rc, 0, e)
         self.assertIn("keys", o)
+
+
+class Hints(Base):
+    """Every lpc hint that tells people to add a key names `lpc keys add <provider>` (the canonical form since 1.1.1;
+    `lpc keys own add` still works but no hint names it) with a provider lpc knows."""
+    HINT = __import__("re").compile(r"lpc keys add ([a-z|]+)")
+
+    def providers_in(self, text):
+        found = [p for m in self.HINT.finditer(text) for p in m.group(1).split("|")]
+        self.assertTrue(found, text)
+        for p in found:
+            self.assertIn(cmd_keys.canon(p), cmd_keys.providers(), "%r in: %s" % (p, text))
+        return found
+
+    def test_no_old_hint_left_in_lpc(self):
+        import re
+        bad = []
+        for top in (os.path.join(ROOT, "lp", "lpc"), os.path.join(ROOT, "docs", "lpc")):
+            for root, _d, files in os.walk(top):
+                for f in files:
+                    if f.endswith((".py", ".md", ".txt", ".html", ".js")):
+                        with open(os.path.join(root, f), encoding="utf-8", errors="replace") as fh:
+                            for i, line in enumerate(fh, 1):
+                                if re.search(r"\blp keys add\b", line):
+                                    bad.append("%s:%d" % (os.path.relpath(os.path.join(root, f), ROOT), i))
+        self.assertEqual(bad, [])
+
+    def test_account_why_names_lpc_keys_own(self):
+        for feature, want in (("image", "replicate"), ("chat", "openai")):
+            why = account.credentials(feature).why
+            self.assertIn(want, self.providers_in(why), why)
+            self.assertNotIn("lp keys add", why)
+        for feature, want in (("gpu", "lpc connect vast"),):      # a GPU key is connected, not added (1.1.1 wording)
+            why = account.credentials(feature).why
+            self.assertIn(want, why)
+            self.assertNotIn("lp keys add", why)
+
+    def test_gen_hints(self):
+        from lp.lpc import cmd_gen
+        with mock.patch.object(cmd_gen, "_credentials", return_value=None), \
+                mock.patch.object(cmd_gen, "gateway_models", return_value=[]):
+            with self.assertRaises(LpError) as c:
+                cmd_gen.pick("image")
+        self.assertEqual(set(self.providers_in(str(c.exception))), {"openai", "google", "replicate", "fal"})
+        rc, d, _ = self.js("gen", "image", "x")
+        self.assertEqual((rc, d["error"]["code"]), (3, "not_signed_in"))
+        self.providers_in(d["error"]["hint"])
+        rc, o, _ = self.lpc("gen", "image", "--models", "--own")
+        self.assertEqual(rc, 0)
+        self.providers_in(o)
+
+    def test_doctor_hints(self):
+        from lp.lpc import api, cmd_doctor
+        with mock.patch.object(api, "state", return_value={"api": False, "base": "x", "signed_in": False}):
+            rows = {n: (ok, d) for g, n, ok, d in cmd_doctor.checks() if g in ("keys", "logicpacks")}
+        self.assertEqual(rows["VAST_API_KEY"], (False, "not set (lpc keys add vast)"))
+        self.assertEqual(rows["signed in"][1], "no (lpc login)")
+        for k in cmd_doctor.PROVIDER_KEYS:
+            self.assertIn("(lpc ", rows[k][1], k)
+            if "keys add" in rows[k][1]:
+                p = self.providers_in(rows[k][1])[0]
+                self.assertIn(k, (cmd_keys.providers()[cmd_keys.canon(p)]["vault"], "GOOGLE_API_KEY"))
+
+
+class KeysGenE2E(Base):
+    """The real commands end to end: add -> ls --json never shows the value -> doctor sees it -> lpc gen image runs on it
+    (stand-in OpenAI, tests/fake_media_providers.py, checks the Bearer key) -> rm -> gen has no key again and says how to add one."""
+
+    @classmethod
+    def setUpClass(cls):
+        from fake_media_providers import Fake
+        cls.fake = Fake().start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.fake.stop()
+
+    def run_lpc(self, *argv, stdin=""):
+        env = {k: v for k, v in os.environ.items() if k not in PROVIDER_ENV and k not in ("GOOGLE_API_KEY", "FAL_API_KEY", "REPLICATE_API_KEY")}
+        env.update(self.fake.env(keys=False), PYTHONPATH=ROOT, LP_OWN_TICK="0.01", LPC_NO_BROWSER="1")
+        feed = {"input": stdin} if stdin else {"stdin": subprocess.DEVNULL}
+        r = subprocess.run([sys.executable, "-m", "lp.lpc.main"] + list(argv), capture_output=True, text=True,
+                           env=env, cwd=self.t, timeout=90, **feed)
+        return r.returncode, r.stdout, r.stderr
+
+    def test_add_ls_gen_rm(self):
+        from fake_media_providers import KEYS
+        k = KEYS["openai"]          # made-up value the stand-in accepts
+        seen = []
+
+        def lpc(*argv, stdin=""):
+            rc, o, e = self.run_lpc(*argv, stdin=stdin)
+            seen.append(o + e)
+            return rc, o, e
+
+        rc, o, e = lpc("gen", "image", "a red fox", "--own", "--json")          # no key yet
+        self.assertNotEqual(rc, 0, o)
+        self.assertIn("lpc keys add", o + e)
+
+        rc, o, e = lpc("keys", "own", "add", "openai", "--stdin", "--no-check", "--json", stdin=k + "\n")
+        self.assertEqual(rc, 0, e)
+        self.assertEqual(json.loads(o)["vault_name"], "OPENAI_API_KEY")
+
+        rc, o, e = lpc("keys", "own", "ls", "--json")
+        self.assertEqual(rc, 0, e)
+        d = json.loads(o)
+        self.assertEqual([(r["provider"], r["vault_name"]) for r in d["keys"]], [("openai", "OPENAI_API_KEY")])
+        self.assertTrue(d["keys"][0]["hint"])
+        self.assertNotIn(k, o + e)
+        self.assertNotIn(k[6:-4], o + e, "not even a long slice of the value")
+
+        rc, o, e = lpc("doctor", "--json")
+        rows = {c["name"]: c for c in json.loads(o)["checks"]}
+        self.assertEqual((rows["OPENAI_API_KEY"]["ok"], rows["OPENAI_API_KEY"]["detail"]), (True, "set (vault)"))
+
+        del self.fake.seen[:]
+        out_png = os.path.join(self.t, "fox.png")
+        rc, o, e = lpc("gen", "image", "a red fox", "-o", out_png, "--json")
+        self.assertEqual(rc, 0, o + e)
+        d = json.loads(o)
+        self.assertEqual((d["own_key"], d["provider"], d["credits"]), (True, "openai", 0))
+        self.assertTrue(d["model"].startswith("own:openai/"), d)
+        with open(out_png, "rb") as f:
+            self.assertEqual(f.read(8), b"\x89PNG\r\n\x1a\n")
+        gens = [r for r in self.fake.seen if "/images/generations" in r["path"]]
+        self.assertEqual(len(gens), 1)
+        self.assertTrue(gens[0]["auth"], "the stand-in got the vault key (it answers 401 to any other)")
+
+        rc, o, e = lpc("keys", "own", "rm", "openai", "--yes", "--json")
+        self.assertEqual((rc, json.loads(o)["removed"]), (0, "openai"))
+        rc, o, e = lpc("keys", "own", "ls", "--json")
+        self.assertEqual(json.loads(o)["keys"], [])
+        rc, o, e = lpc("gen", "image", "a red fox", "--own", "-o", os.path.join(self.t, "again.png"), "--json")
+        self.assertNotEqual(rc, 0, o)
+        self.assertFalse(os.path.exists(os.path.join(self.t, "again.png")))
+        self.assertIn("lpc keys add", o + e)
+        self.assertNotIn("lp keys add", o + e)
+        for text in seen:
+            self.assertNotIn(k, text)
+        self.assertNotIn(k, self.home_text())
 
 
 if __name__ == "__main__":

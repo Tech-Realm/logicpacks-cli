@@ -109,6 +109,7 @@ class User:
         self.name = name
         self.home = os.path.join(base, name)
         os.makedirs(self.home)
+        self.cwd = ROOT         # where lp runs; a test that must not depend on the checkout (its git, a pack there) sets its own
         self.env = dict(os.environ, LP_NO_UPDATE_CHECK="1", LP_HOME=self.home, LP_REGISTRY=registry_url, LP_MASTER_BACKEND="file",
                         LP_KEYD_PORT=str(free_port()), LP_RELAY_PORT=str(free_port()), PYTHONPATH=ROOT)
         for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"):
@@ -116,7 +117,7 @@ class User:
 
     def lp(self, *args, input=None, check=True, timeout=120):
         p = subprocess.run([sys.executable, "-m", "lp"] + list(args), env=self.env, input=input, capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=ROOT)   # lp writes UTF-8 to pipes
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=self.cwd)   # lp writes UTF-8 to pipes
         if check and p.returncode != 0:
             raise AssertionError("lp %s failed (%d):\n%s\n%s" % (" ".join(args), p.returncode, p.stdout, p.stderr))
         return p
@@ -131,7 +132,7 @@ class User:
         m, s = pty.openpty()
         env = dict(self.env, LP_NO_BROWSER="1", LP_PRESENCE_TIMEOUT=self.env.get("LP_PRESENCE_TIMEOUT") or ("60" if human else "4"))
         p = subprocess.Popen([sys.executable, "-m", "lp"] + list(args), env=env, stdin=s, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, cwd=ROOT, start_new_session=True)
+                             stderr=subprocess.PIPE, cwd=self.cwd, start_new_session=True)
         os.close(s)
         if answer:
             os.write(m, (answer + "\n").encode())

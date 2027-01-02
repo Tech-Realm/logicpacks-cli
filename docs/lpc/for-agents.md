@@ -49,7 +49,9 @@ Failure: `{"ok": false, "error": {"code": "NAME", "message": "...", "hint": "...
 | 11 | `timeout` | Timed out: retry once at most. |
 | 12 | `network` | GitHub, Cloudflare or a provider is unreachable. |
 | 13 | `forbidden` | Signed in, but this key or role may not do it. |
+| 14 | `name_clash` | Another program named lpc (the CUPS printer command) comes first in PATH: run lpc by its full path. |
 | 130 | `interrupted` | Stopped with Ctrl-C. |
+| 143 | `terminated` | Stopped from outside (SIGTERM; SIGHUP exits 129). What it started was stopped first. |
 
 ## Transcripts
 
@@ -313,6 +315,7 @@ $ lpc stop --all --json
 {
   "ok": true,
   "stopped": [],
+  "skipped": [],
   "command": "stop",
   "exit_code": 0
 }
@@ -328,13 +331,38 @@ $ lpc code --port-typo 9 --json
   "error": {
     "code": "usage",
     "message": "unknown option --port-typo",
-    "hint": "lpc code [DIR] [--no-open] [--json]"
+    "hint": "lpc code --help, or lpc agent-help"
   },
   "exit_code": 2,
   "command": "code"
 }
 [exit 2]
 ```
+
+## Recipe: rent a GPU and work on it
+
+Only when the person asked to rent: it costs money until it is stopped. Agents also need the person's one-time
+`lp machine config allow_rent true`, or renting exits 13.
+
+```sh
+lpc gpu prices RTX4090 --json                           # rents nothing: check the price per hour
+lpc gpu RTX4090 --yes --hours 2 --idle 15 --sync --json # rents, copies this folder to ~/<folder name>, no terminal
+cat .lpc/gpu.json                                       # id, ssh, remote_dir, stop, sync_cmd (GPU-ACCESS.md to read)
+```
+
+Then work on it over the `ssh` command from the answer, and sync when you need to:
+
+```sh
+lpc gpu sync ID --push --json                           # send your local edits up
+lpc gpu sync ID --pull --json                           # bring results back (sync.conflicts counts clashes)
+lpc gpu stop ID --json                                  # always stop it: brings changes back, then prints the cost
+```
+
+With `--json` and no mode flag you get `--note`: the files above and nothing copied. Secrets (`.env`, keys, `.ssh/`,
+`.logicpacks/`, token files) never leave this computer; do not pass `--with-secrets` unless the person named the file.
+A file that changed on both sides: the newer wins, the other copy is in `.lpc/conflicts/`; a file deleted on the GPU
+is moved to `.lpc/trash/` here (kept 7 days). Exit 1 from a sync means the
+copy failed and the GPU still runs: stop it. See [lpc gpu](gpu.md#what-goes-on-the-gpu).
 
 ## Calling lpc from a script
 

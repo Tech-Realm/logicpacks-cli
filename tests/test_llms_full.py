@@ -272,21 +272,43 @@ class RentGpu(Recipe):
     name = "gpu"
 
     def setup(self, w):
-        from test_lpc_gpu import FAKE_SSH, SECRET, FakeVast
+        # the provider is FakeVast; ssh and rsync are the GPU-connected kit's fakes, so `lpc gpu sync` and --sync copy real
+        # files into a local "box" folder (commands run there with sh, HOME = the box)
+        import gpulink_fakes as gf
+        from test_lpc_gpu import SECRET, FakeVast
         self.vast = FakeVast()
         w.cleanups.append(self.vast.close)
-        fs = os.path.join(w.tmp, "fake_ssh.py")
-        with open(fs, "w") as f:
-            f.write(FAKE_SSH.replace('print("ran:" + cmd)', 'print("ran:" + cmd)\nif cmd.strip().endswith("nvidia-smi"): '
-                                     'print("| NVIDIA-SMI 550.54  GPU 0: NVIDIA GeForce RTX 4090 |")'))
+        self.kit = gf.Kit(lp_home=False)
+        w.cleanups.append(self.kit.close)
+        gf.fake_key(w.env["LP_HOME"])
+        boxbin = os.path.join(w.tmp, "boxbin")
+        os.makedirs(boxbin)
+        smi = os.path.join(boxbin, "nvidia-smi")
+        with open(smi, "w") as f:
+            f.write("#!/bin/sh\necho '| NVIDIA-SMI 550.54  GPU 0: NVIDIA GeForce RTX 4090 |'\n")
+        os.chmod(smi, 0o755)
+        # the box's idle guard is "running": the guard check looks for lp-guard.sh in /proc (Linux only), so the box's grep
+        # answers yes for that one pattern and is the real grep otherwise
+        grep = os.path.join(boxbin, "grep")
+        with open(grep, "w") as f:
+            f.write('#!/bin/sh\ncase "$*" in *"[l]p-guard.sh"*) exit 0;; esac\nexec %s "$@"\n' % (shutil.which("grep") or "/usr/bin/grep"))
+        os.chmod(grep, 0o755)
+        w.env.update(self.kit.env)
         w.env.update({"LP_VAST_BASE": self.vast.url, "FAKE_VAST_URL": self.vast.url, "VAST_API_KEY": SECRET,
-                      "LPC_SSH": json.dumps([sys.executable, fs]), "FAKE_SSH_LOG": os.path.join(w.tmp, "ssh.log"),
+                      "LPC_FAKE_REMOTE_ENV": json.dumps({"PATH": boxbin + os.pathsep + w.env.get("PATH", "/usr/bin:/bin")}),
                       "LP_MACHINE_NO_REAP": "1", "LPC_GPU_POLL_S": "0.01"})
+        w.write("train.py", "print('train')\n")
+        w.write(".env", "OPENAI_API_KEY=not-a-real-key-for-the-secret-check\n")
         w.secrets.append(SECRET)
 
     def after(self, i, words, data, w):
         if data.get("id") and data.get("state") == "running":
             w.vars["id"] = data["id"]
+        if "--sync" in words:
+            # the folder is on the box, and the secret file stayed here
+            box = os.path.join(self.kit.remote_root, os.path.basename(w.cwd))
+            assert os.path.isfile(os.path.join(box, "train.py")), "--sync did not copy train.py to the box"
+            assert not os.path.exists(os.path.join(box, ".env")), "--sync copied .env to the box"
 
 
 class _Conn(Recipe):

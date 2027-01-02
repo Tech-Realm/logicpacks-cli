@@ -14,6 +14,7 @@ output, the exit codes, and what happens offline.
 | [quickstart-mac.md](quickstart-mac.md) | one-line install and first run on macOS | ready |
 | [quickstart-linux.md](quickstart-linux.md) | Ubuntu, Debian, Fedora, Arch | ready |
 | [quickstart-windows.md](quickstart-windows.md) | PowerShell, winget and scoop once they land | ready |
+| [install-linux-packages.md](install-linux-packages.md) | package managers: Homebrew now; deb, rpm, AUR, Nix, snap (Linux) and Scoop, winget, Chocolatey (Windows) coming | draft |
 
 ## Commands
 
@@ -38,7 +39,8 @@ output, the exit codes, and what happens offline.
 | [stop.md](stop.md) | `lpc stop`: stop local servers | ready |
 | [version.md](version.md) | `lpc version` | ready |
 | [agent-help.md](agent-help.md) | `lpc agent-help`, `--json`, exit codes, llms.txt for coding agents | ready |
-| [for-agents.md](for-agents.md) | driving lpc from a coding agent: --json, --no-open, no prompts, --yes only when asked | ready |
+| [keys.md](keys.md) | `lpc keys`: your own AI and provider keys in the local vault | ready |
+| [tool.md](tool.md) | `lpc tool`: one Cloudflare/GitHub tool call for the workspace agent | ready |
 
 ## Reference
 
@@ -46,7 +48,7 @@ output, the exit codes, and what happens offline.
 |---|---|---|
 | [exit-codes.md](exit-codes.md) | the one exit code table, generated from the code | ready |
 | [env.md](env.md) | every `LPC_*` and `LP_*` environment variable | ready |
-| [keys.md](keys.md) | your own AI and provider keys, and where lpc keeps them | ready |
+| [for-agents.md](for-agents.md) | driving lpc from a coding agent or CI: the contract, transcripts, snippets | ready |
 | [name-clash.md](name-clash.md) | `/usr/sbin/lpc` (the printer tool) on Linux | ready |
 | [llms-full.md](llms-full.md) | the full reference for coding agents (the long llms.txt) | ready |
 
@@ -66,6 +68,56 @@ output, the exit codes, and what happens offline.
   `{"ok": false, "error": {"code": "<name>", "message": "...", "hint": "..."}, "exit_code": N, "command": "<name>"}`.
 - Exit codes are one table for all of lpc: 0 ok, 1 error, 2 usage, 3 not_signed_in, 4 api_unavailable, 5 needs_confirm,
   6 not_found, 7 limit, 8 conflict, 9 missing_dependency, 10 unsupported, 11 timeout, 12 network, 13 forbidden,
-  130 interrupted.
+  14 name_clash, 130 interrupted, 143 terminated.
 - `lpc agent-help` prints the whole reference (`--json` for a schema). The same text ships as `llms.txt` in the package
   (`lp/lpc/llms.txt`).
+
+<!-- regen:index begin (written by scripts/lpc_regen_all.py; do not edit by hand) -->
+## Every page
+
+Generated from the folder, so a new page is never missing here. Run `python3 scripts/lpc_regen_all.py`.
+
+- [agent-help.md](agent-help.md): lpc agent-help: driving lpc from a coding agent
+- [code.md](code.md): lpc code
+- [connect.md](connect.md): lpc connect
+- [creative.md](creative.md): lpc creative
+- [deploy.md](deploy.md): lpc deploy
+- [doctor.md](doctor.md): lpc doctor
+- [env.md](env.md): lpc environment variables
+- [exit-codes.md](exit-codes.md): lpc exit codes
+- [for-agents.md](for-agents.md): lpc for coding agents
+- [gen.md](gen.md): lpc gen
+- [gpu.md](gpu.md): lpc gpu
+- [hub.md](hub.md): lpc (hub): `lpc`, `lpc .`, `lpc DIR`
+- [init.md](init.md): lpc init: get a folder ready for lpc
+- [install-linux-packages.md](install-linux-packages.md): Install lpc with a package manager (draft)
+- [jupyter-csp.md](jupyter-csp.md): Jupyter in the hub: which frame-ancestors policy (decision input for M3)
+- [keys.md](keys.md): Your own provider keys
+- [llms-full.md](llms-full.md): lpc: full reference for coding agents
+- [login.md](login.md): lpc login: sign in to your LogicPacks account
+- [mail.md](mail.md): lpc mail
+- [name-clash.md](name-clash.md): `lpc` and the printer tool `/usr/sbin/lpc`
+- [note.md](note.md): lpc note: notes in your spaces
+- [push.md](push.md): lpc push
+- [quickstart-linux.md](quickstart-linux.md): lpc quick start: Linux
+- [quickstart-mac.md](quickstart-mac.md): lpc quick start: macOS
+- [quickstart-windows.md](quickstart-windows.md): lpc quick start: Windows
+- [sdk-cookbook.md](sdk-cookbook.md): LogicPacks SDK cookbook
+- [share.md](share.md): lpc share
+- [spaces.md](spaces.md): lpc spaces: your notebooks
+- [stop.md](stop.md): lpc stop
+- [tool.md](tool.md): lpc tool (for the workspace agent)
+- [troubleshooting.md](troubleshooting.md): lpc troubleshooting
+- [update.md](update.md): lpc update
+- [version.md](version.md): lpc version
+- [recipes/01_login_and_credits.py](recipes/01_login_and_credits.py)
+- [recipes/02_open_workspace.py](recipes/02_open_workspace.py)
+- [recipes/03_image.py](recipes/03_image.py)
+- [recipes/04_video.py](recipes/04_video.py)
+- [recipes/05_gpu.py](recipes/05_gpu.py)
+- [recipes/06_deploy.py](recipes/06_deploy.py)
+- [recipes/07_push.py](recipes/07_push.py)
+- [recipes/08_spaces_and_notes.py](recipes/08_spaces_and_notes.py)
+- [recipes/09_cli_json_subprocess.py](recipes/09_cli_json_subprocess.py)
+- [man/lpc.1](man/lpc.1)
+<!-- regen:index end -->

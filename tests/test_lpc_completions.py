@@ -248,13 +248,13 @@ class Table(unittest.TestCase):
             self.assertIsNone(re.search(r"(?<![\w-])sk-[A-Za-z0-9_-]{8,}", text), "%s has an sk- key" % rel)
 
     def test_gpu_rent_options_only_without_a_subcommand(self):
-        """lpc gpu's own options are for renting; lpc gpu ls/stop/ssh/prices/connect reject them (argparse per sub)."""
+        """lpc gpu's own options are for renting; lpc gpu ls/stop/ssh/sync/prices/connect reject them (argparse per sub)."""
         g = gen.command("gpu")
         self.assertTrue(g["own_opts"])
         self.assertIn("--max-price", gen.all_flags(gen.offered_opts(g)))
         for s in g["subs"]:
             self.assertNotIn("--max-price", gen.all_flags(gen.offered_opts(g, s)), s["name"])
-        self.assertEqual(gen.usage(g), "lpc gpu [GPU | ls|stop|ssh|prices|connect]")
+        self.assertEqual(gen.usage(g), "lpc gpu [GPU | ls|stop|ssh|sync|prices|connect]")
         # the default (lpc note --space S ls) still passes the command's options down
         n = gen.command("note")
         self.assertIn("--space", gen.all_flags(gen.offered_opts(n, n["subs"][0])))

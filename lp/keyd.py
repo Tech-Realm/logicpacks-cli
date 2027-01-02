@@ -1513,16 +1513,67 @@ class RelayHandler(socketserver.StreamRequestHandler):
             pass
 
 
+_BUSY = threading.Lock()
+
+
 class TServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    """Counts the requests in flight (st.busy): an on-demand keyd stops only when none is running, and waits for the ones
+    accepted just before it stopped (their threads are daemon threads: the process exit would cut them off mid-answer)."""
     daemon_threads = True
     allow_reuse_address = not util.IS_WIN
 
+    def _count(self, n):
+        st = getattr(self, "st", None)
+        if st is None:
+            return
+        with _BUSY:
+            st.busy = getattr(st, "busy", 0) + n
+            st.last_activity = time.time()
+
     def process_request(self, request, client_address):
+        self._count(1)
         try:
-            self.st.last_activity = time.time()
-        except AttributeError:
+            return super().process_request(request, client_address)
+        except BaseException:
+            self._count(-1)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._count(-1)      # a long call (a stream longer than the idle time) counts as activity until it ends
+
+
+def idle_due(st, idle, now=None):
+    """True when an on-demand keyd may stop: nothing in flight and no request for `idle` seconds."""
+    now = time.time() if now is None else now
+    return not getattr(st, "busy", 0) and now - st.last_activity > idle
+
+
+def drain(st, secs=30.0, clock=time.time, sleep=time.sleep):
+    """Wait (up to secs) until the requests already accepted have been answered; True when none is left."""
+    end = clock() + secs
+    while getattr(st, "busy", 0) > 0:
+        if clock() >= end:
+            return False
+        sleep(0.05)
+    return True
+
+
+def close_listeners(*servers):
+    """Stop accepting and close the listening sockets (the calls already accepted keep their own sockets). Without this
+    a stopping keyd held its ports while it drained: a new keyd could not bind them and a connect hung unanswered."""
+    for s in servers:
+        try:
+            s.shutdown()         # returns at once when its loop already ended
+        except Exception:
             pass
-        return super().process_request(request, client_address)
+    for s in servers:            # closed only once none accepts any more, in the order given (the proxy last: clients
+        try:                     # probe it, so when it refuses the relay's port is free too)
+            s.server_close()
+        except Exception:
+            pass
 
 
 def _host_active():
@@ -1613,15 +1664,22 @@ def serve(proxy_port=None, relay_port=None, block=True):
         def watchdog():
             while True:
                 time.sleep(min(30, idle / 3))
-                if time.time() - st.last_activity > idle and not _host_active():
+                if idle_due(st, idle) and not _host_active():
                     util.log("keyd idle %ds: stopping (on-demand)" % idle)
                     shutdown()
                     return
         threading.Thread(target=watchdog, daemon=True).start()
     if block:
+        interrupted = False
         try:
             proxy.serve_forever()
+        except KeyboardInterrupt:
+            interrupted = True   # Ctrl+C on a foreground `lp keyd run`: exit now, do not wait for open connections
+            raise
         finally:
+            close_listeners(relay, proxy)   # free both ports first: a new keyd (restart, update) can bind them at once
+            if not interrupted:
+                drain(st)    # answer the calls accepted before the stop, then exit
             try:
                 if (util.load_json(util.path("keyd.json")) or {}).get("control") == control:
                     os.remove(util.path("keyd.json"))

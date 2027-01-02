@@ -215,6 +215,9 @@ class FakeAPI:
                 if self.path == "/v1/lpc/account":
                     if outer.mode == 200:
                         return self.js(200, {"handle": "lpqa98", "plan": "access", "credits": {"ai_usd": 3, "gpu_credits": 5}})
+                    if outer.mode == "router-offline":   # deploy/api-routing router.js / lp-edge: lpd down, registry up
+                        return self.js(503, {"error": "origin_offline", "message": "The LogicPacks API (lpd) is not answering",
+                                             "retry_after": 60, "kind": "origin_offline", "upstream": "lpd"})
                     return self.js(outer.mode, {"error": "x"})
                 if self.path == "/ai/v1/check":
                     return self.js(200, {"account": "lpqa98", "balance_usd": 1.25, "plan": "free"})
@@ -241,6 +244,12 @@ class Refresh(Base):
             f.mode = 404
             st = self.A.refresh(key=KEYV)
             self.assertEqual((st["credits"]["ai_usd"], st["source"], st["plan"]), (1.25, "gateway check", "free"))
+            f.mode = "router-offline"                                        # lpd down behind the api router: gateway still pays
+            st = self.A.refresh(key=KEYV)
+            self.assertEqual((st["credits"]["ai_usd"], st["source"]), (1.25, "gateway check"))
+            f.mode = 503                                                     # any other 503 is still Offline
+            with self.assertRaises(self.A.Offline):
+                self.A.refresh(key=KEYV)
             f.mode = 401
             with self.assertRaises(self.A.Revoked):
                 self.A.refresh(key=KEYV)

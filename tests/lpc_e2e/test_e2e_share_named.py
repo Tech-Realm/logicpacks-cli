@@ -180,12 +180,16 @@ class CFHandler(http.server.BaseHTTPRequestHandler):
     do_GET = do_POST = do_DELETE = _go
 
 
+_HELD = []
+
+
 def _closed_port():
+    """A port where nothing answers, for this whole run: bound (so no other process can take it, as one could after a close)
+    but never listening, so a connect is refused at once."""
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
-    p = s.getsockname()[1]
-    s.close()
-    return p
+    _HELD.append(s)
+    return s.getsockname()[1]
 
 
 # ------------------------------------------------------------------ where lpd comes from
@@ -401,10 +405,23 @@ class ShareNamedE2E(unittest.TestCase):
         while s.poll() is None and time.time() - t0 < 90:
             run.p.poll()          # reap the share process as soon as it ends (its parent is this test, not a shell)
             time.sleep(0.05)
+        took = time.time() - t0
         so, se = s.communicate(timeout=30)
         self.assertEqual(s.returncode, 0, se.decode("utf-8", "replace"))
         self.assertEqual(json.loads(so.decode()), {"ok": True, "stopped": True, "command": "share"})
-        self.assertLess(time.time() - t0, 10, "--stop is quick")
+        # "--stop is quick": 10 s on an idle machine (the share's own loop looks every 2 s: ~2.5 s here), plus twice what the
+        # same command with nothing to stop takes right now on this machine, at most 6 s more: a fixed 10 s failed on a
+        # loaded runner, and the cap keeps the guard tight (never past 16 s) when the no-op itself is slow.
+        # The bug it guards (5 s waits on a reaped child, 5 retries of a removed Cloudflare object) adds 5-15 s.
+        idle = tempfile.mkdtemp(prefix="nothing-shared-", dir=self.tmp)
+        t1 = time.time()
+        n = subprocess.run([sys.executable, "-m", "lp.lpc.main", "share", idle, "--stop", "--json"], env=self.env(**env),
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=90)
+        noop = time.time() - t1
+        self.assertEqual((n.returncode, json.loads(n.stdout)["stopped"]), (0, False), n.stderr)
+        limit = 10 + min(2 * noop, 6)
+        self.assertLess(took, limit, "--stop is quick: %.1f s (limit %.1f s), the same command with nothing to stop %.1f s"
+                        % (took, limit, noop))
         code = run.finish(40)
         self.assertEqual(code, 0, run.text)
         self.assertFalse(_alive(self._cloudflared_pid()), "cloudflared ended with the share")
@@ -635,7 +652,7 @@ class ShareNamedE2E(unittest.TestCase):
                 with open(os.path.join(root, "fake-lpws.pid")) as f:
                     pid = int(f.read().strip() or 0)
                 t0 = time.time()
-                while _alive(pid) and time.time() - t0 < 5:
+                while _alive(pid) and time.time() - t0 < 30:     # a poll: at once on an idle machine, slower under load
                     time.sleep(0.1)
                 self.assertFalse(_alive(pid), "the share's lpws was stopped")
 

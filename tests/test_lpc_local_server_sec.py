@@ -4,12 +4,13 @@ the coding workspace's pairing (`lpc code DIR` -> real `lpws serve --local`) and
 No fakes: every class starts the real process and talks raw HTTP to it (Host, Origin, cookies, broken requests).
 Each test runs in its own throwaway LP_HOME / HOME; nothing touches a real ~/.logicpacks, no network, no accounts.
 
-Binaries: LPC_SEC_BIN_DIR=<folder with lpws, lpmail> (and LPC_SEC_HUB_BIN=<lpws that knows `lpws hub`>). Without them the
-tests look for the release lead's builds in ../.cache/m11/bin/<os>-<sha>/ next to this checkout; classes whose binary is
-missing are skipped (the Spaces API needs none).
+Binaries: LPC_SEC_BIN_DIR=<folder with lpws, lpmail built from THIS tree> (and LPC_SEC_HUB_BIN=<lpws that knows `lpws hub`>).
+Without them the lpws/lpmail classes are skipped with that reason (the Spaces API needs none). Prebuilt binaries lying around
+(../.cache/m11/bin/...) are no longer picked up on their own: one older or newer than this source turned the pinned
+findings red or green by its age alone (1.1.2 intake: the stale-binary failure), so only a binary named for this tree counts.
 
-Tests marked FINDING are expectedFailure: they pin a real weakness found here (see the finding text) and turn into an
-"unexpected success" (red) once the owner fixes it, so the marker must then be removed.
+The FINDING tests pinned real weaknesses; round 3 fixed them in source (lpws origin guard: Host 421 / foreign Origin 403;
+lpmail attach policy), so they now assert the fixed behaviour against a binary built from this tree.
 """
 import glob
 import http.client
@@ -47,18 +48,14 @@ def _usage(b):
 def find_bin(name, hub=False):
     """Path of a real `name` binary for this OS, or None."""
     env = os.environ.get("LPC_SEC_HUB_BIN" if hub else "LPC_SEC_BIN_DIR")
-    if env:
-        p = env if hub else os.path.join(env, name)
-        return p if os.path.isfile(p) else None
-    cands = sorted(glob.glob(os.path.join(os.path.dirname(ROOT), ".cache", "m11", "bin", OS_TAG + "-*", name)),
-                   key=os.path.getmtime, reverse=True)
-    for p in cands:
-        if not os.access(p, os.X_OK):
-            continue
-        if name == "lpws" and hub != ("lpws hub" in _usage(p)):
-            continue
-        return p
-    return None
+    if not env:
+        return None          # no binary built from this tree was named: skip (a stale prebuilt one decides nothing)
+    p = env if hub else os.path.join(env, name)
+    if not (os.path.isfile(p) and os.access(p, os.X_OK)):
+        return None
+    if name == "lpws" and hub and "lpws hub" not in _usage(p):
+        return None
+    return p
 
 
 def raw(port, method, path, headers=None, body=b"", host=None, timeout=10):
@@ -379,7 +376,7 @@ class SpacesApiSec(unittest.TestCase):
 LPMAIL = find_bin("lpmail")
 
 
-@unittest.skipUnless(LPMAIL, "needs a real lpmail (LPC_SEC_BIN_DIR)")
+@unittest.skipUnless(LPMAIL, "needs lpmail built from this tree (LPC_SEC_BIN_DIR)")
 class MailServerSec(unittest.TestCase):
     """The real `lpmail serve` (the Email workspace), with a made-up account on disk and the vault in memory."""
 
@@ -512,7 +509,6 @@ class MailServerSec(unittest.TestCase):
             st, _, _ = raw(self.port, "GET", "/api/agent/tools", {"Authorization": bad})
             self.assertEqual(st, 401, bad)
 
-    @unittest.expectedFailure
     def test_FINDING_agent_draft_can_attach_any_local_file(self):
         """FINDING (M16, lpmail src/api.rs make_draft): an agent's mail_draft takes attachments [{name, path}] and reads ANY
         file the user can read (~/.ssh/id_ed25519, ~/.logicpacks/...), under any name it likes. The confirm card
@@ -559,7 +555,7 @@ class MailServerSec(unittest.TestCase):
 LPWS = find_bin("lpws")
 
 
-@unittest.skipUnless(LPWS, "needs a real lpws (LPC_SEC_BIN_DIR)")
+@unittest.skipUnless(LPWS, "needs lpws built from this tree (LPC_SEC_BIN_DIR)")
 class CodePairingSec(unittest.TestCase):
     """`lpc code DIR` starts the real `lpws serve --local` and prints a one-time pair link; nothing is faked."""
 
@@ -686,7 +682,6 @@ class CodePairingSec(unittest.TestCase):
         tok = self.token()
         self.assertEqual(self.pair(tok)[0], 200)
 
-    @unittest.expectedFailure
     def test_FINDING_cross_origin_post_with_cookie_accepted(self):
         """FINDING (M2, lpws src/main.rs route): in --local mode lpws checks neither Origin nor a custom header on writes.
         Its cookie is SameSite=Lax, and every http://127.0.0.1:<port> / localhost page is the SAME site (ports do not
@@ -700,7 +695,6 @@ class CodePairingSec(unittest.TestCase):
                        b"{}")
         self.assertEqual(st, 403, "a page on another local port made a chat as the owner: %s" % b[:120])
 
-    @unittest.expectedFailure
     def test_FINDING_websocket_from_foreign_origin_accepted(self):
         """FINDING (M2, lpws websocket()): the WebSocket upgrade (terminals /api/term, events /__lpm/ws) does not check
         Origin. With the same-site cookie above, a page on any other local port can open the owner's terminal and type
@@ -717,21 +711,20 @@ class CodePairingSec(unittest.TestCase):
             s.close()
         self.assertFalse(head.startswith(b"HTTP/1.1 101"), "upgrade from http://evil.example accepted")
 
-    @unittest.expectedFailure
     def test_FINDING_no_host_check(self):
         """FINDING (M2, lpws route): lpws answers any Host header (the hub and lpmail refuse a foreign one). A DNS-rebound
         name gets no cookie, so today this only exposes the public routes (pair page, /api/pair, /healthz, /s/*), but it
         is the one missing layer of the three local servers. Fix: the hub's host_ok() in lpws --local."""
         tok = self.token()
         st, _, _ = self.pair(tok, host="rebind.evil.example:%d" % self.port)
-        self.assertEqual(st, 403)
+        self.assertIn(st, (403, 421))          # the origin guard answers a foreign Host with 421 Misdirected Request
 
 
 # ================================================================================================ hub pairing (lpws hub)
 HUB = find_bin("lpws", hub=True)
 
 
-@unittest.skipUnless(HUB, "needs a real lpws with `hub` (LPC_SEC_HUB_BIN)")
+@unittest.skipUnless(HUB, "needs an lpws with `hub` built from this tree (LPC_SEC_HUB_BIN)")
 class HubPairingSec(unittest.TestCase):
     """The real `lpws hub` (one per user, HOME-scoped): pair link, cookie, Host/Origin/X-LP-Hub checks."""
 

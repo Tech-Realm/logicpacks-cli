@@ -228,7 +228,8 @@ def normalize(d, source):
 
 def refresh(timeout=4.0, key=None):
     """Pull the account state with the key and cache it. Raises Offline / Revoked; returns the new state.
-    GET <api>/v1/lpc/account (lpd, M12); when that is not there yet (404), the gateway's GET <ai>/v1/check."""
+    GET <api>/v1/lpc/account (lpd, M12); when that is not there yet (404) or lpd is offline behind the api router/edge
+    (503 error=origin_offline: the registry and gateway may still be up), the gateway's GET <ai>/v1/check."""
     key = key or lp_key()
     if not key:
         raise Revoked("not signed in")
@@ -238,7 +239,7 @@ def refresh(timeout=4.0, key=None):
         raise Revoked((d.get("error") or {}).get("message") if isinstance(d.get("error"), dict) else d.get("error") or "key refused")
     if code == 200:
         st = normalize(d, "lpc/account")
-    elif code in (404, 405, 501):
+    elif code in (404, 405, 501) or (code == 503 and d.get("error") == "origin_offline"):
         code, d = _get(ai_base({}) + "/check", key, timeout)
         if code == 401:
             raise Revoked("key refused by the AI gateway")

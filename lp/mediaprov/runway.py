@@ -437,7 +437,7 @@ def _out_url(u):
 def cancel(job, key, http=None, sleep=time.sleep):
     """Cancel a running task (or delete a finished one). True when Runway accepted it or the task is already gone."""
     if not key or not str(key).strip():
-        raise ProviderError("auth", "no Runway API key (add one: lpc keys own add runway, or set RUNWAYML_API_SECRET)")
+        raise ProviderError("auth", "no Runway API key (add one: lpc keys add runway, or set RUNWAYML_API_SECRET)")
     key = str(key).strip()
     tid = job.get("id") if isinstance(job, dict) else job
     if not tid:
@@ -455,7 +455,7 @@ def cancel(job, key, http=None, sleep=time.sleep):
 def generate(model, prompt, opts, key, http=None, sleep=time.sleep, timeout=900):
     """Make a Runway video or image with the user's own key and wait for it."""
     if not key or not str(key).strip():
-        raise ProviderError("auth", "no Runway API key: add yours (lpc keys own add runway, or set RUNWAYML_API_SECRET) "
+        raise ProviderError("auth", "no Runway API key: add yours (lpc keys add runway, or set RUNWAYML_API_SECRET) "
                             "or use LogicPacks credits")
     key = str(key).strip()
     opts = dict(opts or {})

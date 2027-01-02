@@ -12,6 +12,8 @@ import time
 
 from lp import util
 
+from . import filelock
+
 SKIP_DIRS = {".git", ".ledger", "node_modules", "__pycache__", ".obsidian", ".trash"}
 SKIP_TOP = ("comments/", "skills/")
 SKIP_FILES = ("INDEX.md", "README.md")
@@ -78,17 +80,25 @@ def _has_fts5(con):
 class Index:
     def __init__(self, path=None, fts=None):
         self.path = path or db_path()
-        new = not os.path.exists(self.path)
-        self.con = sqlite3.connect(self.path, timeout=10)
-        if new and not util.IS_WIN:
+        # Writers (schema setup, refresh, forget) hold <db>.lock: a refresh reads the folder and the rows and then writes, and
+        # two lpc processes doing that at once lost rows or hit UNIQUE(space, path). Readers need no lock (SQLite WAL).
+        self.lock = filelock.FileLock(self.path + ".lock")
+        with self.lock:
+            new = not os.path.exists(self.path)
+            self.con = sqlite3.connect(self.path, timeout=10)
             try:
-                os.chmod(self.path, 0o600)
-            except OSError:
-                pass
-        self.con.execute("PRAGMA journal_mode=WAL")
-        self.con.execute("PRAGMA synchronous=NORMAL")
-        self.fts = _has_fts5(self.con) if fts is None else fts
-        self._schema()
+                if new and not util.IS_WIN:
+                    try:
+                        os.chmod(self.path, 0o600)
+                    except OSError:
+                        pass
+                self.con.execute("PRAGMA journal_mode=WAL")
+                self.con.execute("PRAGMA synchronous=NORMAL")
+                self.fts = _has_fts5(self.con) if fts is None else fts
+                self._schema()
+            except BaseException:
+                self.con.close()
+                raise
 
     def close(self):
         self.con.close()
@@ -134,7 +144,12 @@ class Index:
 
     # ------------------------------------------------------------------------------------------------ refresh
     def refresh(self, space, root):
-        """Bring the rows of one space in line with its folder. -> {"added", "changed", "removed"} counts."""
+        """Bring the rows of one space in line with its folder. -> {"added", "changed", "removed"} counts.
+        The folder walk, the read of the rows and the writes all happen under the index lock (see __init__)."""
+        with self.lock:
+            return self._refresh(space, root)
+
+    def _refresh(self, space, root):
         c = self.con
         disk = note_files(root)
         have = {r[0]: (r[1], r[2]) for r in c.execute("SELECT path, mtime, size FROM files WHERE space=?", (space,))}
@@ -171,16 +186,17 @@ class Index:
         return {"added": added, "changed": changed, "removed": len(gone)}
 
     def forget(self, space):
-        with self.con:
+        with self.lock, self.con:
             self.con.execute("DELETE FROM files WHERE space=?", (space,))
             self.con.execute("DELETE FROM spaces WHERE space=?", (space,))
 
     def drop_others(self, keep):
         """Rows of spaces no longer on this computer go."""
         keep = set(keep)
-        for (s,) in self.con.execute("SELECT DISTINCT space FROM files").fetchall():
-            if s not in keep:
-                self.forget(s)
+        with self.lock:
+            for (s,) in self.con.execute("SELECT DISTINCT space FROM files").fetchall():
+                if s not in keep:
+                    self.forget(s)
 
     # ------------------------------------------------------------------------------------------------ queries
     def notes(self, space, category=None, runs=False, limit=None):

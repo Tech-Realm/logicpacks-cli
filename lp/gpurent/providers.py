@@ -278,11 +278,231 @@ GPU_DOWN = "LogicPacks GPU is not reachable right now (the LogicPacks API is not
 API_DOWN = GPU_DOWN + ", so GPU credits are off (your own Vast key still works: lpc connect vast)"
 QUICK_S = 6.0      # GET /prices and /config: give up inside lpc's 8 s offline budget (OFF-14); a launch keeps its long timeout
 
+# The pool's HTTP (OFF-13, OFF-14; ported from lpc/wf-off-gpu-prices e3eb9458/4bb66f82). A GET gives up within
+# CONNECT_S + READ_S = QUICK_S in total: the DNS lookup and every address's connect (+ TLS) share one CONNECT_S deadline,
+# and all the reads end by the call's one total deadline (a server that sends a byte every few seconds is cut there too;
+# redirects included). Only the rent and the stop wait long for the answer.
+CONNECT_S = 3.0
+READ_S = QUICK_S - CONNECT_S
+LAUNCH_READ_S = 120.0       # the rent (POST /launch): cutting that answer short could leave a rented box nobody knows about
+STOP_READ_S = 120.0         # the stop (POST /launch/<id>/stop): the server bills the box and destroys it before it answers
+MAX_REDIRECTS = 3
+RENT_LOST_TEXT = ("the LogicPacks API stopped answering after the rent went out, so it is not known whether a GPU started; "
+                  "look for a running GPU in your LogicPacks account (and lpc gpu ls) in a minute")
+STOP_DOWN_TEXT = ("the LogicPacks API is not answering, so %s could not be stopped and may still bill; "
+                  "run lpc gpu stop %s again in a minute")
+
 
 def pool_error(msg, kind, code):
     e = LpError(msg, code=code)
     e.lpc = kind
     return e
+
+
+class ApiDown(LpError):
+    """The LogicPacks API did not answer (refused, silent, 5xx, or an answer that is not ours): lpc kind api_unavailable.
+    The text is a plain sentence: never the server's body, the library's error, an errno or an address (OFF-13).
+    sent: the request went out before the API went quiet (the server may have acted on it). hint: lpc's hint, when the
+    usual one (try again, or your own Vast key) is not the right next step."""
+
+    def __init__(self, http=None, text=None, hint=None, sent=False):
+        super().__init__(text or API_DOWN, code=12)
+        self.lpc = "api_unavailable"
+        self.http = http
+        self.hint = hint
+        self.sent = sent
+        self.api_down = True
+
+
+def is_api_down(e):
+    return bool(getattr(e, "api_down", False)) or getattr(e, "lpc", None) == "api_unavailable"
+
+
+def _server_words(d, code):
+    """A 4xx answer's own short sentence (its "error" / "message" string), made safe for the terminal; never a dict or a body."""
+    if isinstance(d, dict):
+        for k in ("error", "message", "detail"):
+            v = d.get(k)
+            if isinstance(v, str) and v.strip():
+                return util.term_safe(" ".join(v.split()))[:400]
+    return "the LogicPacks API said no (HTTP %d)" % code
+
+
+def _cert_error(e):
+    """ssl's certificate error, also when urllib wraps it in URLError; None for anything else."""
+    import ssl
+    for x in (e, getattr(e, "reason", None), getattr(e, "__cause__", None), getattr(e, "__context__", None)):
+        if isinstance(x, ssl.SSLCertVerificationError):
+            return x
+    return None
+
+
+def _cert_fail(e):
+    why = util.term_safe(str(getattr(e, "verify_message", "") or "certificate verify failed"))[:120]
+    return LpError("cannot check the LogicPacks API's TLS certificate (%s): this computer's certificate store is missing or a "
+                   "TLS proxy is in the way. python.org Python on a Mac: run 'Install Certificates.command'; behind a proxy: "
+                   "set SSL_CERT_FILE to its CA file" % why, code=1)
+
+
+def _resolve(host, port, deadline):
+    """getaddrinfo within the deadline (the system lookup has no timeout of its own: it runs in a daemon thread)."""
+    import socket
+    import threading
+    box = {}
+
+    def look():
+        try:
+            box["a"] = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+        except OSError as e:
+            box["e"] = e
+    t = threading.Thread(target=look, daemon=True)
+    t.start()
+    t.join(max(0.0, deadline - time.monotonic()))
+    if "a" not in box:
+        raise socket.timeout("lookup") if "e" not in box else box["e"]
+    return box["a"]
+
+
+def _open_socket(host, port, deadline):
+    """A connected socket within the deadline. Each address gets an equal share of what is left (at least 1 s, never
+    past the deadline), so 4 silent addresses still end at CONNECT_S, not 4 x CONNECT_S."""
+    import socket
+    addrs = _resolve(host, port, deadline)
+    last = None
+    for i, (fam, typ, proto, _, sa) in enumerate(addrs):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        s = socket.socket(fam, typ, proto)
+        try:
+            s.settimeout(min(left, max(1.0, left / (len(addrs) - i))))
+            s.connect(sa)
+            return s
+        except OSError as e:
+            last = e
+            s.close()
+    raise last or socket.timeout("connect")
+
+
+def _one_request(method, u, data, h, dl, state):
+    """(status, Location, raw body) over a fresh connection, all within dl["connect"] (DNS + TCP + TLS) and dl["read"]
+    (every read, redirects included). state["sent"]: the request went out (so the server may have acted on it)."""
+    import http.client
+    import socket
+    import threading
+    from .. import net
+    port = u.port or (443 if u.scheme == "https" else 80)
+    sock = _open_socket(u.hostname, port, dl["connect"])
+    try:
+        if u.scheme == "https":
+            sock.settimeout(max(0.05, dl["connect"] - time.monotonic()))
+            sock = net._ctx().wrap_socket(sock, server_hostname=u.hostname)
+            c = http.client.HTTPSConnection(u.hostname, port)
+        else:
+            c = http.client.HTTPConnection(u.hostname, port)
+        c.sock = sock                                 # already connected: http.client does not connect again
+        left = dl["read"] - time.monotonic()
+        if left <= 0:
+            raise socket.timeout("read")
+        sock.settimeout(left)                         # no single wait longer than what is left ...
+
+        def cut():                                    # ... and the reads all together end at the deadline
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        timer = threading.Timer(left, cut)
+        timer.daemon = True
+        timer.start()
+        try:
+            state["sent"] = True                      # from here on the server may have it, even if sending fails half way
+            c.request(method, (u.path or "/") + ("?" + u.query if u.query else ""), body=data, headers=h)
+            r = c.getresponse()
+            raw = r.read()
+        finally:
+            timer.cancel()
+        if time.monotonic() >= dl["read"]:
+            raise socket.timeout("read")
+        return r.status, r.getheader("Location"), raw
+    finally:
+        sock.close()
+
+
+def pool_http(method, url, body=None, headers=None, read_timeout=READ_S, connect_timeout=CONNECT_S):
+    """(status, JSON or None) from the LogicPacks API; raises ApiDown when it does not answer.
+    Connect (DNS + TCP + TLS, every address) ends within connect_timeout; the whole call within connect_timeout +
+    read_timeout. Redirects on the same host (or to https) are followed, MAX_REDIRECTS at most, inside the same deadlines.
+    A TLS certificate that cannot be checked is its own error (not "the API is down")."""
+    import http.client
+    import json
+    from urllib.parse import urljoin, urlsplit
+    from .. import net
+    u = urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise LpError("LogicPacks API address %r is not an http(s) URL" % url, code=2)
+    h = {"Accept": "application/json", "Accept-Encoding": "identity"}
+    try:
+        from .. import deploy as D
+        h["User-Agent"] = D.UA
+    except Exception:
+        pass
+    h.update(headers or {})
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    if net._proxied(u.scheme, u.hostname):       # a proxy is set: urllib handles it (and redirects); one timeout for both steps
+        import urllib.error
+        import urllib.request
+        req = urllib.request.Request(url, data=data, method=method, headers=h)
+        try:
+            with urllib.request.urlopen(req, timeout=connect_timeout + read_timeout) as r:
+                return r.status, _json_or_none(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, _json_or_none(e.read())
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            if _cert_error(e):
+                raise _cert_fail(_cert_error(e)) from None
+            raise ApiDown(sent=True) from None
+    t0 = time.monotonic()
+    dl = {"connect": t0 + connect_timeout, "read": t0 + connect_timeout + read_timeout}
+    for _ in range(MAX_REDIRECTS + 1):
+        state = {}
+        try:
+            status, loc, raw = _one_request(method, u, data, h, dl, state)
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            if _cert_error(e):
+                raise _cert_fail(_cert_error(e)) from None
+            raise ApiDown(sent=bool(state.get("sent"))) from None
+        if status in (301, 302, 303, 307, 308) and loc:
+            nu = urlsplit(urljoin(u.geturl(), loc))
+            if nu.scheme not in ("http", "https") or not nu.hostname or (u.scheme == "https" and nu.scheme != "https"):
+                raise LpError("the LogicPacks API sent this request to an address lpc does not follow (HTTP %d)" % status, code=1)
+            if status in (301, 302, 303) and method not in ("GET", "HEAD"):
+                raise LpError("the LogicPacks API moved (HTTP %d) and a %s is not sent again to a new address; "
+                              "check LPC_API_BASE / lpc login" % (status, method), code=1)
+            if nu.hostname != u.hostname:
+                h = {k: v for k, v in h.items() if k.lower() != "authorization"}   # the sign-in never goes to another host
+            u = nu
+            dl["connect"] = min(time.monotonic() + connect_timeout, dl["read"])   # the next hop: still inside the one read deadline
+            continue
+        return status, _json_or_none(raw)
+    raise LpError("the LogicPacks API redirected more than %d times" % MAX_REDIRECTS, code=1)
+
+
+def _json_or_none(raw):
+    import json
+    txt = (raw or b"").decode("utf-8", "replace").strip()
+    if not txt.startswith(("{", "[")):
+        return None
+    try:
+        return json.loads(txt)
+    except ValueError:
+        return None
+
+
+STOP_POLLS = 24
+STOP_POLL_S = 5
 
 
 class PoolRental(RentalProvider):
@@ -301,21 +521,30 @@ class PoolRental(RentalProvider):
             return self._call(method, path, body)
         c = _gpu_credentials()
         if c is not None:      # lpc's one place for LogicPacks credentials (release-window/lpc-account.md)
-            from .. import deploy as D
+            url = c.api_base.rstrip("/") + "/v1/gpu" + path
+            # a GET gives up within QUICK_S (connect CONNECT_S + reads READ_S); the rent (POST /launch) and the stop (POST
+            # /launch/<id>/stop) wait long for the answer: cutting the rent short could leave a rented box nobody knows
+            # about, and the server's stop bills and destroys the box before it answers. The connect is short for all.
+            is_rent = method == "POST" and path == "/launch"
+            is_stop = method == "POST" and path.startswith("/launch/") and path.endswith("/stop")
+            read = READ_S if method == "GET" else STOP_READ_S if is_stop else LAUNCH_READ_S
             try:
-                code, d = D.http(method, c.api_base.rstrip("/") + "/v1/gpu" + path, body, c.headers() if path != "/prices" else {},
-                                 timeout=QUICK_S if method == "GET" else 120)
-            except LpError:               # no answer at all (refused, DNS, cut off, too slow): the API is down, nothing was rented
-                raise pool_error(API_DOWN, "api_unavailable", 12)
+                code, d = pool_http(method, url, body, c.headers() if path != "/prices" else {}, read_timeout=read)
+            except ApiDown as e:          # no answer at all (refused, DNS, cut off, too slow): the API is down
+                _ANSWERS.update(t=time.time(), ok=False)
+                if is_rent and e.sent:    # it went out: nobody knows whether a GPU started
+                    raise ApiDown(text=RENT_LOST_TEXT, hint="lpc gpu ls", sent=True) from None
+                raise
             if code >= 300:
-                why = (d or {}).get("error") if isinstance(d, dict) else d
                 kind, lcode = _HTTP_KIND.get(code, ("api_unavailable", 12) if code >= 500 else ("error", 1))
                 if code >= 500 or kind == "api_unavailable":     # a 5xx body is the server's business, never shown
-                    e = pool_error(API_DOWN, "api_unavailable", 12)
-                else:
-                    e = pool_error("LogicPacks GPU: %s" % util.term_safe(str(why or "HTTP %d" % code))[:400], kind, lcode)
+                    _ANSWERS.update(t=time.time(), ok=False)
+                    raise ApiDown(http=code)
+                e = pool_error("LogicPacks GPU: %s" % _server_words(d, code), kind, lcode)
                 e.http = code
                 raise e
+            if not isinstance(d, dict):   # an answer that is not ours (a captive portal, a proxy's page)
+                raise ApiDown(http=code)
             return d
         from .. import gpu
         return gpu.api(method, path, body, auth=(path != "/prices"))
@@ -426,11 +655,26 @@ class PoolRental(RentalProvider):
     def stop(self, rec):
         if not rec.get("provider_id"):
             return
-        self.call("POST", "/launch/%s/stop" % rec["provider_id"])
-        for _ in range(24):
-            if self.gone(rec):
-                return
-            time.sleep(5)
+        def down():
+            return ApiDown(text=STOP_DOWN_TEXT % (rec["id"], rec["id"]), hint="lpc gpu stop %s" % rec["id"], sent=True)
+        try:
+            self.call("POST", "/launch/%s/stop" % rec["provider_id"])
+        except ApiDown as e:
+            if not e.sent:          # it never reached the API: nothing was stopped
+                raise down() from None
+            # it went out and the answer did not come back: the server may be stopping it; the polls below tell
+        answered = False
+        for i in range(STOP_POLLS):
+            try:
+                if self.gone(rec):
+                    return
+                answered = True
+            except ApiDown:         # one quiet poll is not the end of the stop: ask again
+                pass
+            if i < STOP_POLLS - 1:
+                time.sleep(STOP_POLL_S)
+        if not answered:
+            raise down()
         raise LpError("%s still runs on the LogicPacks pool after stop; run lpc gpu stop %s again" % (rec["provider_id"], rec["id"]))
 
 

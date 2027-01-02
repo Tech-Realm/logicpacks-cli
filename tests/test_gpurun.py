@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import io
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -79,6 +80,27 @@ class FakeServer:
         return [k for k, v in self.state.items() if v == "running"]
 
 
+class Clock:
+    """Stands in for the `time` module inside lp.gpurun: sleep() moves the clock at once (and calls on_sleep once, the first
+    time: something that happens while the code waits); the rest is the real module."""
+
+    def __init__(self, on_sleep=None, start=1_800_000_000.0):
+        self.now, self.slept, self.on_sleep = start, 0.0, on_sleep
+
+    def time(self):
+        return self.now
+
+    def sleep(self, s):
+        self.now += s
+        self.slept += s
+        f, self.on_sleep = self.on_sleep, None
+        if f:
+            f()
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 JOBS = unittest.skipIf(os.name == "nt", "gpu run and gpu job are not offered on Windows: Windows.test_refused_before_anything_is_asked")
 
 
@@ -99,26 +121,29 @@ class T(unittest.TestCase):
             """Runs what would go over ssh in a folder of its own: /root is <d>/boxN."""
             def __init__(self, view, folder):
                 t.n = getattr(t, "n", 0) + 1
-                self.root, self.polls = "%s/box%d" % (t.d, t.n), 0
+                self.root, self.polls, self.gated = "%s/box%d" % (t.d, t.n), 0, 0
                 os.makedirs(self.root)
 
             def sh(self, cmd, src=None, out=None, timeout=60):
                 lid = "gl_%06d" % t.n
                 if "@rc@" in cmd:
                     self.polls += 1
-                    if t.stop_at and self.polls == t.stop_at:      # the person, from another terminal
+                    # polls are counted from the moment the job stands at its gate (T.gate), not from the start: on a loaded
+                    # machine the job may not have written anything yet after N polls, or may have ended already
+                    self.gated += os.path.exists(self.root + "/at-gate")
+                    if t.stop_at and self.gated == t.stop_at:      # the person, from another terminal
                         t.stopper = threading.Thread(target=gpurun.cmd_job, args=(t.args("job", "gr_0a1b2c3d", "--stop"), t.api))
                         t.stopper.start()
                         while t.api.state[lid] == "running":
                             time.sleep(0.01)
-                    if t.dies_after and t.n in t.dies_after and self.polls > t.dies_after[t.n]:
+                    if t.dies_after and t.n in t.dies_after and self.gated > t.dies_after[t.n]:
                         t.api.state[lid] = "destroyed"
                 if t.api.state[lid] != "running":
                     raise gpurun.Lost("gone")
                 cmd = cmd.replace("setsid ", "").replace("touch -d '-5 seconds'", "touch").replace("/root", self.root)     # GNU only
                 return subprocess.run(["bash", "-c", cmd], stdin=src or subprocess.DEVNULL, stdout=out or subprocess.PIPE,
                                       stderr=subprocess.PIPE, timeout=30,
-                                      env=dict(os.environ, COPYFILE_DISABLE="1", PATH=t.d + "/bin:" + os.environ["PATH"]))     # macOS tar adds ._ files; the real box is Linux
+                                      env=dict(os.environ, COPYFILE_DISABLE="1", BOXROOT=self.root, PATH=t.d + "/bin:" + os.environ["PATH"]))     # macOS tar adds ._ files; the real box is Linux
         gpurun.Box = Box
         self.up = self.d + "/job.sh"
 
@@ -137,6 +162,15 @@ class T(unittest.TestCase):
         gpurun.save(st)
         gpurun.work(st["id"], self.api)
         return gpurun.load(st["id"])
+
+    def gate(self, name="never"):
+        """Shell for the job: say "I am at the gate" (the box's at-gate file), then wait until the test creates <d>/<name>.
+        Replaces `sleep N` in jobs that must still run when the test acts (a dead host, a stop, a killed worker): a fixed
+        sleep is a race with the poll count on a loaded machine. "never" is never created; the loop also ends when the
+        test's folder is gone (tearDown) or after 120 s, so no job is left behind."""
+        f = os.path.join(self.d, name)
+        return ('touch "$BOXROOT/at-gate"; i=0; while [ ! -e %s ] && [ -d %s ] && [ $i -lt 2400 ]; do sleep 0.05; i=$((i+1)); done'
+                % (shlex.quote(f), shlex.quote(self.d)))
 
     def args(self, *a):
         p = argparse.ArgumentParser()
@@ -251,12 +285,13 @@ class T(unittest.TestCase):
                                           (dict(stage="running", launch="gl_000001"), ["running", "Not finished yet. Run it again: "], "has not answered", 0),
                                           (dict(stage="failed", say=no), ["failed", no], "Not finished", 1)):
             gpurun.save({"id": "gr_0a1b2c3d", "stage": "renting", "note": ask, "created": 1, "gpu": "RTX 4090", "max_credits": 20, "cmd": "true", "out": self.d + "/res"})
-            timer = later and threading.Timer(0.5, lambda: gpurun.save(gpurun.load("gr_0a1b2c3d"), **later))
-            if timer:
-                timer.start()
+            # an injected clock, not a 0.5 s threading.Timer racing --wait's own look: the answer comes during the first wait
+            # (the owner clicks while gpu job sleeps); time moves only when gpu job sleeps
+            clock = Clock(on_sleep=later and (lambda: gpurun.save(gpurun.load("gr_0a1b2c3d"), **later)))
             got = []
-            with mock.patch.object(gpurun, "revive", return_value=False):
+            with mock.patch.object(gpurun, "revive", return_value=False), mock.patch.object(gpurun, "time", clock):
                 t = self.say(lambda *a: got.append(gpurun.cmd_job(*a)), self.args("job", "gr_0a1b2c3d", "--wait", "1" if not later else "30"), self.api)
+            self.assertLessEqual(clock.slept, 30)
             for x in words:
                 self.assertIn(x, t)
             self.assertNotIn(never, t)
@@ -355,32 +390,56 @@ class T(unittest.TestCase):
     @unittest.skipUnless(os.path.exists("/usr/sbin/sshd") and shutil.which("ssh"), "no sshd here")
     def test_another_machine_at_the_address_is_refused(self):
         import socket
-        with socket.socket() as k:
-            k.bind(("127.0.0.1", 0))
-            port = k.getsockname()[1]
         for n in ("me", "one", "two"):
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", "%s/%s" % (self.d, n)], check=True)
         folder = self.d + "/a folder"
         os.makedirs(folder)
 
-        def ask(key, lid):
+        class PortTaken(Exception):
+            pass
+
+        def banner(port):
+            """The answer at the port is our sshd's: it greets with SSH-2.0 (a port picked with bind(0) and closed can be
+            taken by another process before sshd binds it; then sshd exits and someone else answers)."""
+            try:
+                with socket.create_connection(("127.0.0.1", port), 1) as c:
+                    c.settimeout(2)
+                    return c.recv(64).startswith(b"SSH-2.0-")
+            except OSError:
+                return False
+
+        def ask(port, key, lid):
             d = subprocess.Popen(["/usr/sbin/sshd", "-D", "-e", "-f", "/dev/null", "-p", str(port), "-h", "%s/%s" % (self.d, key), "-o", "ListenAddress=127.0.0.1", "-o", "PidFile=none"],
                                  stderr=subprocess.DEVNULL)
             try:
-                for _ in range(100):
-                    try:
-                        socket.create_connection(("127.0.0.1", port), 1).close()
-                        break
-                    except OSError:
-                        time.sleep(0.05)
+                t0 = time.time()
+                while not banner(port):
+                    if d.poll() is not None:
+                        raise PortTaken(port)           # sshd could not bind: the port went to someone else
+                    if time.time() - t0 > 30:
+                        self.fail("sshd did not answer on port %d in 30 s" % port)
+                    time.sleep(0.05)
+                if d.poll() is not None:
+                    raise PortTaken(port)
                 with self.assertRaises((gpurun.Lost, gpurun.Swapped)) as e:     # our key is not known there: the identity is checked before that
                     self.saved["Box"]({"id": lid, "ssh": "ssh -p %d root@127.0.0.1" % port}, folder).sh("true", timeout=20)
                 return type(e.exception).__name__, str(e.exception)
             finally:
                 d.kill()
                 d.wait()
-        with mock.patch.object(gpurun, "ssh_key", lambda: (self.d + "/me", "")):
-            got = [ask("one", "gl_1"), ask("one", "gl_1"), ask("two", "gl_1"), ask("two", "gl_2")]
+        for attempt in range(5):        # the same address for all four answers; a new port (and a fresh LP_HOME) if it was taken
+            with socket.socket() as k:
+                k.bind(("127.0.0.1", 0))
+                port = k.getsockname()[1]
+            os.environ["LP_HOME"] = "%s/home%d" % (self.d, attempt)
+            try:
+                with mock.patch.object(gpurun, "ssh_key", lambda: (self.d + "/me", "")):
+                    got = [ask(port, "one", "gl_1"), ask(port, "one", "gl_1"), ask(port, "two", "gl_1"), ask(port, "two", "gl_2")]
+                break
+            except PortTaken:
+                continue
+        else:
+            self.fail("no free port for sshd in 5 tries")
         self.assertEqual([g[0] for g in got], ["Lost", "Lost", "Swapped", "Lost"], got)
         self.assertTrue(all("denied" in g[1].lower() for g in got if g[0] == "Lost"), got)
         self.assertIn("another identity", got[2][1])
@@ -442,7 +501,8 @@ class T(unittest.TestCase):
     def test_results_come_back_and_the_box_is_stopped(self):
         st = self.job("mkdir -p out/sub; echo one > out/a.txt; sleep 0.3; echo two > out/sub/b.txt; echo finished")
         self.assertEqual((st["stage"], st["billed"], self.api.running()), ("done", 3, []))
-        self.assertEqual((open(self.d + "/res/a.txt").read(), open(self.d + "/res/sub/b.txt").read()), ("one\n", "two\n"))
+        with open(self.d + "/res/a.txt") as a, open(self.d + "/res/sub/b.txt") as b:
+            self.assertEqual((a.read(), b.read()), ("one\n", "two\n"))
         self.assertEqual(next(c[2]["max_credits"] for c in self.api.launches()), 20)
         self.assertIn("finished", self.say(gpurun.cmd_job, self.args("job", st["id"]), self.api))
 
@@ -521,7 +581,7 @@ class T(unittest.TestCase):
     def test_dead_host_goes_on_from_the_saved_files(self):
         self.dies_after = {1: 8}
         st = self.job("for i in 1 2 3; do [ -f out/f$i ] && { echo skip $i; continue; }; echo $i > out/f$i; "
-                      "[ $i = 1 ] && [ ! -f out/again ] && { echo x > out/again; sleep 5; }; done; echo end")
+                      "[ $i = 1 ] && [ ! -f out/again ] && { echo x > out/again; %s; }; done; echo end" % self.gate())
         self.assertEqual((st["stage"], st["tries"], self.api.running()), ("done", 2, []))
         self.assertEqual(sorted(os.listdir(self.d + "/res")), ["again", "f1", "f2", "f3"])
         with open(os.path.join(gpurun.base(st["id"]), "job.log")) as f:
@@ -584,7 +644,7 @@ class T(unittest.TestCase):
     @JOBS
     def test_two_dead_hosts_end_plainly(self):
         self.dies_after = {1: 1, 2: 1}
-        st = self.job("sleep 5")
+        st = self.job(self.gate())
         self.assertEqual((st["stage"], self.api.n, self.api.running()), ("failed", 2, []))
         self.assertIn("machine went away", st["say"])
 
@@ -592,7 +652,7 @@ class T(unittest.TestCase):
     def test_stop_from_outside_never_rents_again(self):
         self.stop_at = 6
         with contextlib.redirect_stdout(io.StringIO()):
-            st = self.job("echo one > out/a.txt; sleep 5")
+            st = self.job("echo one > out/a.txt; " + self.gate())
             self.stopper.join(10)
         self.assertEqual((st["stage"], self.api.n, self.api.running()), ("stopped", 1, []))
         self.assertEqual(gpurun.load(st["id"])["stage"], "stopped")
@@ -605,20 +665,21 @@ class T(unittest.TestCase):
         real, sh = gpurun.stop, gpurun.Box.sh
 
         def killed(box, cmd, **kw):
-            if "@rc@" in cmd and box.polls >= 3:
+            if "@rc@" in cmd and box.gated >= 3:
                 raise Killed()
             return sh(box, cmd, **kw)
         gpurun.stop, gpurun.Box.sh = (lambda *a: None), killed          # a killed process does not clean up
         try:
             with self.assertRaises(Killed):
-                # 4 s: the third poll must come before the job ends, also on a loaded machine (1 s missed it under load)
-                self.job("echo one > out/a.txt; sleep 4; echo two > out/b.txt")
+                # the job waits at its gate until the worker is gone: no sleep to race with the third poll
+                self.job("echo one > out/a.txt; %s; echo two > out/b.txt" % self.gate("go"))
         finally:
             gpurun.stop, gpurun.Box.sh = real, sh
+        open(os.path.join(self.d, "go"), "w").close()               # the job goes on while nobody follows it
         self.assertEqual(len(self.api.running()), 1)
         first = "%s/box1" % self.d
         init = gpurun.Box.__init__
-        gpurun.Box.__init__ = lambda box, view, folder: box.__dict__.update(root=first, polls=0)      # the same machine again
+        gpurun.Box.__init__ = lambda box, view, folder: box.__dict__.update(root=first, polls=0, gated=0)      # the same machine again
         started = []
         spawn, gpurun.spawn = gpurun.spawn, started.append
         try:
@@ -644,7 +705,7 @@ class T(unittest.TestCase):
     def test_out_of_credits_is_not_started_again(self):
         self.dies_after = {1: 1}
         self.api.reason["gl_000001"] = "credits used up"
-        st = self.job("sleep 5")
+        st = self.job(self.gate())
         self.assertEqual((st["stage"], self.api.n), ("failed", 1))
         self.assertIn("credits used up", st["say"])
 

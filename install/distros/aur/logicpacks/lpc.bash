@@ -7,12 +7,12 @@ _lpc_commands='hub code creative mail gpu deploy push share connect gen login lo
 # the subcommands of a command (empty: none)
 _lpc_subs() {
     case "$1" in
-        mail) echo 'open add accounts presets remove folders ls read search save summarise send draft drafts tools' ;;
-        gpu) echo 'ls stop ssh prices connect' ;;
+        mail) echo 'open add accounts presets remove folders ls read search save summarise send draft drafts pick picks tools' ;;
+        gpu) echo 'ls stop ssh sync prices connect' ;;
         connect) echo 'cloudflare github ls vast runpod lambda tensordock rm' ;;
         gen) echo 'image video' ;;
-        spaces) echo 'ls new open search serve stop claim import-check' ;;
-        keys) echo 'own' ;;
+        spaces) echo 'ls new open search serve stop claim import-check import' ;;
+        keys) echo 'ls add rm providers own' ;;
         note) echo 'ls read new edit search comment' ;;
     esac
 }
@@ -40,14 +40,17 @@ _lpc_opts() {
         mail/send) echo "$g --account --folder --to --cc --bcc --subject --text --text-file --attach --reply-to --reply-all --forward --dry-run" ;;
         mail/draft) echo "$g --account --folder --to --cc --bcc --subject --text --text-file --attach --reply-to --reply-all --forward" ;;
         mail/drafts) echo "$g --account" ;;
+        mail/pick) echo "$g --account" ;;
+        mail/picks) echo "$g --account" ;;
         mail/tools) echo "$g --account" ;;
-        gpu/) echo "$g --provider --max-price --hours --idle --no-idle-stop --image --disk --open --keep" ;;
+        gpu/) echo "$g --provider --max-price --hours --idle --no-idle-stop --image --disk --open --keep --terminal --sync --note --move --with-secrets --bring-back --no-bring-back" ;;
         gpu/ls) echo "$g --all" ;;
-        gpu/stop) echo "$g --all" ;;
+        gpu/stop) echo "$g --all --bring-back --no-bring-back" ;;
         gpu/ssh) echo "$g --ask-stop" ;;
+        gpu/sync) echo "$g --push --pull --with-secrets" ;;
         gpu/prices) echo "$g --provider" ;;
         gpu/connect) echo "$g --no-check --token-stdin --token-env" ;;
-        deploy/) echo "$g --name --domain --branch --replace --no-verify --wait" ;;
+        deploy/) echo "$g --name --domain --branch --preview --replace --no-verify --wait" ;;
         push/) echo "$g --name --org --private --public -m --message" ;;
         share/) echo "$g --domain --role --name --stop --people --approve --kick --invite" ;;
         connect/) echo "$g --token-stdin --token-env --no-gh --device --allow-delete --logout" ;;
@@ -76,7 +79,12 @@ _lpc_opts() {
         spaces/stop) echo "$g --offline" ;;
         spaces/claim) echo "$g --offline --handle --force" ;;
         spaces/import-check) echo "$g --offline --name --limit --no-api" ;;
+        spaces/import) echo "$g --offline --from --source --name --dry-run --into --limit --no-git" ;;
         keys/) echo "$g --stdin --from-env --no-check" ;;
+        keys/ls) echo "$g --stdin --from-env --no-check" ;;
+        keys/add) echo "$g --stdin --from-env --no-check" ;;
+        keys/rm) echo "$g --stdin --from-env --no-check" ;;
+        keys/providers) echo "$g --stdin --from-env --no-check" ;;
         keys/own) echo "$g --stdin --from-env --no-check" ;;
         note/) echo "$g --space --offline" ;;
         note/ls) echo "$g --space --offline --category --limit --runs" ;;
@@ -85,7 +93,7 @@ _lpc_opts() {
         note/edit) echo "$g --space --offline --body --file --append --title --category --tags" ;;
         note/search) echo "$g --space --offline --limit --category --runs --sync" ;;
         note/comment) echo "$g --space --offline --body --kind" ;;
-        doctor/) echo "$g --fetch" ;;
+        doctor/) echo "$g --timeout --fetch" ;;
         update/) echo "$g --version" ;;
         stop/) echo "$g --all --kind" ;;
         version/) echo "$g" ;;
@@ -151,6 +159,8 @@ _lpc_optkind() {
         mail/draft/--reply-to) echo 'text' ;;
         mail/draft/--forward) echo 'text' ;;
         mail/drafts/--account) echo 'text' ;;
+        mail/pick/--account) echo 'text' ;;
+        mail/picks/--account) echo 'text' ;;
         mail/tools/--account) echo 'text' ;;
         gpu//--provider) echo 'words:vast pool' ;;
         gpu//--max-price) echo 'text' ;;
@@ -158,6 +168,8 @@ _lpc_optkind() {
         gpu//--idle) echo 'text' ;;
         gpu//--image) echo 'words:pytorch cuda base' ;;
         gpu//--disk) echo 'text' ;;
+        gpu//--with-secrets) echo 'file' ;;
+        gpu/sync/--with-secrets) echo 'file' ;;
         gpu/prices/--provider) echo 'words:vast pool' ;;
         gpu/connect/--token-env) echo 'text' ;;
         deploy/*/--name) echo 'text' ;;
@@ -215,6 +227,11 @@ _lpc_optkind() {
         spaces/claim/--handle) echo 'text' ;;
         spaces/import-check/--name) echo 'text' ;;
         spaces/import-check/--limit) echo 'text' ;;
+        spaces/import/--from) echo 'words:cherry' ;;
+        spaces/import/--source) echo 'dir' ;;
+        spaces/import/--name) echo 'text' ;;
+        spaces/import/--into) echo 'dir' ;;
+        spaces/import/--limit) echo 'text' ;;
         keys/*/--from-env) echo 'text' ;;
         note/*/--space) echo 'text' ;;
         note/ls/--category) echo 'text' ;;
@@ -234,6 +251,7 @@ _lpc_optkind() {
         note/search/--category) echo 'text' ;;
         note/comment/--body) echo 'text' ;;
         note/comment/--kind) echo 'words:comment issue fix run' ;;
+        doctor/*/--timeout) echo 'text' ;;
         update/*/--version) echo 'text' ;;
         stop/*/--kind) echo 'words:hub code creative mail spaces' ;;
     esac
@@ -250,9 +268,11 @@ _lpc_poskind() {
         mail/search/*) echo 'text' ;;
         mail/save/0) echo 'text' ;;
         mail/save/1) echo 'text' ;;
+        mail/pick/0) echo 'file' ;;
         gpu//0) echo 'words:RTX4090 RTX5090 RTX3090 A100 H100 H200 L40S A6000 A40 L4 T4 any' ;;
         gpu/stop/0) echo 'text' ;;
         gpu/ssh/0) echo 'text' ;;
+        gpu/sync/0) echo 'text' ;;
         gpu/prices/0) echo 'words:RTX4090 RTX5090 RTX3090 A100 H100 H200 L40S A6000 A40 L4 T4 any' ;;
         gpu/connect/0) echo 'words:vast runpod lambda tensordock' ;;
         deploy//0) echo 'dir' ;;
@@ -266,6 +286,8 @@ _lpc_poskind() {
         spaces/open/0) echo 'text' ;;
         spaces/search/*) echo 'text' ;;
         spaces/import-check/0) echo 'dir' ;;
+        keys/add/0) echo 'text' ;;
+        keys/rm/0) echo 'text' ;;
         keys/own/0) echo 'words:ls add rm providers' ;;
         keys/own/1) echo 'text' ;;
         note/read/0) echo 'text' ;;

@@ -242,7 +242,7 @@ class Page(unittest.TestCase):
 
     def test_flags_are_real(self):
         """Every --flag written next to `lpc NAME` on the page is a global flag or in that command's spec."""
-        glob = {g["flag"] for g in self.schema["global_flags"]} | {"-y"}
+        glob = {g["flag"] for g in self.schema["global_flags"]} | {"-y", "--help"}   # every command takes --help
         for m in re.finditer(r"lpc ([a-z][a-z-]*)((?: [^`\n|]*)?)", self.text):
             name, rest = m.group(1), m.group(2)
             if name not in self.schema["commands"]:
@@ -316,7 +316,8 @@ class Snippets(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt" or not shutil.which("sh"), "needs a POSIX sh")
     def test_sh_snippet_runs(self):
-        code = fences(page(), "sh")
+        # the runnable sh snippet is the one under "Calling lpc from a script" (recipes elsewhere rent, so they are not run)
+        code = fences(page().split("## Calling lpc from a script\n", 1)[1].split("\n## ", 1)[0], "sh")
         self.assertEqual(len(code), 1)
         p = subprocess.run(["sh", "-c", code[0]], cwd=self.runner.cwd, env=self._shim(), capture_output=True,
                            text=True, timeout=60)

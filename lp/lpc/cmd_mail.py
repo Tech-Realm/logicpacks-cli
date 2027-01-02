@@ -15,11 +15,18 @@ OAuth tokens only in the LogicPacks vault (through lp/lpc/mailvault.py, never pr
   lpc mail send --to A [--cc A] [--bcc A] --subject S (--text T | --text-file F|-) [--attach FILE]...
                 [--reply-to UID [--reply-all]] [--forward UID] [--folder F] [--dry-run]
   lpc mail draft (same fields as send)   a draft for the Mail page's confirm card; never sends
+  lpc mail pick FILE                  (a person, on a terminal) let the AI agent attach FILE from outside the workspace
+  lpc mail picks                      files picked for the agent (pick token, name, size)
 Every command takes --account EMAIL|ID (default: the first account).
 
 Sending: on a terminal lpc shows the message and asks. Without a terminal (agents, scripts) a send needs --yes AND a
 --dry-run of the exact same message first (within 30 minutes): `lpc mail send ... --dry-run`, check, then
 `lpc mail send ... --yes`. The AI agent never sends: it drafts, and a person presses Send on the Mail page.
+
+Attachments in a draft made without a terminal (or with --json): only files in the mail workspace folder
+(~/.logicpacks/mail) or a file a person picked with `lpc mail pick FILE` (asks on a terminal; good for 12 hours).
+Keys and sign-ins (~/.ssh, ~/.aws, .env files, the LogicPacks home, ...) are never attached. A refusal exits 13
+(forbidden). On the Mail page the person attaches files directly with the file picker.
 """
 import json
 import os
@@ -33,7 +40,7 @@ FIELDS = ("--to", "--cc", "--bcc", "--subject", "--text", "--text-file", "--atta
 
 SPEC = {
     "summary": "the Email workspace: sign in with IMAP/SMTP (app password) or OAuth, read, search, reply, send with a confirm",
-    "usage": "lpc mail [DIR] | lpc mail add|accounts|remove|folders|ls|read|search|save|summarise|send|draft|drafts ...",
+    "usage": "lpc mail [DIR] | lpc mail add|accounts|remove|folders|ls|read|search|save|summarise|send|draft|drafts|pick|picks ...",
     "args": [{"name": "DIR", "help": "any folder (Mail is one page per computer)", "default": "."}],
     "options": [
         {"flag": "--account EMAIL|ID", "help": "which account (default: the first)"},
@@ -55,17 +62,21 @@ SPEC = {
         "send": "send (asks on a TTY; else --dry-run first, then --yes)",
         "draft": "save a draft that shows as a confirm card on the Mail page",
         "drafts": "drafts waiting for a confirm",
+        "pick": "a person lets the agent attach one file from outside the workspace (terminal only; asks)",
+        "picks": "files picked for the agent: pick token, name, size",
         "tools": "the agent tool list (JSON schemas)",
         "presets": "the mail providers `lpc mail add --preset` knows",
     },
     "json": {"url": "one-time link to the Mail page (lpc mail [DIR])", "port": "127.0.0.1 port", "pid": "lpmail process id",
              "reused": "true when the running Mail server was reused", "ms": "milliseconds until ready", "opened": "browser opened"},
-    "subcommand_json": {"ls|search": "items: [{uid, from, from_name, subject, date, seen, att}], total, page, pages",
+    "subcommand_json": {"ls": "folder, items: [{uid, from, from_name, subject, date, seen, att}], total, page, size, pages",
+                        "search": "folder, query, items (newest 50), total, source: server; --local: query, items (newest 100), source: cache",
                         "read": "uid, from, to, cc, subject, date, text, attachments [{n, name, type, size}]",
                         "send --dry-run": "preview: {to, cc, bcc, subject, text, recipients, attachments, hash}, sent: false",
-                        "send": "sent: true, result: {recipients, bytes, saved_to}", "draft": "draft_id, sent: false"},
-    "exits": ["ok", "error", "usage", "needs_confirm", "not_found", "missing_dependency", "network", "timeout", "conflict"],
-    "prompts": "send: the message and 'Send?'; remove: 'Forget this account?'",
+                        "send": "sent: true, result: {recipients, bytes, saved_to}", "draft": "draft_id, sent: false, draft.attachment_files [{name, from, size}]",
+                        "pick": "pick, name, size, path, expires", "picks": "picks: [{pick, name, size, path, expires}]"},
+    "exits": ["ok", "error", "usage", "needs_confirm", "not_found", "missing_dependency", "network", "timeout", "conflict", "forbidden"],
+    "prompts": "send: the message and 'Send?'; remove: 'Forget this account?'; pick: 'Let the AI agent attach FILE?' (no --yes: a person must answer)",
     "destructive": True,
     "example": "lpc mail send --to a@b.c --subject Hi --text Hello --dry-run --json",
 }
@@ -252,7 +263,8 @@ def _send(argv, draft=False):
     args = _fields(argv)
     _no_rest(argv, "send")
     if draft:
-        d = call(["draft"] + args)
+        # without a person at the terminal (agents, scripts, --json) the attach policy applies: workspace or picked files only
+        d = call(["draft"] + args + ([] if out.interactive() else ["--agent"]))
         out.emit(d, human=lambda d: "draft %s saved; open the Mail page (lpc mail) to check it and send" % d["draft_id"])
         return 0
     if dry:
@@ -272,6 +284,25 @@ def _send(argv, draft=False):
         raise out.Fail("needs_confirm", "sending without a terminal needs a dry run, then --yes",
                        hint="lpc mail send ... --dry-run, check it, then the same command with --yes")
     out.emit(d, human=lambda d: "sent to %s" % ", ".join(d["result"]["recipients"]))
+    return 0
+
+
+def _pick(argv):
+    """A person lets the agent attach one file from outside the workspace. Needs a terminal and a typed yes: an agent
+    cannot answer it (--yes does not count here)."""
+    if len(argv) != 1 or argv[0].startswith("-"):
+        raise out.Fail("usage", "lpc mail pick FILE")
+    path = os.path.abspath(argv[0])
+    if not out.interactive():
+        raise out.Fail("needs_confirm", "picking a file for the AI agent needs a person at a terminal",
+                       hint="run `lpc mail pick FILE` yourself in a terminal (no --json / --no-input)")
+    sys.stderr.write("Let the AI agent attach %s to drafts for the next 12 hours? [y/N] " % path)
+    sys.stderr.flush()
+    if (sys.stdin.readline() or "").strip().lower() not in ("y", "yes"):
+        out.emit({"picked": False}, human=lambda d: "not picked")
+        return 0
+    d = call(["pick", "--path", path, "--after-prompt"], tty=True)
+    out.emit(d, human=lambda d: "picked %s (%d bytes): the agent can attach it by pick token %s" % (d["path"], d["size"], d["pick"]))
     return 0
 
 
@@ -335,12 +366,15 @@ def run(argv):
         return _send(argv, draft=(sub == "draft"))
     if sub == "add":
         return _add(argv)
-    if sub in ("accounts", "presets", "drafts", "tools", "folders"):
+    if sub == "pick":
+        return _pick(argv)
+    if sub in ("accounts", "presets", "drafts", "tools", "folders", "picks"):
         _no_rest(argv, sub)
         d = call([sub] + (acct if sub == "folders" else []))
         human = {
             "accounts": lambda d: "\n".join("%s  (%s, %s)" % (x["email"], x["preset"], x["auth"]) for x in d["accounts"]) or "no accounts: lpc mail add",
             "folders": lambda d: "\n".join(f["name"] + ("  [%s]" % f["special"] if f.get("special") else "") for f in d["folders"]),
+            "picks": lambda d: "\n".join("%s  %s  (%d bytes)" % (x["pick"], x["path"], x["size"]) for x in d["picks"]) or "no picked files",
             "drafts": lambda d: "\n".join("%s  %s  to %s%s" % (x["id"], x["subject"] or "(no subject)", x["to"], "  (agent)" if x.get("source") == "agent" else "") for x in d["drafts"]) or "no drafts",
         }.get(sub)
         out.emit(d, human=human)

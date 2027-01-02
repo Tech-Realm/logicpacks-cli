@@ -28,6 +28,8 @@ class Creds:
 class Base(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp(prefix="lpcpool-")
+        self.addCleanup(os.chdir, os.getcwd())      # lpc gpu --json writes its note where it runs: a throwaway folder
+        os.chdir(self.home)
         self.env = mock.patch.dict(os.environ, {"LP_HOME": self.home, "LP_MACHINE_NO_REAP": "1"})
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -96,13 +98,11 @@ class Minutes(Base):
 
 class Errors(Base):
     def call_with(self, code, body=None, exc=None):
-        from lp import deploy as D
-
-        def http(*a, **k):
+        def http(*a, **k):          # the pool's own HTTP (providers.pool_http: short deadlines, OFF-14)
             if exc:
                 raise exc
             return code, body or {"error": "said no"}
-        with mock.patch.object(self.P, "_gpu_credentials", lambda: Creds()), mock.patch.object(D, "http", http):
+        with mock.patch.object(self.P, "_gpu_credentials", lambda: Creds()), mock.patch.object(self.P, "pool_http", http):
             with self.assertRaises(LpError) as cm:
                 self.P.PoolRental().call("POST", "/launch", {})
         return cm.exception
@@ -120,7 +120,7 @@ class Errors(Base):
                 self.assertIn("said no", str(e))
 
     def test_no_answer_is_api_unavailable_and_says_so(self):
-        e = self.call_with(0, exc=LpError("cannot reach 127.0.0.1:9: [Errno 61] Connection refused"))
+        e = self.call_with(0, exc=self.P.ApiDown())      # what pool_http raises for refused / silent / cut off
         self.assertEqual(e.lpc, "api_unavailable")
         self.assertIn("not reachable", str(e))
         self.assertNotIn("Errno", str(e))

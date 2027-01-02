@@ -68,6 +68,16 @@ lpc code . --no-open --json       # -> url, port, reused
 lpc stop . --json
 ```
 
+Rent a GPU and work on it (only when the person asked: it bills until stopped):
+
+```sh
+lpc gpu RTX4090 --yes --hours 2 --sync --json   # copies this folder up; .lpc/gpu.json has ssh, stop, sync_cmd
+lpc gpu sync ID --pull --json                   # bring results back
+lpc gpu stop ID --json                          # always stop it; it brings changes back first
+```
+
+Secrets (`.env`, keys, `.ssh/`, `.logicpacks/`) are never copied. See [lpc gpu](gpu.md#what-goes-on-the-gpu).
+
 Make media on credits or own keys:
 
 ```sh
@@ -139,7 +149,9 @@ The same table for every lpc command. Numbers are never reused; new ones are onl
 | 11 | `timeout` | timed out waiting |
 | 12 | `network` | a remote service (GitHub, Cloudflare, a provider) is unreachable |
 | 13 | `forbidden` | signed in, but the key or role may not do this |
+| 14 | `name_clash` | another program named lpc comes first in PATH (the CUPS printer command /usr/sbin/lpc) |
 | 130 | `interrupted` | stopped by Ctrl-C |
+| 143 | `terminated` | stopped by SIGTERM (SIGHUP: exit 129); what it started was stopped first |
 
 `lpc agent-help` itself exits 0, or 2 for an unknown option.
 

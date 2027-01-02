@@ -1,6 +1,6 @@
 """'Open with LogicPacks' file manager integrations (install/distros/integrations/).
 
-Windows: the .reg files parse (ASCII or UTF-16), stay per user (HKCU) and their commands split into exactly
+Windows: the .reg files parse (UTF-16LE with BOM, as regedit writes them), stay per user (HKCU) and their commands split into exactly
 [lpc, folder] under Windows' own command-line rules, for folders with spaces and for drive roots; the PowerShell
 installer builds the same commands. Linux: the .desktop files pass stdlib key checks (and desktop-file-validate when
 it is installed), the installer writes them into a temporary XDG_DATA_HOME, keeps the default folder app, and the Exec
@@ -187,12 +187,15 @@ class WindowsReg(unittest.TestCase):
         self.assertEqual(keys[DIR_KEY + r"\command"], {"@": 'lpc.exe "%V"'})
         self.assertEqual(keys[BG_KEY + r"\command"], {"@": 'lpc.exe "%V\\."'})
 
-    def test_reg_files_are_ascii_crlf(self):
+    def test_reg_files_are_utf16le_bom_crlf(self):
+        # regedit's own export format; deeper lint + a Wine round-trip: tests/test_open_with_windows.py
         for name in ("open-with-lpc.reg", "remove-open-with-lpc.reg"):
             data = self.load(name)
-            data.decode("ascii")
-            self.assertNotIn(b"\n", data.replace(b"\r\n", b""), name + " has a bare LF")
-            self.assertTrue(data.endswith(b"\r\n"), name)
+            self.assertEqual(data[:2], b"\xff\xfe", name)
+            text = data[2:].decode("utf-16-le")
+            text.encode("ascii")
+            self.assertNotIn("\n", text.replace("\r\n", ""), name + " has a bare LF")
+            self.assertTrue(text.endswith("\r\n"), name)
 
     def test_utf16_and_utf8_bom_copies_parse_the_same(self):
         data = self.load("open-with-lpc.reg")

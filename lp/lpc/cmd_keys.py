@@ -1,12 +1,13 @@
-"""`lpc keys own add|ls|rm|providers`: your own provider keys (OpenAI, Anthropic, Google, OpenRouter, Replicate, Vast, fal, ...),
+"""`lpc keys add|ls|rm|providers`: your own provider keys (OpenAI, Anthropic, Google, OpenRouter, Replicate, Vast, fal, ...),
 kept in this computer's vault, so lpc gen / gpu / the agent run on them with no LogicPacks sign-in and no credits.
 
-    lpc keys own ls                        the keys here (masked), which lpc features each one serves, and keys seen in the env
-    lpc keys own add openai                asks for the key (hidden) on a terminal
-    ... | lpc keys own add openai --stdin  the key from stdin (agents); or --from-env VAR
-    lpc keys own add vast --no-check       skip the provider's free check (GET /models)
-    lpc keys own rm openai --yes           forget it on this computer
-    lpc keys own providers                 what you can bring a key for
+    lpc keys ls                        the keys here (masked), which lpc features each one serves, and keys seen in the env
+    lpc keys add openai                asks for the key (hidden) on a terminal
+    ... | lpc keys add openai --stdin  the key from stdin (agents); or --from-env VAR
+    lpc keys add vast --no-check       skip the provider's free check (GET /models)
+    lpc keys rm openai --yes           forget it on this computer
+    lpc keys providers                 what you can bring a key for
+`lpc keys own ...` is the same command (older form).
 
 Local only: the key never leaves this computer (no LogicPacks API call; the provider check talks to the provider alone). The value
 is never taken from the command line, never printed, never in --json. Replacing a stored key or removing one asks first
@@ -32,14 +33,14 @@ ALIASES = {"vastai": "vast", "vast.ai": "vast", "fal.ai": "fal"}
 SPEC = {
     "summary": "your own provider keys (OpenAI, Anthropic, Google, OpenRouter, Replicate, Vast, fal, ...) in this computer's vault:"
                " lpc gen / gpu / the agent use them with no sign-in; values never printed",
-    "usage": "lpc keys own ls | lpc keys own add PROVIDER [--stdin | --from-env VAR] [--no-check] | lpc keys own rm PROVIDER"
-             " | lpc keys own providers",
+    "usage": "lpc keys ls | lpc keys add PROVIDER [--stdin | --from-env VAR] [--no-check] | lpc keys rm PROVIDER"
+             " | lpc keys providers",
     "args": [{"name": "ACTION", "help": "ls | add | rm | providers", "default": "ls"},
              {"name": "PROVIDER", "help": "add/rm: openai, anthropic, google (gemini), openrouter, replicate, vast, fal, ... (providers)"}],
-    "subcommands": {"own ls": "JSON {keys [{provider, vault_name, hint, added, serves, checked}], env [vault names set in the env]}",
-                    "own add": "JSON {added, vault_name, hint, replaced, check: ok|unreachable|skipped, serves}",
-                    "own rm": "JSON {removed, vault_name, had}",
-                    "own providers": "JSON {providers [{name, label, kind, vault_name}]}"},
+    "subcommands": {"ls": "JSON {keys [{provider, vault_name, hint, added, serves, checked}], env [vault names set in the env]}",
+                    "add": "JSON {added, vault_name, hint, replaced, check: ok|unreachable|skipped, serves}",
+                    "rm": "JSON {removed, vault_name, had}",
+                    "providers": "JSON {providers [{name, label, kind, vault_name}]}"},
     "options": [{"flag": "--stdin", "help": "add: read the key from stdin (never pass a key as an argument)"},
                 {"flag": "--from-env VAR", "help": "add: read the key from this environment variable"},
                 {"flag": "--no-check", "help": "add: skip the provider's free key check"}],
@@ -47,7 +48,7 @@ SPEC = {
     "exits": ["ok", "error", "usage", "needs_confirm", "not_found", "forbidden"],
     "prompts": "the key (hidden) on a TTY without --stdin/--from-env; a confirm before replacing or removing a key",
     "destructive": True,
-    "example": "printf '%s' \"$OPENAI_API_KEY\" | lpc keys own add openai --stdin --json",
+    "example": "printf '%s' \"$OPENAI_API_KEY\" | lpc keys add openai --stdin --json",
 }
 
 
@@ -75,12 +76,12 @@ def canon(name):
 
 def _provider(name, action):
     if not name:
-        raise out.Fail("usage", "which provider? lpc keys own %s PROVIDER" % action, hint="lpc keys own providers")
+        raise out.Fail("usage", "which provider? lpc keys %s PROVIDER" % action, hint="lpc keys providers")
     p = canon(name)
     table = providers()
     if p not in table:
         raise out.Fail("usage", "lpc does not know the provider %r" % str(name)[:40],
-                       hint="one of: %s (lpc keys own providers)" % ", ".join(sorted(table)))
+                       hint="one of: %s (lpc keys providers)" % ", ".join(sorted(table)))
     return p, table[p]
 
 
@@ -125,7 +126,7 @@ def _ls_text(d):
     for r in d["keys"]:
         lines.append("  %-11s %-20s %-8s %s" % (r["provider"], r["vault_name"], r["hint"] or "", ", ".join(r["serves"]) or "-"))
     if not lines:
-        lines.append("  no own keys on this computer yet: lpc keys own add openai (lpc keys own providers)")
+        lines.append("  no own keys on this computer yet: lpc keys add openai (lpc keys providers)")
     if d["env"]:
         lines.append("  in the environment too: %s" % ", ".join(d["env"]))
     return "\n".join(lines)
@@ -184,7 +185,7 @@ def check(provider, value):
     except LpError as e:
         if re.search(r"\b(401|403)\b", str(e)):
             raise out.Fail("forbidden", "%s refused this key. Nothing was saved." % provider,
-                           hint="check the key at the provider, then lpc keys own add %s again" % provider)
+                           hint="check the key at the provider, then lpc keys add %s again" % provider)
         return "unreachable"
 
 
@@ -221,7 +222,7 @@ def rm(provider):
     vn = x["vault"]
     m = _meta().get(vn)
     if not isinstance(m, dict) or not m.get("own_key"):
-        raise out.Fail("not_found", "no own %s key on this computer" % p, hint="lpc keys own ls")
+        raise out.Fail("not_found", "no own %s key on this computer" % p, hint="lpc keys ls")
     if not out.confirm("forget the %s key (%s) on this computer?" % (p, m.get("hint") or "…")):
         raise out.Fail("needs_confirm", "kept the %s key" % p, hint="rerun with --yes to remove it")
     had = bool(_vault().delete(vn))
@@ -246,13 +247,13 @@ def parser():
 
 def run(argv):
     argv = list(argv)
-    if argv[:1] in (["ls"], ["add"], ["rm"], ["providers"]):     # `lpc keys ls` = `lpc keys own ls`
+    if argv[:1] in (["ls"], ["add"], ["rm"], ["providers"]):     # `lpc keys ls` = `lpc keys own ls` (the older form)
         argv = ["own"] + argv
     a = _args.parse(parser(), argv)
     if a.action in ("ls", "providers") and a.provider:
-        raise out.Fail("usage", "lpc keys own %s takes no provider" % a.action)
+        raise out.Fail("usage", "lpc keys %s takes no provider" % a.action)
     if a.action != "add" and (a.stdin or a.from_env or a.no_check):
-        raise out.Fail("usage", "--stdin, --from-env and --no-check go with lpc keys own add")
+        raise out.Fail("usage", "--stdin, --from-env and --no-check go with lpc keys add")
     if a.action == "ls":
         d = ls()
         out.emit(d, human=_ls_text)

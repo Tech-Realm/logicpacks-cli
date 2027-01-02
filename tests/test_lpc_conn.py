@@ -28,7 +28,8 @@ from lp.util import LpError  # noqa: E402
 
 LPWS_SPECS = os.path.join(ROOT, "deployd", "m-init", "t3lite", "lpws", "src", "conn_tools.json")
 CLEAN_ENV = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "LPC_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "LPC_GITHUB_CLIENT_ID",
-             "LPD_BRANCH", "GITHUB_HEAD_REF", "GITHUB_REF_NAME", "CF_PAGES_BRANCH")
+             "LPD_BRANCH", "GITHUB_HEAD_REF", "GITHUB_REF_NAME", "CF_PAGES_BRANCH", "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME",
+             "CI_COMMIT_REF_NAME", "CIRCLE_BRANCH", "BUILDKITE_BRANCH", "BITBUCKET_BRANCH")
 
 
 def secret_text():

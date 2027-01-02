@@ -39,11 +39,11 @@ def generate():
 if __name__ == "__main__":
     b = generate()
     if "--check" in sys.argv:
-        cur = open(OUT).read() if os.path.exists(OUT) else ""
+        cur = open(OUT, encoding="utf-8").read() if os.path.exists(OUT) else ""
         if cur != b:
             sys.exit("lp/cmdindex.py is stale: run python3 scripts/gen_cmdindex.py")
         print("lp/cmdindex.py is current")
     else:
-        with open(OUT, "w") as f:
+        with open(OUT, "w", encoding="utf-8", newline="\n") as f:  # LF on Windows too: the file is committed
             f.write(b)
         print("wrote", OUT)

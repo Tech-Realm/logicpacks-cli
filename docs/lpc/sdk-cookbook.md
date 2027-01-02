@@ -216,5 +216,7 @@ put pip's script folder first on your `PATH`, or run `python -m lp.lpc.main` (wh
 LogicPacks key and the network blocked, and checks exit 0 and its output. A recipe that exits 77 is a skip with its own
 reason, but only on a tree that really lacks the piece: when the code under test has it (the SDK's `open`/`push`,
 `lp.lpc.spaces`, `spaces`/`note` in the router, as in lpc 1.1.0), a skip fails the test, and recipe 9 must run its
-`spaces`/`note` steps instead of saying the command is missing. It also checks that `--real` without `--yes` makes nothing. To check the recipes against another tree (a merge):
+`spaces`/`note` steps instead of saying the command is missing. On logicpacks 1.1.0 every piece is in the package itself, so no
+recipe skips there. A stand-in for an older `logicpacks` checks the other side: there recipes 2, 7, 8 and 9 exit 77 with a
+reason that says what to install. It also checks that `--real` without `--yes` makes nothing. To check the recipes against another tree (a merge):
 `LPC_RECIPES_CODE_ROOT=/path/to/tree python -m unittest tests.test_docs_sdk_recipes`.

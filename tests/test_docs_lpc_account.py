@@ -37,7 +37,8 @@ STATUSES = ("built", "built (router)", "planned")
 # lp/lpc/out.py EXIT, the documented table (never renumbered, only added to)
 EXIT_TABLE = [(0, "ok"), (1, "error"), (2, "usage"), (3, "not_signed_in"), (4, "api_unavailable"), (5, "needs_confirm"),
               (6, "not_found"), (7, "limit"), (8, "conflict"), (9, "missing_dependency"), (10, "unsupported"),
-              (11, "timeout"), (12, "network"), (13, "forbidden"), (130, "interrupted")]
+              (11, "timeout"), (12, "network"), (13, "forbidden"), (14, "name_clash"), (130, "interrupted"),
+              (143, "terminated")]
 SECRETISH = re.compile(r"lpk_[A-Za-z0-9]{8,}|\bsk-[A-Za-z0-9_-]{16,}|lp_sealed_[A-Za-z0-9]{6,}|ghp_[A-Za-z0-9]{16,}")
 
 

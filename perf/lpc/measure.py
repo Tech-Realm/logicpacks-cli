@@ -57,6 +57,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -413,11 +414,54 @@ def port_closed(port, limit_s=3.0):
 
 
 def run_cmd(cmd, cwd, env, timeout):
-    """subprocess.run with captured output; a command that cannot be started (missing, not executable) is a StepError."""
+    """subprocess.run with captured output; a command that cannot be started (missing, not executable) is a StepError.
+    Raises subprocess.TimeoutExpired at `timeout` seconds, also when the command exited but a child it left behind still
+    holds stdout/stderr open (subprocess.run did the same)."""
+    # The exit is seen by a plain wait() and the timeout is a timer that kills the child, not subprocess.run(timeout=):
+    # on Python <= 3.12 (no pidfd) that waits by polling with sleeps of up to 50 ms, which put every timed sample on a
+    # 50 ms grid (perf/linux found it). The pipes are read by two threads that are joined against the same deadline,
+    # so a grandchild that keeps a pipe open cannot hold this call past the timeout.
+    deadline = time.monotonic() + timeout
     try:
-        return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, timeout=timeout)
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as e:
         raise StepError("cannot run %s: %s" % (" ".join(cmd), e))
+    bufs = {}
+
+    def pump(name, f):
+        try:
+            bufs[name] = f.read()
+        except (OSError, ValueError):
+            bufs[name] = b""
+        finally:
+            f.close()
+
+    readers = [threading.Thread(target=pump, args=(n, f), daemon=True) for n, f in (("out", p.stdout), ("err", p.stderr))]
+    for t in readers:
+        t.start()
+    fired = []
+
+    def kill():
+        fired.append(1)
+        try:
+            p.kill()
+        except OSError:
+            pass
+
+    timer = threading.Timer(timeout, kill)
+    timer.daemon = True
+    timer.start()
+    try:
+        p.wait()
+    finally:
+        timer.cancel()
+    for t in readers:
+        t.join(max(0.0, deadline - time.monotonic()))
+    out, err = bufs.get("out", b""), bufs.get("err", b"")
+    if fired or any(t.is_alive() for t in readers):
+        # the reader threads are daemons: one blocked on a pipe a grandchild holds ends with that child or this process
+        raise subprocess.TimeoutExpired(cmd, timeout, out, err)
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
 def _tail(b, n=600):

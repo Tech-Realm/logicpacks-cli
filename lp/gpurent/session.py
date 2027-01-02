@@ -213,11 +213,20 @@ def zones_check(gpu_type):
 
 
 # ------------------------------------------------------------------ start
+MOVE_MIN_HOURS = 0.5
+
+
 def start(gpu, provider=None, max_price=None, hours=None, idle_minutes=30, image="pytorch", disk_gb=30, yes=False,
-          open_hub=False, out=None, ask=None, attach=True):
+          open_hub=False, out=None, ask=None, attach=True, mode="terminal", link_opts=None, root=None, json_out=False):
+    """mode: terminal (today's flow, the default for Python callers), sync, note, move, or None = choose (lpc gpu without a mode
+    flag: the menu on a terminal, note without one or with --json). link_opts: lp.gpurent.link.modes.Opts."""
     out = out or sys.stderr
     cfg = store.config()
     mp, mh = policy.limits(max_price, hours, cfg)
+    if mode == "move" and mh < MOVE_MIN_HOURS:
+        # --move installs lpc on the box first; a slow image start (seen: 5:48 on a Vast pytorch host) must not eat the deadline
+        say("--move needs at least %g h: using --hours %g." % (MOVE_MIN_HOURS, MOVE_MIN_HOURS), out)
+        mh = MOVE_MIN_HOURS
     if os.environ.get("LP_AGENT") and not cfg.get("allow_rent"):
         raise LpError("an agent cannot rent a GPU unless the owner opted in at a terminal (lp machine config allow_rent true)", code=3)
     o = _out()
@@ -293,9 +302,67 @@ def start(gpu, provider=None, max_price=None, hours=None, idle_minutes=30, image
         raise
     if open_hub:
         return hand_to_hub(rec, out)
-    if not attach:
-        return rec
-    return session(rec, ask_stop=True, out=out, ask=ask)
+    return _run_mode(rec, mode, link_opts, root, out, ask, attach, json_out, yes)
+
+
+def _can_prompt(ask):
+    if ask:
+        return True
+    o = _out()
+    if o is not None:
+        return o.interactive()
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
+def _run_mode(rec, mode, lo, root, out, ask, attach, json_out, yes):
+    """M17: after the rental is ready. Any error here stops the rental unless --keep; a failed copy (SyncError, exit 1) leaves it
+    running and its message says how to retry and how to stop."""
+    from .link import modes
+    lo = modes._o(lo)
+    if lo.out is None:
+        lo.out = out
+    root = os.path.abspath(root or os.getcwd())
+    try:
+        if mode is None:
+            if json_out or not _can_prompt(ask):
+                mode = modes.choose(None, tty=False, json_out=json_out)       # note: never a prompt
+            elif not attach or (yes and not ask):   # -- COMMAND at a terminal, or --yes there: no menu, today's flow
+                mode = "terminal"
+            else:
+                mode = modes.choose(None, tty=True, json_out=False, ask=ask, root=root, out=out)
+        warning = modes.proxy_only(records.load(rec["id"])) if mode in ("sync", "note", "move") else None
+        if warning:
+            say("lpc gpu: " + warning + ".", out)
+            mode = "terminal"
+        lo.live = bool(attach and mode == "sync")
+        lo.live_move = bool(attach)
+        res = modes.start(mode, rec, root, lo)
+        if warning:
+            res["warning"] = warning
+    except modes.SyncError:
+        raise
+    except BaseException as e:
+        why = "Ctrl-C" if isinstance(e, KeyboardInterrupt) else (str(e).splitlines()[0][:200] if str(e) else type(e).__name__)
+        if lo.keep:
+            say("lpc gpu: setting up %s failed (%s); --keep: the GPU keeps running." % (mode or "the mode", why), out)
+            remind(rec, out)
+        else:
+            say("Stopping it (%s)..." % why, out)
+            try:
+                stop(rec, reason="lpc gpu: %s failed: %s" % (mode or "mode", why), out=out, bring_back=False)
+            except Exception as e2:
+                say("COULD NOT STOP %s: %s\n  It may still bill. Run: lpc gpu stop %s" % (rec["id"], e2, rec["id"]), out)
+        raise
+    if attach and mode in ("terminal", "sync", "move"):
+        r = session(rec, ask_stop=True, out=out, ask=ask, bring_back=lo.bring_back)
+    else:
+        r = records.load(rec["id"])
+        if mode == "note" and attach and not json_out:
+            if res.get("note_path"):
+                say("Wrote %s (ssh, price, when it stops, how to stop) for you and your agents." % res["note_path"], out)
+            remind(r, out)
+    r["link_result"] = res
+    return r
 
 
 def wait_ready(rec, p, st, t0):
@@ -352,11 +419,19 @@ def live_rec(rid):
     return r
 
 
-def session(rec, ask_stop=True, out=None, ask=None):
+def _session_argv(rec):
+    argv = keys.interactive_argv(rec["conn"], rec["id"])
+    if (rec.get("link") or {}).get("mode") in ("sync", "move"):     # M17: the shell starts in the synced folder
+        from .link import modes
+        argv = argv[:-1] + [modes.session_cmd(argv[-1], rec)]
+    return argv
+
+
+def session(rec, ask_stop=True, out=None, ask=None, bring_back=None):
     """interactive ssh with a pty; afterwards: "Stop the GPU?" (stop is the default) or a plain reminder"""
     out = out or sys.stderr
     rec = live_rec(rec["id"])
-    argv = keys.interactive_argv(rec["conn"], rec["id"])
+    argv = _session_argv(rec)
     say("Opening a terminal on %s (%s). Ctrl-D or `exit` to leave.%s" % (
         rec.get("gpu"), rec["id"], (" Idle auto-stop: %d min." % rec["idle_stop_minutes"]) if rec.get("idle_stop_minutes") else ""), out)
     ev = threading.Event()
@@ -392,16 +467,30 @@ def session(rec, ask_stop=True, out=None, ask=None):
         keys.forget_host(rec["id"])
         rec = records.load(rec["id"])
         say("The GPU has already stopped (%s). Final cost: %s." % (rec["end_reason"], money(records.cost(rec))), out)
+        _after_stop(rec, out)
         return rec
-    if hung:     # the terminal closed: nobody can answer, so stop it
-        return stop(rec, reason="terminal closed", out=out)
+    if hung:     # the terminal closed: nobody can answer, so stop it (and bring the changes back: the safe default)
+        return stop(rec, reason="terminal closed", out=out, bring_back=True if bring_back is None else bring_back)
     if rc == 255:
         say("The connection to the GPU dropped.", out)
     if not ask_stop:
-        return remind(rec, out)
+        return _keep_running(rec, out)
     if ask_yes("Stop the GPU? (cost so far %s) [Y/n] " % money(records.cost(rec)), True, ask, kind="stop"):
-        return stop(rec, reason="lpc gpu: stopped after the session", out=out)
+        return stop(rec, reason="lpc gpu: stopped after the session", out=out, ask=ask, bring_back=bring_back)
+    return _keep_running(rec, out)
+
+
+def _keep_running(rec, out):
+    if rec.get("link"):
+        from .link import modes
+        modes.detach(rec)       # the live sync ends with this terminal, after one last round both ways
     return remind(rec, out)
+
+
+def _after_stop(rec, out):
+    if rec.get("link"):
+        from .link import modes
+        modes.after_stop(rec, modes.Opts(out=out))
 
 
 def remind(rec, out=None):
@@ -410,14 +499,32 @@ def remind(rec, out=None):
             if rec.get("idle_stop_minutes") else "Idle auto-stop is off; it stops at %s." % hhmm(rec["deadline"]))
     say("Still running: %s at %s/h, %s so far. %s\n  back in: lpc gpu ssh %s\n  stop:    lpc gpu stop %s"
         % (rec.get("gpu"), money(rec.get("dph")), money(records.cost(rec)), idle, rec["id"], rec["id"]), out)
+    if (rec.get("link") or {}).get("mode") in ("sync", "move"):
+        say("  sync:    lpc gpu sync %s [--push|--pull]" % rec["id"], out)
     return rec
 
 
-def stop(rec, reason="lpc gpu stop", out=None):
+def stop(rec, reason="lpc gpu stop", out=None, ask=None, bring_back=None):
+    """M17: a rental with a mode (rec["link"]) first runs modes.on_stop (sync: "Bring changes back?", move: files + state back);
+    a failed bring-back raises SyncError and nothing is stopped. After the stop the note is marked stopped with the cost."""
     rec = records.load(rec["id"])
     if rec.get("state") == "destroyed":
         say("%s had already ended (%s). Cost: %s." % (rec["id"], rec.get("end_reason"), money(records.cost(rec))), out)
+        _after_stop(rec, out)
         return rec
+    link = rec.get("link")
+    if link:
+        from .link import modes
+        try:
+            modes.on_stop(link.get("mode"), rec, link.get("root"), modes.Opts(bring_back=bring_back, out=out,
+                                                                                 with_secrets=tuple(link.get("with_secrets") or ())), ask)
+        except modes.SyncError:
+            raise
+        except KeyboardInterrupt:
+            say("Bringing changes back was interrupted; stopping anyway.", out)
+        except Exception as e:
+            say("lpc gpu: finishing %s before the stop failed (%s); stopping anyway." % (link.get("mode"), str(e)[:200]), out)
+        rec = records.load(rec["id"])
     p = providers.get(rec["provider"]) if rec.get("lpc") or rec["provider"] in ("pool",) else None
     if p is None:      # an lp machine (not rented by lpc): lp's own down path
         from ..machine import core
@@ -429,6 +536,7 @@ def stop(rec, reason="lpc gpu stop", out=None):
     ran = (rec.get("ended") or util.now()) - (rec.get("billing_start") or rec.get("created") or util.now())
     say("Stopped %s: %s ran %s, cost %s (gone at %s)." % (rec["id"], rec.get("gpu") or "GPU", dur(ran), money(records.cost(rec)),
                                                           rec.get("provider")), out)
+    _after_stop(rec, out)
     return rec
 
 

@@ -99,7 +99,8 @@ ALIASES = {"a10g": "A10", "a100": "A100-40GB", "a10040": "A100-40GB", "a10040g":
            "a10080g": "A100-80GB", "h10080gb": "H100", "h100sxm": "H100", "rtxpro6000blackwell": "RTX-PRO-6000",
            "pro6000": "RTX-PRO-6000", "rtx6000pro": "RTX-PRO-6000", "6000pro": "RTX-PRO-6000",
            "rtx6000problackwell": "RTX-PRO-6000", "rtxpro6000": "RTX-PRO-6000", "a10040gb": "A100-40GB",
-           "a10080gb": "A100-80GB", "h100sxm5": "H100", "h100pcie": "H100", "h200141gb": "H200"}
+           "a10080gb": "A100-80GB", "h100sxm5": "H100", "h100pcie": "H100", "h200141gb": "H200",
+           "h200sxm": "H200"}   # modal.com/pricing says "H200 SXM" (scripts/qa/gpu_provider_probe.py, 1 Jan 2027)
 # VRAM of GPUs people type that Modal does not rent, so "nearest" means something
 OTHER_VRAM = {"rtx3060": 12, "rtx3070": 8, "rtx3080": 10, "rtx3090": 24, "rtx3090ti": 24, "rtx4060": 8, "rtx4070": 12,
               "rtx4080": 16, "rtx4090": 24, "rtx5080": 16, "rtx5090": 32, "rtxa4000": 16, "rtxa5000": 24, "rtxa6000": 48,

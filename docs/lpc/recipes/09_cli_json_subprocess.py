@@ -48,7 +48,7 @@ def find_lpc():
 
 LPC = find_lpc()
 if not LPC:
-    skip("no lpc command in this version of logicpacks yet (milestone M0); pip install -U logicpacks")
+    skip("no lpc command in this version of logicpacks: it came in 1.1.0; pip install -U logicpacks")
 
 
 def lpc(*args, timeout=60):
@@ -74,7 +74,7 @@ print(v)
 # Spaces and notes, when this lpc has them (an unknown command exits 2).
 rc, data, err = lpc("spaces", "ls", "--json")
 if rc == 2 and data is None:
-    print("this lpc has no `spaces` command yet (milestone M15)")
+    print("this lpc has no `spaces` command (it came in 1.1.0; pip install -U logicpacks)")
 else:
     assert rc == 0 and isinstance(data, dict), (rc, err[-300:])
     print("spaces:", [s.get("id") for s in data.get("spaces", [])], "api:", data.get("api"))

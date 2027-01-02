@@ -74,7 +74,9 @@ always set. `lpc whoami` keeps all its fields at the top level next to `error` (
 | 11 | `timeout` | timed out waiting | retry once |
 | 12 | `network` | GitHub, Cloudflare or a provider is unreachable | retry later |
 | 13 | `forbidden` | signed in, but not allowed (role, key, or a secret refused in a note) | do not retry |
+| 14 | `name_clash` | another program named lpc (the CUPS printer command) comes first in PATH | run lpc by its full path |
 | 130 | `interrupted` | stopped by Ctrl-C | |
+| 143 | `terminated` | stopped by SIGTERM (SIGHUP: 129); what it started was stopped first | rerun once if nobody meant to stop it |
 
 ## Who pays: your own keys or LogicPacks credits
 
@@ -136,7 +138,7 @@ port, `--status` is it running and where, `--stop` stops it. JSON: `url`, `pair`
 Exits: 0, 1, 2, 5, 6, 8, 9, 11, 12.
 
 **`lpc stop [DIR] [--all] [--kind KIND]`**: stop the local servers of a folder, of one kind, or all.
-JSON: `stopped` (`[{kind, folder, pid, port}]`). Exits: 0, 1, 2.
+JSON: `stopped` (`[{kind, folder, pid, port}]`), `skipped` (the servers lpc runs inside, left running). Exits: 0, 1, 2.
 
 ### Account
 
@@ -198,12 +200,29 @@ and no credits: not signed in, or the API is not answering; `--credits` or a cre
 - `-- COMMAND...`: run the command on the GPU, return its output, then **stop the GPU**. `--keep` leaves it running.
 - `--yes --json` without a command: no terminal; it returns once the machine runs and **leaves it running** (until
   `lpc gpu stop ID`, the idle stop or `--hours`). Declined: `{"rented": false}`.
+- What goes on the GPU: `--terminal` (the default at a terminal), `--sync` (copy this folder to `~/<folder name>`, live
+  two-way sync while the terminal is open: changes sync in a few seconds each way, about 3-4 s on distant boxes; "Bring changes back? [Y/n]" on stop), `--note` (write `GPU-ACCESS.md` and
+  `.lpc/gpu.json`: ssh command, key path only, stop and sync commands; the default with `--json` or no TTY), `--move`
+  (the workspace and its agent chats move to the GPU, the hub tab follows, and come back on stop). No flag at a
+  terminal: a menu. `--with-secrets PATH...` copies named files the secret rules keep back (`.env*`, keys, `.ssh/`,
+  `.logicpacks/`, token and cloud credential files, anything that looks like a key). `--bring-back` /
+  `--no-bring-back` answer the bring-back question. Conflicts: the newer file wins, the other goes to `.lpc/conflicts/`; local files deleted by a sync go to
+  `.lpc/trash/` (7 days). Own AI keys reach the GPU session as env, never stored there. `--move` carries files and code
+  workspace chats, checkpoints and terminals (not Creative Studio state).
+  A failed copy exits 1 and the GPU keeps running. `--move` installs lpc on the GPU first (can take several minutes on
+  some hosts): use `--hours 0.5` or more. `--move --json` returns once moved; a background keeper (pid in `.lpc/gpu.json`
+  `keeper`, log `~/.logicpacks/gpu/keep-ID.log`) holds the connection and checkpoint-pulls files + chats every 5 min and 2 min before the deadline/idle stop (an unattended
+  stop loses at most ~5 min). While moved, only the owner can use the workspace (sharing it: planned).
+  `-- COMMAND` runs write no note. RunPod proxy ssh: the mode falls back to terminal and `warning` says sync/note/move
+  need RunPod's direct TCP ssh (expose port 22).
 JSON: `id`, `provider`, `provider_id`, `gpu`, `price_per_hour`, `state` (`running` | `destroyed`), `ssh` (the full ssh
 command while running, else null), `stop` (the command that stops it), `cost_so_far`, `deadline` (unix time),
-`idle_stop_minutes`, `end_reason`; with a command also `remote_exit_code` and `output` (last 20000 characters).
+`idle_stop_minutes`, `end_reason`; with a command also `remote_exit_code` and `output` (last 20000 characters); and
+`mode`, `note_path`, `sync` (`state`, `last_push`, `last_pull`, `conflicts`, `error`), `move` (`state`, `url`,
+`remote_dir`, `files`), `warning` (why the mode fell back to terminal).
 Subcommands: `lpc gpu prices [GPU] [--provider NAME]` (offers, rents nothing; JSON `offers` `[{provider, id, gpu, dph,
 where, reliability, vram_gb, disk_gb}]`, `errors`), `lpc gpu ls [--all]` (JSON `rentals` `[{id, provider, provider_id,
-gpu, dph, cost_usd, state, started, deadline, idle_stop_minutes, end_reason}]`, `notes`), `lpc gpu ssh ID [--ask-stop]`,
+gpu, dph, cost_usd, state, started, deadline, idle_stop_minutes, end_reason}]`, `notes`), `lpc gpu ssh ID [--ask-stop]`, `lpc gpu sync ID [--push | --pull]` (one round both ways, or one way; JSON `id`, `sync`),
 `lpc gpu stop ID | --all` (returns once the provider no longer lists it; JSON `stopped` `[{...the rental fields}]`,
 `failed` (how many could not be stopped), `total_cost`), `lpc connect vast` (reads your Vast key from stdin or a
 hidden prompt and stores it in the local vault, never printed). `dph` is US dollars per hour. No provider set up:
@@ -276,8 +295,9 @@ flags opens `$EDITOR` only at a terminal. Exits: 0, 1, 2, 6, 13.
 
 ### Maintenance
 
-**`lpc doctor`**: binaries, tools, keys (names only), ports, the LogicPacks API. JSON: `checks` `[{group, name, ok,
-detail}]`; an `ok: false` row names what is missing. Exits: 0, 1, 2.
+**`lpc doctor`**: binaries, tools, keys (names only), ports, the network (DNS, one HTTPS connect), the LogicPacks API.
+JSON: `checks` `[{group, name, ok, detail}]`; an `ok: false` row names what is missing; `network` (`{dns, budget_s,
+ms}`). Exits: 0, 1, 2.
 
 **`lpc update [--version V]`**: get the newest native binaries (sha256-checked). JSON: `version`, `files`
 `[{name, path}]`. Exits: 0, 1, 2, 6, 12.
@@ -327,6 +347,9 @@ lpc gpu RTX4090 --yes --max-price 0.6 --hours 1 --idle 15 --json        # exit 0
 lpc gpu ls --json                             # exit 0 {rentals[].id, rentals[].state, rentals[].cost_usd}
 lpc gpu stop <id> --json                      # exit 0 {stopped, total_cost}
 lpc gpu ls --json                             # exit 0 {rentals} nothing running any more
+lpc gpu RTX4090 --yes --hours 1 --sync --json # exit 0 {id, mode, note_path, sync} copies this folder up (no secrets)
+lpc gpu sync <id> --pull --json               # exit 0 {id, sync} brings results back
+lpc gpu stop <id> --json                      # exit 0 {stopped, total_cost} brings changes back, then stops
 ```
 
 Never pass `--yes` to `lpc gpu` unless the person asked to rent; it costs money. With `-- COMMAND` the GPU stops when
@@ -375,7 +398,7 @@ lpc login --start --json          # exit 0 {verify_url, user_code, next}
 lpc login --finish --json         # exit 0 {handle, credits} after the person clicked Allow
 lpc whoami --json                 # exit 0 {signed_in, handle, credits.ai_usd, api}
 lpc whoami --json                 # exit 0 {api, note} the API stopped answering: last known account
-lpc gen image "a fox" --json      # exit 3 credits are off while the API is down; own keys still work
+lpc gen image "a fox" --json      # exit 4 credits are off while the API is down; own keys still work
 lpc whoami --cached --json        # exit 0 {handle, credits} no network
 ```
 

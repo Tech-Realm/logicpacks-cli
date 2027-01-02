@@ -302,7 +302,7 @@ class TestRouter(Home):
         from lp.lpc import binaries, cmd_doctor
         seen = {}
         with mock.patch.object(binaries, "update", lambda ver="latest", **k: seen.setdefault("ver", ver) and ("x", [])), \
-                mock.patch.object(cmd_doctor, "checks", lambda: []):
+                mock.patch.object(cmd_doctor, "checks", lambda *a, **k: []):
             self.assertEqual(cmd_doctor.run(["--fetch", "--json"]), 0)
         self.assertEqual(seen["ver"], binaries.BIN_VERSION)
 
@@ -502,7 +502,7 @@ class TestE2E(Home):
         os.chmod(p, 0o755)
         self.proj = os.path.join(self.tmp, "my project")
         os.makedirs(self.proj)
-        self.uhome = os.path.join(self.tmp, "user")        # lpws hub lives in $HOME/.logicpacks/hub
+        self.uhome = os.path.join(self.tmp, "user")        # lpws hub lives in $LP_HOME/hub (LP_HOME is set by Home)
         os.makedirs(self.uhome)
         self.env = dict(os.environ, LPC_BIN_DIR=self.bindir, PYTHONPATH=ROOT, HOME=self.uhome,
                         LPC_API_BASE="http://127.0.0.1:%d" % registry.free_port())    # the LogicPacks API is down
@@ -599,7 +599,7 @@ class TestE2E(Home):
         self.assertEqual((b["kind"], b["reused"], b["pid"]), ("hub", True, a["pid"]))
         self.assertNotEqual(a["url"], b["url"])
         sys.stderr.write("\n[lpc DIR: hub start %d ms, hub reuse %d ms in-process] " % (a["ms"], b["ms"]))
-        with open(os.path.join(self.uhome, ".logicpacks", "hub", "opens.log")) as f:
+        with open(os.path.join(self.home, "hub", "opens.log")) as f:
             calls = [json.loads(x) for x in f]
         self.assertEqual(calls, [["hub", "--open", real, "--no-browser"]] * 2)
         # no python-minted token for the hub, no per-folder registry entry for it
@@ -645,8 +645,9 @@ class TestCleanStop(Home):
         killed = []
         real_kill = os.kill
         f = os.path.join(self.tmp, "entry.json")
+        # the hard path on Windows is the whole process tree (registry.kill_tree: taskkill /T), not a bare TerminateProcess
         with mock.patch.object(registry.paths, "IS_WIN", True), mock.patch.object(registry, "_owner_token", return_value="tok-1"), \
-                mock.patch.object(registry.os, "kill", side_effect=lambda pid, sig: (sig and killed.append(pid), real_kill(pid, sig))[1]):
+                mock.patch.object(registry, "kill_tree", side_effect=lambda pid, *a, **k: (killed.append(pid), real_kill(pid, 9))[1]):
             # an lpws that stops itself: no TerminateProcess
             p, port, mark = self._fake()
             with open(f, "w") as fh:

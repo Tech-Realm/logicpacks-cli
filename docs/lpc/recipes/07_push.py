@@ -20,7 +20,7 @@ import logicpacks as lpc  # noqa: E402
 
 def main():
     if not hasattr(lpc, "push"):
-        print("SKIP: lpc.push is not in this version of logicpacks yet (SDK milestone M10)")
+        print("SKIP: lpc.push is not in this version of logicpacks: it came in 1.1.0; pip install -U logicpacks")
         sys.exit(77)
 
     args = [a for a in sys.argv[1:] if not a.startswith("--")]

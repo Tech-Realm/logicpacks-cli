@@ -233,15 +233,59 @@ def _kill_tree(pid, proc=None, grace=3.0):
     """End pid and everything it started (npx -> npm -> node; on Windows wrangler is a .cmd that starts node) and wait
     until they are gone: TERM to the process group, KILL after grace s. pid must lead its own group (_group_kw/_bg_kw)."""
     proc = proc or _PROCS.get(pid)
-    try:
-        _kill_group(pid, proc, grace)
-    finally:   # pipes closed only after the group is gone: a reader thread in readline() would block close()
-        for f in (getattr(proc, "stdout", None), getattr(proc, "stderr", None)):
+    with _quiet_signals():   # a second Ctrl-C or a SIGTERM while the kill runs must not leave the group half-killed
+        try:
+            _kill_group(pid, proc, grace)
+        finally:
+            _close_later(proc)
+
+
+def _close_later(proc):
+    """Close the child's pipes without ever waiting: a reader thread blocked in readline() holds the file's lock, and a
+    process that left the group (setsid, a daemon) can keep the pipe open for minutes, so close() would wait that long.
+    The close runs in a daemon thread and happens as soon as the reader lets go (never os.close(fd): the number could be
+    reused while the reader is still blocked on it)."""
+    fs = [f for f in (getattr(proc, "stdout", None), getattr(proc, "stderr", None)) if f is not None]
+    if not fs:
+        return
+
+    def close():
+        for f in fs:
             try:
-                if f:
-                    f.close()
+                f.close()
             except (OSError, ValueError):
                 pass
+    import threading
+    threading.Thread(target=close, daemon=True, name="lp-close-pipes").start()
+
+
+class _quiet_signals:
+    """Ignore SIGINT/SIGTERM/SIGHUP while a process group is being ended (main thread only; elsewhere a no-op), then put
+    the handlers back. lp is already stopping: a signal that comes in meanwhile changes nothing."""
+    SIGS = ("SIGINT", "SIGTERM", "SIGHUP")
+
+    def __enter__(self):
+        self.old = {}
+        import threading
+        if threading.current_thread() is not threading.main_thread():
+            return self
+        for n in self.SIGS:
+            sig = getattr(signal, n, None)
+            if sig is None:
+                continue
+            try:
+                self.old[sig] = signal.signal(sig, signal.SIG_IGN)
+            except (OSError, ValueError, TypeError):
+                pass
+        return self
+
+    def __exit__(self, *exc):
+        for sig, h in self.old.items():
+            try:
+                signal.signal(sig, h if h is not None else signal.SIG_DFL)
+            except (OSError, ValueError, TypeError):
+                pass
+        return False
 
 
 def _kill_group(pid, proc, grace):

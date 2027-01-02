@@ -4,6 +4,7 @@ The real tunnel end to end: tests/e2e_lpc_share.py."""
 import hashlib
 import io
 import os
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -80,6 +81,90 @@ class CloudflaredTest(unittest.TestCase):
                 cloudflared.ensure(opener=self._serve(b"evil", calls))
         self.assertIn("sha256", str(c.exception))
         self.assertEqual([f for f in os.listdir(os.path.join(self.home, "bin")) if f.startswith("cloudflared")], [])
+
+    def test_network_errors_in_plain_words(self):
+        """OFF-04: urllib's text never reaches the person; the words still say 'download' (share maps that to exit 12)."""
+        import urllib.error
+
+        def refused(req, timeout=0):
+            raise urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
+
+        def tunnel503(req, timeout=0):
+            raise urllib.error.URLError(OSError("Tunnel connection failed: 503 Service Unavailable"))
+        with mock.patch.object(cloudflared, "asset", return_value="cloudflared-linux-amd64"):
+            for op, word in ((refused, "not answering"), (tunnel503, "cannot reach github.com")):
+                with self.assertRaises(cloudflared.CfError) as c:
+                    cloudflared.ensure(opener=op)
+                msg = str(c.exception)
+                self.assertIn(word, msg)
+                self.assertIn("could not download cloudflared", msg)
+                self.assertNotRegex(msg, r"<urlopen error|\[Errno|HTTP Error|Tunnel connection failed")
+                with self.assertRaises(share._out().Fail) as f:
+                    share._fail(c.exception)
+                self.assertEqual(f.exception.code, "network")
+
+    def test_real_sockets_blackhole_in_budget_and_tampered_refused(self):
+        """OFF-05 + ACCEPT: no test opener, real urllib through netfetch. A server that accepts and never answers is given
+        up on in under 12 s (default timeouts); a served file with the wrong bytes is refused, nothing left in bin/."""
+        import http.server
+        import threading
+        import time
+        from tests.test_lpc_netfetch import Blackhole
+
+        class Evil(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", "4")
+                self.end_headers()
+                self.wfile.write(b"evil")
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Evil)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        hole = Blackhole()
+        clean = {k: "" for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "all_proxy")}
+        clean.update(no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+        try:
+            with mock.patch.dict(os.environ, clean), \
+                    mock.patch.object(cloudflared, "asset", return_value="cloudflared-linux-amd64"):
+                for k in ("LPC_NET_CONNECT_S", "LPC_NET_FIRST_S", "LPC_NET_IDLE_S", "LPC_NET_TOTAL_S"):
+                    os.environ.pop(k, None)
+                with mock.patch.object(cloudflared, "URL", "http://127.0.0.1:%d/{version}/{asset}" % hole.port):
+                    t0 = time.monotonic()
+                    with self.assertRaises(cloudflared.CfError) as c:
+                        cloudflared.ensure()
+                    self.assertLess(time.monotonic() - t0, 12)
+                    self.assertIn("did not answer", str(c.exception))
+                    with self.assertRaises(share._out().Fail) as f:
+                        share._fail(c.exception)
+                    self.assertEqual(f.exception.code, "network")
+                with mock.patch.object(cloudflared, "URL", "http://127.0.0.1:%d/{version}/{asset}" % srv.server_address[1]):
+                    with self.assertRaises(cloudflared.CfError) as c:
+                        cloudflared.ensure()
+                    self.assertIn("sha256", str(c.exception))
+                    self.assertEqual([x for x in os.listdir(os.path.join(self.home, "bin")) if x.startswith("cloudflared")], [])
+        finally:
+            hole.close()
+            srv.shutdown()
+            srv.server_close()
+
+    def test_slow_download_says_it_is_moving(self):
+        """A slow link: `say` gets progress lines (MB so far of MB), so `lpc share` never looks hung while cloudflared comes."""
+        from lp.lpc import netfetch
+        lines = []
+
+        def slow(url, dest, sha, op, progress):
+            progress(7_700_000, 38_000_000)
+            progress(9_000_000, None)
+            raise netfetch.NetError("timeout", "the download from github.com stalled (no data for 10 s)")
+        with mock.patch.object(cloudflared, "asset", return_value="cloudflared-linux-amd64"), \
+                mock.patch.object(cloudflared, "_fetch", side_effect=slow):
+            with self.assertRaises(cloudflared.CfError):
+                cloudflared.ensure(say=lines.append)
+        self.assertEqual(lines[1:], ["  cloudflared: 7.7 MB of 38.0 MB so far", "  cloudflared: 9.0 MB so far"])
 
     def test_own_binary_env(self):
         f = os.path.join(self.home, "mycf")
@@ -190,6 +275,8 @@ class FlowTest(unittest.TestCase):
     def tearDown(self):
         for x in self.p + [self.cf]:
             x.stop()
+        shutil.rmtree(self.home, ignore_errors=True)
+        shutil.rmtree(self.dir, ignore_errors=True)
 
     def test_api_offline_quick_tunnel_says_so(self):
         with mock.patch.object(share, "api_tunnel", return_value=None):
@@ -290,6 +377,27 @@ class AccountTest(unittest.TestCase):
         self.assertEqual(share.WHY["text"], "Sign in first: lpc login.")
 
 
+def _wait_until_zombie(tc, pid, secs=60):
+    """Block until the child has ended, without reaping it (it stays a zombie for the code under test to reap)."""
+    if hasattr(os, "waitid"):                           # Linux, and macOS from Python 3.13
+        import threading
+        t = threading.Thread(target=os.waitid, args=(os.P_PID, pid, os.WEXITED | os.WNOWAIT), daemon=True)
+        t.start()
+        t.join(secs)                                     # waitid has no timeout of its own: a child that never ends fails here
+        if t.is_alive():
+            tc.fail("child %d did not end in %d s" % (pid, secs))
+        return
+    import subprocess
+    import time
+    end = time.time() + secs
+    while time.time() < end:                            # macOS before 3.13: ps says Z
+        st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        if st.startswith("Z"):
+            return
+        time.sleep(0.02)
+    tc.fail("child %d did not end in %d s" % (pid, secs))
+
+
 class FixesTest(unittest.TestCase):
     """e2e-share-mtunnel: what tests/lpc_e2e/test_e2e_share_named.py found."""
 
@@ -312,10 +420,12 @@ class FixesTest(unittest.TestCase):
         if share.IS_WIN:
             self.skipTest("zombies are a POSIX thing")
         p = subprocess.Popen([sys.executable, "-c", "pass"])
-        time.sleep(0.5)          # ended, not waited for: a zombie
+        _wait_until_zombie(self, p.pid)     # ended, not waited for: a zombie (not "0.5 s is enough to start and end python")
         t0 = time.time()
         share.kill(p.pid)
         self.assertLess(time.time() - t0, 1.0)
+        self.assertFalse(share.pid_alive(p.pid))
+        p.returncode = 0                    # reaped by share.kill, not by Popen
 
     def test_domain_cleanup_stops_on_404(self):
         calls = []

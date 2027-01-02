@@ -156,8 +156,19 @@ def plain(text):
     return not S.RAW_ERR_RE.search(text) and S.RAW_MARKER not in text
 
 
-# ------------------------------------------------------------------ M0: binaries manifest, lpc update
-class Off01ManifestRawError(Repro):
+class Fixed(unittest.TestCase):
+    """A fixed gap kept as a plain regression test: same harness, no @gap marker, not in BUGS."""
+    bug = None
+
+    @classmethod
+    def pre(cls, ok, what, r=None):
+        if not ok:
+            raise RuntimeError("regression check of %s did not reach its code path: %s%s" % (
+                cls.bug, what, "\n--- output\n" + r["text"][-1500:] if r else ""))
+
+
+# ------------------------------------------------------------------ M0 (fixed, lp/lpc/netfetch.py): manifest, lpc update
+class Off01ManifestPlainError(Fixed):
     bug = "OFF-01"
 
     @classmethod
@@ -167,14 +178,13 @@ class Off01ManifestRawError(Repro):
         for r in cls.runs:
             cls.pre(r["rc"] not in (0, None) and "manifest" in r["text"], "a manifest error", r)
 
-    @gap("OFF-01")
     def test_plain_sentence(self):
         for r in self.runs:
             self.assertTrue(plain(r["text"]), r["text"])
             self.assertTrue(S._says_offline(r["text"]), r["text"])
 
 
-class Off02ManifestSlow(Repro):
+class Off02ManifestInBudget(Fixed):
     bug = "OFF-02"
 
     @classmethod
@@ -182,15 +192,16 @@ class Off02ManifestSlow(Repro):
         cls.r = lpc("o2-update", ["update"], "blackhole", limit=S.BUDGET["blackhole"] + 3)
         cls.pre(cls.r["s"] >= 1.0, "the blackhole held the command at all", cls.r)
 
-    @gap("OFF-02")
     def test_gives_up_in_budget(self):
         if S.SLACK > 1:      # a widened budget (LPC_SLACK) may be all that hides this slow gap: it would pass as "fixed"
             self.skipTest("LPC_SLACK widens the budget this repro measures")
         self.assertFalse(self.r["hung"], "still waiting after %.1fs" % self.r["s"])
         self.assertLessEqual(self.r["s"], S.BUDGET["blackhole"])
+        self.assertEqual(self.r["rc"], exit_code("network"), self.r["text"])
+        self.assertTrue(plain(self.r["text"]) and S._says_offline(self.r["text"]), self.r["text"])
 
 
-class Off03UpdateExitCode(Repro):
+class Off03UpdateExitNetwork(Fixed):
     bug = "OFF-03"
 
     @classmethod
@@ -198,14 +209,13 @@ class Off03UpdateExitCode(Repro):
         cls.r = lpc("o3-update", ["update", "--json"], "closed")
         cls.pre(cls.r["rc"] not in (0, None) and js(cls.r).get("ok") is False, "a JSON failure", cls.r)
 
-    @gap("OFF-03")
     def test_exit_network(self):
         self.assertEqual(self.r["rc"], exit_code("network"), self.r["text"])
         self.assertEqual(js(self.r)["error"]["code"], "network")
 
 
-# ------------------------------------------------------------------ M7: cloudflared for lpc share
-class Off04CloudflaredRawError(Repro):
+# ------------------------------------------------------------------ M7 (fixed, lp/lpc/netfetch.py): cloudflared for lpc share
+class Off04CloudflaredPlainError(Fixed):
     bug = "OFF-04"
 
     @classmethod
@@ -214,13 +224,13 @@ class Off04CloudflaredRawError(Repro):
         for r in cls.runs:
             cls.pre(r["rc"] == exit_code("network") and "cloudflared" in r["text"], "the cloudflared download error", r)
 
-    @gap("OFF-04")
     def test_plain_sentence(self):
         for r in self.runs:
             self.assertTrue(plain(r["text"]), r["text"])
+            self.assertEqual(r["rc"], exit_code("network"), r["text"])
 
 
-class Off05CloudflaredHang(Repro):
+class Off05CloudflaredInBudget(Fixed):
     bug = "OFF-05"
 
     @classmethod
@@ -228,10 +238,11 @@ class Off05CloudflaredHang(Repro):
         cls.r = lpc("o5-share", ["share", "{dir}"], "blackhole", limit=S.BUDGET["blackhole"] + 3)
         cls.pre(cls.r["s"] >= 1.0, "the blackhole held the command at all", cls.r)
 
-    @gap("OFF-05")
     def test_gives_up_in_budget(self):
         self.assertFalse(self.r["hung"], "still waiting after %.1fs" % self.r["s"])
         self.assertLessEqual(self.r["s"], S.BUDGET["blackhole"])
+        self.assertEqual(self.r["rc"], exit_code("network"), self.r["text"])
+        self.assertTrue(plain(self.r["text"]), self.r["text"])
 
 
 # ------------------------------------------------------------------ M14a: whoami, login, init signed in with the API down
@@ -278,65 +289,7 @@ class Off08InitSignedInOffline(Repro):
         self.assertTrue(S._says_offline(self.r["text"]), self.r["text"])
 
 
-# ------------------------------------------------------------------ M4: lpc gen signed in with the API down
-class Off09GenFreshOffline(Repro):
-    bug = "OFF-09"
-
-    @classmethod
-    def setUpClass(cls):
-        cls.r = lpc("o9-gen", ["gen", "image", "a red cube", "--json"], "closed", key=True)
-        cls.pre(cls.r["rc"] not in (0, None) and "model" in cls.r["text"], "gen's no-model failure", cls.r)
-
-    @gap("OFF-09")
-    def test_api_unavailable(self):
-        self.assertTrue(S._says_offline(self.r["text"]), self.r["text"])
-        self.assertEqual(self.r["rc"], exit_code("api_unavailable"), self.r["text"])
-
-
-class Off10Gen503Slow(Repro):
-    bug = "OFF-10"
-
-    @classmethod
-    def setUpClass(cls):
-        cls.r = lpc("o10-models", ["gen", "image", "--models", "--json"], "503", key=True)
-        cls.pre(cls.r["rc"] == 0 and js(cls.r).get("ok") is True, "the model list", cls.r)
-
-    @gap("OFF-10")
-    def test_503_answers_fast(self):
-        if S.SLACK > 1:      # see Off02: under a widened budget a slow gap passes as "fixed"
-            self.skipTest("LPC_SLACK widens the budget this repro measures")
-        self.assertLessEqual(self.r["s"], S.BUDGET["503"], "took %.1fs" % self.r["s"])
-
-
-class Off11GenWarmExitCode(Repro):
-    bug = "OFF-11"
-
-    @classmethod
-    def setUpClass(cls):
-        cls.r = lpc("o11-gen", ["gen", "image", "a red cube", "--json"], "closed", key=True, pre=[["whoami"]])
-        cls.pre(cls.r["rc"] not in (0, None) and S._says_offline(cls.r["text"]), "the cached 'down' route", cls.r)
-        cls.exits = S._target_py("import json; from lp.lpc import cmd_gen; print(json.dumps(cmd_gen.SPEC['exits']))",
-                                 S._base_env(_STATE["tmp"], "http://127.0.0.1:1", _STATE["bindir"], "probe"))
-
-    @gap("OFF-11")
-    def test_exit_api_unavailable(self):
-        self.assertEqual(self.r["rc"], exit_code("api_unavailable"), self.r["text"])
-        self.assertIn("api_unavailable", self.exits)
-
-
-class Off12GenModelsSilent(Repro):
-    bug = "OFF-12"
-
-    @classmethod
-    def setUpClass(cls):
-        cls.human = lpc("o12-models", ["gen", "image", "--models"], "closed", key=True)
-        cls.json = lpc("o12-models-json", ["gen", "image", "--models", "--json"], "closed", key=True)
-        cls.pre(cls.human["rc"] == 0 and js(cls.json).get("models") == [], "an empty model list", cls.json)
-
-    @gap("OFF-12")
-    def test_says_api_down(self):
-        self.assertTrue(S._says_offline(self.human["text"]), self.human["text"])
-        self.assertTrue(S._says_offline(self.json["out"]), self.json["out"])
+# (M4 OFF-09..OFF-12, lpc gen signed in with the API down: fixed; their tests are in test_offline_gen.py)
 
 
 # ------------------------------------------------------------------ M5: lpc gpu prices signed in with the API down

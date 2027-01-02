@@ -7,13 +7,15 @@
   code page, so a non-ASCII user name (C:\Users\Jürgen) still works. `install-method.txt` records the method, the bin
   folder and (pip) the exact Python, which the uninstaller uses; a failed removal is reported with the command to run.
   Install: `scoop install <path or URL of lpc.json>`.
-- Scoop for 1.1.0: the manifest still pins 1.0.46 (no `lpc` in that wheel) because 1.1.0 is not on PyPI yet.
-  Right after the PyPI release: `python winget/fill_manifests.py --scoop 1.1.0` (or `--scoop latest`). The bump
-  resolves url + sha256 from the manifest's own `checkver`/`autoupdate` blocks, the same way Scoop does, downloads
-  the wheel, checks its sha256 and refuses a wheel without `lpc` (`--skip-lpc-check` forces). `--dry-run` checks
-  without writing; `--scoop-manifest PATH` works on a copy; `--pypi-base http://127.0.0.1:<port>` points at a test
-  index (the tests serve the real 1.1.0 wheel that way). `--scoop-status --json` reports the pinned wheel's commands
-  and exits 2 while `lpc` is missing; the CI job fails until the bump on purpose.
+- Scoop for 1.1.0: bumped (1 Jan 2027) with `python winget/fill_manifests.py --scoop latest`, which resolves url +
+  sha256 from the manifest's own `checkver`/`autoupdate` blocks, the same way Scoop does, downloads the wheel, checks
+  its sha256 and refuses a wheel without `lpc` (`--skip-lpc-check` forces). `--dry-run` checks without writing;
+  `--scoop-manifest PATH` works on a copy; `--pypi-base http://127.0.0.1:<port>` points at a test index.
+  `--scoop-status --json` reports the pinned wheel's commands and exits 2 if `lpc` is missing.
+- winget 1.1.0, ready to submit: `winget/manifests/t/TechRealm/LogicPacks/1.1.0/` (real URL + sha256), the zip pinned
+  by `winget/release-1.1.0.lock.json` (`standalone/reproduce_zip.py` rebuilds it byte-identical), checked offline by
+  `winget/validate_offline.py` against the official 1.10.0 schemas in `winget/schemas/1.10.0/`. Submit steps:
+  `docs/release/WINDOWS-SUBMIT.md`. Tests: `tests/test_winget_scoop.py`.
 - `winget/templates/`: winget 1.10.0 manifests (version, installer, defaultLocale) for the standalone zip with a
   portable `lpc.exe`. `ArchiveBinariesDependOnPath: true` (schema 1.9+) puts the install folder on PATH, because
   lpc.exe finds `python\python.exe` next to itself.
